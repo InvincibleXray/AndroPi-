@@ -1,0 +1,79 @@
+package io.github.invinciblexray.andropi.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import io.github.invinciblexray.andropi.ui.AndroPiViewModel
+import io.github.invinciblexray.andropi.ui.components.CameraPreviewView
+import io.github.invinciblexray.andropi.ui.components.VisualInertialMotionView
+import io.github.invinciblexray.andropi.ui.theme.Dimens
+import io.github.invinciblexray.andropi.ui.theme.Shapes
+
+/** Live camera with detections (left) and the visual-inertial motion view (right). */
+@Composable
+fun CameraScreen(viewModel: AndroPiViewModel) {
+    val status by viewModel.status.collectAsState()
+    val trackedObjects by viewModel.trackedObjects.collectAsState()
+    val semanticObjects by viewModel.semanticObjects.collectAsState()
+    val showBoxes by viewModel.showBoundingBoxes.collectAsState()
+    val showGrid by viewModel.showGrid.collectAsState()
+    val isTorch by viewModel.isTorchEnabled.collectAsState()
+    val selectedTargetId by viewModel.selectedTargetId.collectAsState()
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(Dimens.SpaceS),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceS),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(0.58f)
+                .fillMaxHeight()
+                .clip(Shapes.Medium)
+                .background(Color.Black),
+        ) {
+            CameraPreviewView(
+                cameraController = viewModel.camera,
+                trackedObjects = trackedObjects,
+                showBoundingBoxes = showBoxes,
+                showGrid = showGrid,
+                isTorchEnabled = isTorch,
+                isDetectionActive = status.phonePerceptionRunning,
+                selectedTargetId = selectedTargetId,
+                onToggleBoundingBoxes = { viewModel.toggleBoundingBoxes() },
+                onToggleGrid = { viewModel.toggleGrid() },
+                onToggleTorch = { viewModel.toggleTorch() },
+                onSelectTarget = { viewModel.selectTarget(it) },
+                fps = status.camera.streamingFps,
+                latencyMs = status.perceptionLatencyMs,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .weight(0.42f)
+                .fillMaxHeight()
+                .clip(Shapes.Medium),
+        ) {
+            VisualInertialMotionView(
+                result = status.geometricVisionResult,
+                imuReading = status.imu.reading,
+                fps = status.perceptionFps.takeIf { it > 0 } ?: status.camera.analysisFps,
+                latencyMs = status.perceptionLatencyMs,
+                semanticObjects = semanticObjects,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}

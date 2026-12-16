@@ -4,8 +4,8 @@
 > **Har session ke end par is file ko update karna mandatory hai** (neeche "Session log" mein entry + task status).
 
 **Last updated:** 2026-12-16 · **By:** Claude Code
-**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (local, push pending). Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
-**Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md)
+**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** local commit (push pending), phone par test baaki. Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
+**Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md)
 
 ---
 
@@ -115,6 +115,13 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Next: ...
 - Blockers / questions: ...
 ```
+
+### 2026-12-16 (f) — Claude Code
+- Kiya: **Poora UI redesign** (user request: "UI bahut messy"; user ne poora redesign + landscape + saari screens chuni; ui-ux-pro-max skill se design guidance). Naya design system (`ui/theme/` tokens, type scale min 12sp, `Dimens.TouchMin` 48dp), shared components (`ui/components/common/Common.kt`), left navigation rail, ek top status strip, **har screen par E-STOP** (pehle Manual mode mein E-STOP button nahi tha). Screens `ui/screens/` mein split: Drive, Camera, Sensors, Settings (section list), Logs. `RoverStatusBar.kt` hataya (strip mein merge). Map/camera overlay buttons 48dp. Camera ka fake "HD 720p" label hataya. Logic/ViewModel/safety unchanged.
+- Tests: `./gradlew testDebugUnitTest assembleDebug` → **481 pass / 0 fail**. APK `releases/andropi-ui-1/AndroPi-debug.apk`.
+- **Phone par test NAHI hua** (emulator nahi). User ko har tab ka screenshot bhejna hai, phir fine-tune pass.
+- Git: sirf local commit, push user karega.
+- Physical: E-STOP button + Clear sirf wheels hawa mein rakhkar check karna.
 
 ### 2026-12-16 (e) — Claude Code
 - Kiya: User decision se naam **AndroPi**. Package `com.minesafety.roboeye` → `io.github.invinciblexray.andropi` (namespace + applicationId, main + test folders `git mv`), classes `RoboEye*` → `AndroPi*` (Controller, Service, ViewModel, Screen, App, Tab, Theme), app label / notification / log export / UI header "AndroPi", settings DataStore `andropi_settings`, node id `ANDROPI_NODE`, `rootProject.name`. Firmware comments, `FIRMWARE_NAME` aur boot message se SIH26007 hataya (protocol keys same). APK asset `AndroPi-debug.apk` (workflow + README). Version **1.3.0** (versionCode 3). Backend discovery wire value `"sih26007"` jaan-boojhkar rakha (comment ke saath). Purane `reports/` aur is HANDOFF ka purana log history ke liye unchanged.

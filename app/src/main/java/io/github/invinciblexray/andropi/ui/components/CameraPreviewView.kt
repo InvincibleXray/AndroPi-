@@ -1,5 +1,10 @@
 package io.github.invinciblexray.andropi.ui.components
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.MaterialTheme
+import io.github.invinciblexray.andropi.ui.theme.*
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -51,8 +56,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import io.github.invinciblexray.andropi.core.PerceptionObjectType
 import io.github.invinciblexray.andropi.core.TrackedObject
 import io.github.invinciblexray.andropi.sensors.CameraController
-import io.github.invinciblexray.andropi.ui.theme.RadarCyan
-import io.github.invinciblexray.andropi.ui.theme.RadarRed
+import io.github.invinciblexray.andropi.ui.theme.AppPrimary
+import io.github.invinciblexray.andropi.ui.theme.AppDanger
 import io.github.invinciblexray.andropi.ui.theme.TextMuted
 import io.github.invinciblexray.andropi.ui.theme.TextPrimary
 
@@ -93,7 +98,7 @@ fun CameraPreviewView(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, Color(0xFF1F2937), RoundedCornerShape(10.dp))
+            .border(1.dp, AppSurfaceHigh, RoundedCornerShape(10.dp))
             .background(Color.Black)
     ) {
         // 1. CameraX PreviewView
@@ -163,23 +168,6 @@ fun CameraPreviewView(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.End
             ) {
-                // Resolution Pill
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xCC0F172A))
-                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "HD 720p",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = RadarCyan
-                    )
-                }
-
                 // Detections Toggle Pill
                 FloatingControlPill(
                     icon = if (showBoundingBoxes) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -211,14 +199,13 @@ fun CameraPreviewView(
                     .align(Alignment.BottomStart)
                     .padding(8.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xDD0B0F19))
-                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(6.dp))
+                    .background(AppSurface.copy(alpha = 0.88f))
+                    .border(1.dp, AppSurfaceHigh, RoundedCornerShape(6.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = "Objects: ${trackedObjects.size}  |  FPS: ${fps.toInt()}  |  Latency: ${latencyMs}ms",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
+                    text = "Objects ${trackedObjects.size}  ·  ${fps.toInt()} fps  ·  ${latencyMs} ms",
+                    style = AppType.NumericSmall,
                     color = TextPrimary
                 )
             }
@@ -235,26 +222,25 @@ private fun FloatingControlPill(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (isActive) Color(0xDD0E7490) else Color(0xAA0F172A))
-            .border(1.dp, if (isActive) RadarCyan else Color(0xFF334155), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .heightIn(min = Dimens.TouchMin)
+            .clip(RoundedCornerShape(24.dp))
+            .background(if (isActive) AppPrimaryContainer.copy(alpha = 0.92f) else AppSurface.copy(alpha = 0.8f))
+            .border(1.dp, if (isActive) AppPrimary else AppOutline, RoundedCornerShape(24.dp))
+            .toggleable(value = isActive, role = Role.Switch, onValueChange = { onClick() })
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = label,
-            tint = if (isActive) Color.White else TextMuted,
-            modifier = Modifier.size(13.dp)
+            contentDescription = null,
+            tint = if (isActive) TextPrimary else TextMuted,
+            modifier = Modifier.size(18.dp)
         )
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (isActive) Color.White else TextMuted
+            style = MaterialTheme.typography.labelMedium,
+            color = if (isActive) TextPrimary else TextSecondary
         )
     }
 }
@@ -366,14 +352,14 @@ private fun DrawScope.drawBoundingBoxesWithCollisionAvoidance(
         val isSelected = obj.id == selectedTargetId
 
         val categoryColor = when (obj.type) {
-            PerceptionObjectType.VEHICLE -> RadarCyan
-            PerceptionObjectType.PERSON -> Color(0xFFFBBF24)
+            PerceptionObjectType.VEHICLE -> AppPrimary
+            PerceptionObjectType.PERSON -> AppWarning
             PerceptionObjectType.OBSTACLE,
             PerceptionObjectType.ROAD_OBSTRUCTION,
-            PerceptionObjectType.LARGE_OBJECT -> RadarRed
+            PerceptionObjectType.LARGE_OBJECT -> AppDanger
         }
 
-        val boxColor = if (obj.estimatedDistanceM < 5.0f) RadarRed else categoryColor
+        val boxColor = if (obj.estimatedDistanceM < 5.0f) AppDanger else categoryColor
 
         // Draw Bounding Box Rectangle
         val boxStrokeWidth = if (isSelected) 3.5.dp.toPx() else 2.dp.toPx()
@@ -387,7 +373,7 @@ private fun DrawScope.drawBoundingBoxesWithCollisionAvoidance(
         // If selected, draw corner accent accents
         if (isSelected) {
             drawCircle(
-                color = RadarCyan,
+                color = AppPrimary,
                 radius = 4.dp.toPx(),
                 center = Offset((left + right) * 0.5f, (top + bottom) * 0.5f)
             )

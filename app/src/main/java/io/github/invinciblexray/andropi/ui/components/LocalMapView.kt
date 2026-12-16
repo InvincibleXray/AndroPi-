@@ -1,5 +1,21 @@
 package io.github.invinciblexray.andropi.ui.components
 
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocationSearching
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import io.github.invinciblexray.andropi.ui.theme.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,9 +67,9 @@ import io.github.invinciblexray.andropi.ui.theme.MapGridLineColor
 import io.github.invinciblexray.andropi.ui.theme.MapLandmarkColor
 import io.github.invinciblexray.andropi.ui.theme.MapOccupiedColor
 import io.github.invinciblexray.andropi.ui.theme.MapRoverColor
-import io.github.invinciblexray.andropi.ui.theme.RadarAmber
-import io.github.invinciblexray.andropi.ui.theme.RadarCyan
-import io.github.invinciblexray.andropi.ui.theme.RadarRed
+import io.github.invinciblexray.andropi.ui.theme.AppWarning
+import io.github.invinciblexray.andropi.ui.theme.AppPrimary
+import io.github.invinciblexray.andropi.ui.theme.AppDanger
 import io.github.invinciblexray.andropi.ui.theme.TextMuted
 import io.github.invinciblexray.andropi.ui.theme.TextPrimary
 import java.util.Locale
@@ -99,7 +115,7 @@ fun LocalMapView(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(MapBgColor)
-            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(8.dp))
+            .border(1.dp, AppSurfaceHigh, RoundedCornerShape(8.dp))
     ) {
         // Main 2D Tactical Canvas
         Canvas(
@@ -249,7 +265,7 @@ fun LocalMapView(
                 val kf = keyframes[i]
                 val kfScreen = mapToScreen(kf.pose.xM, kf.pose.yM)
                 drawCircle(
-                    color = Color(0xFF64748B),
+                    color = TextMuted,
                     radius = 3.5f,
                     center = kfScreen,
                     style = Stroke(width = 1.0f),
@@ -270,13 +286,13 @@ fun LocalMapView(
             // 5. Draw Start Origin Reference Pip (0.0m, 0.0m)
             val originPos = mapToScreen(0.0f, 0.0f)
             drawLine(
-                color = RadarCyan.copy(alpha = 0.6f),
+                color = AppPrimary.copy(alpha = 0.6f),
                 start = Offset(originPos.x - 6f, originPos.y),
                 end = Offset(originPos.x + 6f, originPos.y),
                 strokeWidth = 1.5f,
             )
             drawLine(
-                color = RadarCyan.copy(alpha = 0.6f),
+                color = AppPrimary.copy(alpha = 0.6f),
                 start = Offset(originPos.x, originPos.y - 6f),
                 end = Offset(originPos.x, originPos.y + 6f),
                 strokeWidth = 1.5f,
@@ -288,19 +304,19 @@ fun LocalMapView(
                     val p1 = mapToScreen(activePath.waypoints[i].xM, activePath.waypoints[i].yM)
                     val p2 = mapToScreen(activePath.waypoints[i + 1].xM, activePath.waypoints[i + 1].yM)
                     drawLine(
-                        color = RadarAmber.copy(alpha = 0.85f),
+                        color = AppWarning.copy(alpha = 0.85f),
                         start = p1,
                         end = p2,
                         strokeWidth = 3.0f,
                     )
                     drawCircle(
-                        color = RadarAmber,
+                        color = AppWarning,
                         radius = 2.5f,
                         center = p1,
                     )
                 }
                 val lastP = mapToScreen(activePath.waypoints.last().xM, activePath.waypoints.last().yM)
-                drawCircle(color = RadarAmber, radius = 3.0f, center = lastP)
+                drawCircle(color = AppWarning, radius = 3.0f, center = lastP)
             }
 
             // 7. Draw Active Navigation Goal
@@ -308,12 +324,12 @@ fun LocalMapView(
                 val goalScreen = mapToScreen(activeGoal.targetX, activeGoal.targetY)
                 val tolerancePx = (activeGoal.positionToleranceM * scalePxPerM).coerceAtLeast(6f)
                 drawCircle(
-                    color = RadarCyan.copy(alpha = 0.20f),
+                    color = AppPrimary.copy(alpha = 0.20f),
                     radius = tolerancePx,
                     center = goalScreen,
                 )
                 drawCircle(
-                    color = RadarCyan,
+                    color = AppPrimary,
                     radius = tolerancePx,
                     center = goalScreen,
                     style = Stroke(width = 1.5f),
@@ -329,9 +345,9 @@ fun LocalMapView(
             val roverPos = mapToScreen(localPose.xM, localPose.yM)
             val roverTrackingColor = when (localPose.trackingState) {
                 TrackingQuality.TRACKING -> MapRoverColor
-                TrackingQuality.DEGRADED -> RadarAmber
-                TrackingQuality.LOST -> RadarRed
-                TrackingQuality.RELOCALIZING -> Color(0xFF00E5FF)
+                TrackingQuality.DEGRADED -> AppWarning
+                TrackingQuality.LOST -> AppDanger
+                TrackingQuality.RELOCALIZING -> AppPrimary
                 TrackingQuality.INITIALIZING -> TextMuted
             }
 
@@ -391,13 +407,13 @@ fun LocalMapView(
                                 lineTo(screenPos.x - glyphSize, screenPos.y)
                                 close()
                             }
-                            val objColor = Color(0xFFE040FB) // Magenta / Purple
+                            val objColor = AppAccent // Magenta / Purple
                             drawPath(path = objPath, color = objColor.copy(alpha = if (obj.isCoasting) 0.5f else 0.85f))
                             drawPath(path = objPath, color = Color.White, style = Stroke(width = 1.0f))
 
                             if (obj.threatScore > 0.5f) {
                                 drawCircle(
-                                    color = RadarRed.copy(alpha = 0.5f),
+                                    color = AppDanger.copy(alpha = 0.5f),
                                     radius = glyphSize * 1.8f,
                                     center = screenPos,
                                     style = Stroke(width = 1.5f),
@@ -409,165 +425,117 @@ fun LocalMapView(
             }
         }
 
-        // Top Header: Status Bar & Viewport Controls (Unified Row)
+        // Top overlay: map info (left) + viewport controls (right, 48dp targets)
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(Dimens.SpaceS),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
         ) {
-            // Left: Map info pill
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF0F172A).copy(alpha = 0.85f))
-                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "MAP 6.0×6.0m",
-                        color = RadarCyan,
-                        fontSize = 8.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF0F172A).copy(alpha = 0.85f))
-                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "KF:${keyframes.size} LM:${landmarks.size}",
-                        color = TextMuted,
-                        fontSize = 8.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                }
-            }
-
-            // Right: Viewport & PiP action buttons
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // Viewport Center Toggle
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF1E293B).copy(alpha = 0.9f))
-                        .border(1.dp, if (centerOnRover) RadarCyan else Color(0xFF334155), RoundedCornerShape(4.dp))
-                        .clickable { onToggleCenter() }
-                        .padding(horizontal = 5.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = if (centerOnRover) "CTR:ROV" else "CTR:ORG",
-                        color = if (centerOnRover) TextPrimary else TextMuted,
-                        fontSize = 8.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                // Zoom Cycle
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF1E293B).copy(alpha = 0.9f))
-                        .clickable { onCycleZoom() }
-                        .padding(horizontal = 5.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "${String.format(Locale.US, "%.1f", zoom)}x",
-                        color = TextPrimary,
-                        fontSize = 8.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                // Camera PiP Toggle
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (showPip) RadarCyan.copy(alpha = 0.25f) else Color(0xFF1E293B).copy(alpha = 0.9f))
-                        .border(1.dp, if (showPip) RadarCyan else Color(0xFF334155), RoundedCornerShape(4.dp))
-                        .clickable { onTogglePip() }
-                        .padding(horizontal = 5.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = if (showPip) "CAM:ON" else "CAM:PiP",
-                        color = if (showPip) RadarCyan else TextMuted,
-                        fontSize = 8.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                // Reset Map & Origin Request Button
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF7F1D1D).copy(alpha = 0.8f))
-                        .clickable { onResetRequest() }
-                        .padding(horizontal = 5.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "RESET",
-                        color = Color.White,
-                        fontSize = 8.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        }
-
-        // Bottom-Left: Selected Cell Info Bar (on tap)
-        if (selectedCellInfo != null) {
-            Box(
+            Text(
+                text = "Map 6 × 6 m  ·  KF ${keyframes.size}  ·  LM ${landmarks.size}",
+                style = MaterialTheme.typography.labelMedium,
+                color = TextSecondary,
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF0F172A).copy(alpha = 0.92f))
-                    .border(1.dp, RadarCyan.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = selectedCellInfo!!,
-                    color = TextPrimary,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
+                    .clip(Shapes.Small)
+                    .background(AppSurface.copy(alpha = 0.88f))
+                    .padding(horizontal = Dimens.SpaceM, vertical = 6.dp),
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceXs)) {
+                MapOverlayButton(
+                    icon = if (centerOnRover) Icons.Filled.MyLocation else Icons.Filled.LocationSearching,
+                    label = if (centerOnRover) "Follow" else "Origin",
+                    active = centerOnRover,
+                    description = if (centerOnRover) "Map follows rover. Tap to center on origin." else "Map centered on origin. Tap to follow rover.",
+                    onClick = onToggleCenter,
+                )
+                MapOverlayButton(
+                    icon = Icons.Filled.ZoomIn,
+                    label = "${String.format(Locale.US, "%.1f", zoom)}×",
+                    active = false,
+                    description = "Zoom ${String.format(Locale.US, "%.1f", zoom)}x. Tap to change.",
+                    onClick = onCycleZoom,
+                )
+                MapOverlayButton(
+                    icon = if (showPip) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
+                    label = "Camera",
+                    active = showPip,
+                    description = if (showPip) "Hide camera preview" else "Show camera preview",
+                    onClick = onTogglePip,
+                )
+                MapOverlayButton(
+                    icon = Icons.Filled.RestartAlt,
+                    label = "Reset",
+                    active = false,
+                    tint = AppDanger,
+                    description = "Reset map and position",
+                    onClick = onResetRequest,
                 )
             }
         }
 
-        // Bottom-Right: Map Legend Indicator
+        // Bottom-left: selected cell info (on tap)
+        if (selectedCellInfo != null) {
+            Text(
+                text = selectedCellInfo!!,
+                style = AppType.NumericSmall,
+                color = TextPrimary,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(Dimens.SpaceS)
+                    .clip(Shapes.Small)
+                    .background(AppSurface.copy(alpha = 0.92f))
+                    .border(1.dp, AppPrimary.copy(alpha = 0.5f), Shapes.Small)
+                    .padding(horizontal = Dimens.SpaceS, vertical = 6.dp),
+            )
+        }
+
+        // Bottom-right: legend
         Row(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(Dimens.SpaceS)
+                .clip(Shapes.Small)
+                .background(AppSurface.copy(alpha = 0.85f))
+                .padding(horizontal = Dimens.SpaceS, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceS),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LegendItem(label = "ROVER", color = MapRoverColor)
-            LegendItem(label = "OCC", color = MapOccupiedColor)
-            LegendItem(label = "FREE", color = MapFreeColor)
-            LegendItem(label = "GOAL", color = RadarCyan)
-            LegendItem(label = "PATH", color = Color(0xFF00E5FF))
-            LegendItem(label = "LM", color = MapLandmarkColor)
-            LegendItem(label = "OBJ", color = Color(0xFFE040FB))
+            LegendItem(label = "Rover", color = MapRoverColor)
+            LegendItem(label = "Obstacle", color = MapOccupiedColor)
+            LegendItem(label = "Free", color = MapFreeColor)
+            LegendItem(label = "Path", color = AppPrimary)
+            LegendItem(label = "Object", color = AppAccent)
         }
+    }
+}
+
+@Composable
+private fun MapOverlayButton(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    description: String,
+    onClick: () -> Unit,
+    tint: Color = if (active) AppPrimary else TextPrimary,
+) {
+    Column(
+        modifier = Modifier
+            .sizeIn(minWidth = Dimens.TouchMin, minHeight = Dimens.TouchMin)
+            .clip(Shapes.Small)
+            .background(if (active) AppPrimaryContainer.copy(alpha = 0.95f) else AppSurface.copy(alpha = 0.9f))
+            .border(1.dp, if (active) AppPrimary else AppOutline, Shapes.Small)
+            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = TextSecondary, maxLines = 1)
     }
 }
 
@@ -576,17 +544,11 @@ private fun LegendItem(label: String, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(6.dp)
+                .size(8.dp)
                 .clip(CircleShape)
                 .background(color)
         )
-        Spacer(modifier = Modifier.width(3.dp))
-        Text(
-            text = label,
-            color = TextMuted,
-            fontSize = 8.sp,
-            fontFamily = FontFamily.Monospace,
-        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
     }
 }
-

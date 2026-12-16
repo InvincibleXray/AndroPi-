@@ -24,11 +24,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class AndroPiTab(val label: String) {
-  ROVER_BRAIN("AndroPi"),
-  DIAGNOSTICS("Diagnostics"),
-  TELEMETRY("Sensors & Bridge"),
-  SETTINGS("Settings"),
+  ROVER_BRAIN("Drive"),
+  DIAGNOSTICS("Camera"),
+  TELEMETRY("Sensors"),
   LOGS("Logs"),
+  SETTINGS("Settings"),
 }
 
 /**

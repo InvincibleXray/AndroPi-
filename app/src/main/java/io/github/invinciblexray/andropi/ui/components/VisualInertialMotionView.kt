@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.ui.components
 
+import io.github.invinciblexray.andropi.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -30,11 +31,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.invinciblexray.andropi.core.ImuReading
 import io.github.invinciblexray.andropi.fusion.FreeSpaceClearance
-import io.github.invinciblexray.andropi.ui.theme.RadarAmber
-import io.github.invinciblexray.andropi.ui.theme.RadarCyan
-import io.github.invinciblexray.andropi.ui.theme.RadarGreen
+import io.github.invinciblexray.andropi.ui.theme.AppWarning
+import io.github.invinciblexray.andropi.ui.theme.AppPrimary
+import io.github.invinciblexray.andropi.ui.theme.AppSuccess
 import io.github.invinciblexray.andropi.ui.theme.RadarGridColor
-import io.github.invinciblexray.andropi.ui.theme.RadarRed
+import io.github.invinciblexray.andropi.ui.theme.AppDanger
 import io.github.invinciblexray.andropi.ui.theme.TextMuted
 import io.github.invinciblexray.andropi.nav.model.DistanceCertainty
 import io.github.invinciblexray.andropi.nav.model.WorldObject
@@ -82,31 +83,31 @@ fun VisualInertialMotionView(
     val recommendedCorridor = result?.recommendedCorridor ?: RecommendedCorridor.NONE_AVAILABLE
 
     val stateColor = when (state) {
-        MotionState.FORWARD_TRANSLATION -> RadarGreen
-        MotionState.TURNING_LEFT, MotionState.TURNING_RIGHT -> RadarCyan
-        MotionState.COMBINED_MOTION -> Color(0xFF00E5FF)
-        MotionState.STATIONARY -> RadarAmber
-        MotionState.IMU_ONLY -> Color(0xFFFFB300)
-        MotionState.VISUAL_TRACKING_LOST, MotionState.UNKNOWN -> RadarRed
-        MotionState.BACKWARD_TRANSLATION -> Color(0xFFCE93D8)
+        MotionState.FORWARD_TRANSLATION -> AppSuccess
+        MotionState.TURNING_LEFT, MotionState.TURNING_RIGHT -> AppPrimary
+        MotionState.COMBINED_MOTION -> AppPrimary
+        MotionState.STATIONARY -> AppWarning
+        MotionState.IMU_ONLY -> AppWarning
+        MotionState.VISUAL_TRACKING_LOST, MotionState.UNKNOWN -> AppDanger
+        MotionState.BACKWARD_TRANSLATION -> AppAccent
     }
 
     val consistencyColor = when (consistency) {
-        VisualImuConsistency.CONSISTENT -> RadarGreen
-        VisualImuConsistency.PARTIALLY_CONSISTENT -> RadarAmber
-        VisualImuConsistency.CONFLICTING -> RadarRed
+        VisualImuConsistency.CONSISTENT -> AppSuccess
+        VisualImuConsistency.PARTIALLY_CONSISTENT -> AppWarning
+        VisualImuConsistency.CONFLICTING -> AppDanger
         VisualImuConsistency.INSUFFICIENT_DATA -> TextMuted
     }
 
     val trustColor = when (geometryTrust) {
-        GeometryTrustLevel.TRUSTED -> RadarGreen
-        GeometryTrustLevel.DEGRADED -> RadarAmber
-        GeometryTrustLevel.UNTRUSTED -> RadarRed
+        GeometryTrustLevel.TRUSTED -> AppSuccess
+        GeometryTrustLevel.DEGRADED -> AppWarning
+        GeometryTrustLevel.UNTRUSTED -> AppDanger
     }
 
     Box(
         modifier = modifier
-            .background(Color(0xFF0A0F14))
+            .background(AppBackground)
             .border(1.dp, RadarGridColor.copy(alpha = 0.5f))
             .padding(10.dp)
     ) {
@@ -127,13 +128,13 @@ fun VisualInertialMotionView(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(if (result != null) RadarGreen else RadarRed)
+                            .background(if (result != null) AppSuccess else AppDanger)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "ENGINEERING DIAGNOSTICS",
                         color = Color.White,
-                        fontSize = 11.sp,
+                        fontSize = TextSize.Small,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         letterSpacing = 1.sp,
@@ -142,7 +143,7 @@ fun VisualInertialMotionView(
                 Text(
                     text = "${String.format(Locale.US, "%.1f", fps)} FPS | ${latencyMs}ms",
                     color = TextMuted,
-                    fontSize = 10.sp,
+                    fontSize = TextSize.Small,
                     fontFamily = FontFamily.Monospace,
                 )
             }
@@ -152,7 +153,7 @@ fun VisualInertialMotionView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF101921))
+                    .background(AppSurface)
                     .border(1.dp, stateColor.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                     .padding(8.dp)
             ) {
@@ -165,13 +166,13 @@ fun VisualInertialMotionView(
                         Text(
                             text = "ESTIMATED STATE",
                             color = TextMuted,
-                            fontSize = 9.sp,
+                            fontSize = TextSize.Caption,
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
                             text = "${(confidence * 100).toInt()}% CONFIDENCE",
                             color = stateColor,
-                            fontSize = 10.sp,
+                            fontSize = TextSize.Small,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                         )
@@ -180,7 +181,7 @@ fun VisualInertialMotionView(
                     Text(
                         text = state.name.replace("_", " "),
                         color = stateColor,
-                        fontSize = 15.sp,
+                        fontSize = TextSize.Title,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace,
                     )
@@ -192,7 +193,7 @@ fun VisualInertialMotionView(
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp)),
                         color = stateColor,
-                        trackColor = Color(0xFF1E293B),
+                        trackColor = AppSurfaceHigh,
                     )
                 }
             }
@@ -206,7 +207,7 @@ fun VisualInertialMotionView(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF141E28))
+                        .background(AppSurface)
                         .border(1.dp, consistencyColor.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
                         .padding(6.dp)
                 ) {
@@ -214,14 +215,14 @@ fun VisualInertialMotionView(
                         Text(
                             text = "CAM/IMU SYNC",
                             color = TextMuted,
-                            fontSize = 8.sp,
+                            fontSize = TextSize.Caption,
                             fontFamily = FontFamily.Monospace,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = consistency.name.replace("_", " "),
                             color = consistencyColor,
-                            fontSize = 10.sp,
+                            fontSize = TextSize.Small,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                         )
@@ -232,7 +233,7 @@ fun VisualInertialMotionView(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF141E28))
+                        .background(AppSurface)
                         .border(1.dp, trustColor.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
                         .padding(6.dp)
                 ) {
@@ -240,14 +241,14 @@ fun VisualInertialMotionView(
                         Text(
                             text = "GEOMETRY TRUST",
                             color = TextMuted,
-                            fontSize = 8.sp,
+                            fontSize = TextSize.Caption,
                             fontFamily = FontFamily.Monospace,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = geometryTrust.name,
                             color = trustColor,
-                            fontSize = 10.sp,
+                            fontSize = TextSize.Small,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                         )
@@ -264,21 +265,21 @@ fun VisualInertialMotionView(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF141E28))
+                        .background(AppSurface)
                         .padding(6.dp)
                 ) {
                     Column {
                         Text(
                             text = "GYRO / TILT",
                             color = TextMuted,
-                            fontSize = 8.sp,
+                            fontSize = TextSize.Caption,
                             fontFamily = FontFamily.Monospace,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "${String.format(Locale.US, "%+.0f", yawRate)}°/s | ${pitch.toInt()}°",
                             color = Color.White,
-                            fontSize = 11.sp,
+                            fontSize = TextSize.Small,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace,
                         )
@@ -289,21 +290,21 @@ fun VisualInertialMotionView(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF141E28))
+                        .background(AppSurface)
                         .padding(6.dp)
                 ) {
                     Column {
                         Text(
                             text = "RANSAC INLIERS",
                             color = TextMuted,
-                            fontSize = 8.sp,
+                            fontSize = TextSize.Caption,
                             fontFamily = FontFamily.Monospace,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "$inlierCount / $trackedCount ($detectedCount)",
-                            color = if (inlierCount >= 10) RadarGreen else RadarRed,
-                            fontSize = 11.sp,
+                            color = if (inlierCount >= 10) AppSuccess else AppDanger,
+                            fontSize = TextSize.Small,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace,
                         )
@@ -314,16 +315,16 @@ fun VisualInertialMotionView(
             // 5. Phase 4: Free-Space Traversability & Recommended Route
             if (freeSpace != null) {
                 val detourColor = when (recommendedCorridor) {
-                    RecommendedCorridor.CENTER -> RadarGreen
-                    RecommendedCorridor.LEFT_DETOUR, RecommendedCorridor.RIGHT_DETOUR -> RadarCyan
-                    RecommendedCorridor.NONE_AVAILABLE -> RadarRed
+                    RecommendedCorridor.CENTER -> AppSuccess
+                    RecommendedCorridor.LEFT_DETOUR, RecommendedCorridor.RIGHT_DETOUR -> AppPrimary
+                    RecommendedCorridor.NONE_AVAILABLE -> AppDanger
                 }
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF101921))
+                        .background(AppSurface)
                         .border(1.dp, detourColor.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
                         .padding(6.dp)
                 ) {
@@ -335,13 +336,13 @@ fun VisualInertialMotionView(
                         Text(
                             text = "TRAVERSABLE ROUTE",
                             color = TextMuted,
-                            fontSize = 8.sp,
+                            fontSize = TextSize.Caption,
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
                             text = recommendedCorridor.name.replace("_", " "),
                             color = detourColor,
-                            fontSize = 9.sp,
+                            fontSize = TextSize.Caption,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                         )
@@ -380,7 +381,7 @@ fun VisualInertialMotionView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF101921))
+                        .background(AppSurface)
                         .padding(6.dp)
                 ) {
                     Row(
@@ -390,14 +391,14 @@ fun VisualInertialMotionView(
                         Text(
                             text = "COLLISION CORRIDORS (TTC)",
                             color = TextMuted,
-                            fontSize = 8.sp,
+                            fontSize = TextSize.Caption,
                             fontFamily = FontFamily.Monospace,
                         )
                         val minTtc = ttc.minTtcSec
                         Text(
                             text = if (minTtc != null) "${String.format(Locale.US, "%.1f", minTtc)}s" else "CLEAR",
-                            color = if (ttc.overallRisk == SectorRisk.CRITICAL) RadarRed else RadarGreen,
-                            fontSize = 9.sp,
+                            color = if (ttc.overallRisk == SectorRisk.CRITICAL) AppDanger else AppSuccess,
+                            fontSize = TextSize.Caption,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                         )
@@ -419,10 +420,10 @@ fun VisualInertialMotionView(
             val mapState = result?.mapState
             if (localPose != null) {
                 val trackingColor = when (localPose.trackingState) {
-                    io.github.invinciblexray.andropi.localization.TrackingQuality.TRACKING -> RadarGreen
-                    io.github.invinciblexray.andropi.localization.TrackingQuality.DEGRADED -> RadarAmber
-                    io.github.invinciblexray.andropi.localization.TrackingQuality.LOST -> RadarRed
-                    io.github.invinciblexray.andropi.localization.TrackingQuality.RELOCALIZING -> RadarCyan
+                    io.github.invinciblexray.andropi.localization.TrackingQuality.TRACKING -> AppSuccess
+                    io.github.invinciblexray.andropi.localization.TrackingQuality.DEGRADED -> AppWarning
+                    io.github.invinciblexray.andropi.localization.TrackingQuality.LOST -> AppDanger
+                    io.github.invinciblexray.andropi.localization.TrackingQuality.RELOCALIZING -> AppPrimary
                     io.github.invinciblexray.andropi.localization.TrackingQuality.INITIALIZING -> TextMuted
                 }
 
@@ -430,7 +431,7 @@ fun VisualInertialMotionView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF0F1820))
+                        .background(AppSurface)
                         .border(1.dp, trackingColor.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
                         .padding(8.dp)
                 ) {
@@ -442,14 +443,14 @@ fun VisualInertialMotionView(
                         Text(
                             text = "LOCAL POSE (START ORIGIN)",
                             color = TextMuted,
-                            fontSize = 8.sp,
+                            fontSize = TextSize.Caption,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
                             text = "[${localPose.trackingState.name}]",
                             color = trackingColor,
-                            fontSize = 9.sp,
+                            fontSize = TextSize.Caption,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                         )
@@ -462,21 +463,21 @@ fun VisualInertialMotionView(
                         Text(
                             text = "X: ${String.format(Locale.US, "%+.2f", localPose.xM)}m",
                             color = Color.White,
-                            fontSize = 11.sp,
+                            fontSize = TextSize.Small,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
                             text = "Y: ${String.format(Locale.US, "%+.2f", localPose.yM)}m",
                             color = Color.White,
-                            fontSize = 11.sp,
+                            fontSize = TextSize.Small,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
                             text = "HDG: ${String.format(Locale.US, "%+.1f", localPose.yawDeg)}°",
-                            color = RadarCyan,
-                            fontSize = 11.sp,
+                            color = AppPrimary,
+                            fontSize = TextSize.Small,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace,
                         )
@@ -490,13 +491,13 @@ fun VisualInertialMotionView(
                             Text(
                                 text = "MAP: ${mapState.keyframesCount} KF | ${mapState.activeLandmarksCount} LM",
                                 color = TextMuted,
-                                fontSize = 8.sp,
+                                fontSize = TextSize.Caption,
                                 fontFamily = FontFamily.Monospace,
                             )
                             Text(
                                 text = "OCC: ${mapState.occupiedCellsCount} | FREE: ${mapState.freeCellsCount}",
                                 color = TextMuted,
-                                fontSize = 8.sp,
+                                fontSize = TextSize.Caption,
                                 fontFamily = FontFamily.Monospace,
                             )
                         }
@@ -516,13 +517,13 @@ fun VisualInertialMotionView(
                     Text(
                         text = "FOE: (${result.foeX.toInt()}, ${result.foeY.toInt()})",
                         color = TextMuted,
-                        fontSize = 9.sp,
+                        fontSize = TextSize.Caption,
                         fontFamily = FontFamily.Monospace,
                     )
                     Text(
                         text = if (result.isDivergent) "RADIAL EXPANSION" else "FLOW CONTRACTION",
-                        color = if (result.isDivergent) RadarGreen else TextMuted,
-                        fontSize = 9.sp,
+                        color = if (result.isDivergent) AppSuccess else TextMuted,
+                        fontSize = TextSize.Caption,
                         fontFamily = FontFamily.Monospace,
                     )
                 }
@@ -539,9 +540,9 @@ private fun CorridorClearanceBar(
     modifier: Modifier = Modifier,
 ) {
     val (color, text) = when (clearance) {
-        FreeSpaceClearance.CLEAR_WITH_CONFIDENCE -> RadarGreen to String.format(Locale.US, "%.1fm", distM)
-        FreeSpaceClearance.BLOCKED -> RadarRed to "BLOCKED"
-        FreeSpaceClearance.CONFLICTING -> RadarAmber to "CONF"
+        FreeSpaceClearance.CLEAR_WITH_CONFIDENCE -> AppSuccess to String.format(Locale.US, "%.1fm", distM)
+        FreeSpaceClearance.BLOCKED -> AppDanger to "BLOCKED"
+        FreeSpaceClearance.CONFLICTING -> AppWarning to "CONF"
         FreeSpaceClearance.UNKNOWN -> TextMuted to "UNK"
     }
 
@@ -556,7 +557,7 @@ private fun CorridorClearanceBar(
         Text(
             text = "$label: $text",
             color = color,
-            fontSize = 8.sp,
+            fontSize = TextSize.Caption,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
         )
@@ -576,8 +577,8 @@ fun SemanticRadarCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF101921))
-            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(6.dp))
+            .background(AppSurface)
+            .border(1.dp, AppSurfaceHigh, RoundedCornerShape(6.dp))
             .padding(8.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -592,13 +593,13 @@ fun SemanticRadarCard(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(CircleShape)
-                            .background(if (semanticObjects.isNotEmpty()) Color(0xFFE040FB) else TextMuted)
+                            .background(if (semanticObjects.isNotEmpty()) AppAccent else TextMuted)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "SEMANTIC RADAR",
                         color = Color.White,
-                        fontSize = 10.sp,
+                        fontSize = TextSize.Small,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         letterSpacing = 0.5.sp,
@@ -606,8 +607,8 @@ fun SemanticRadarCard(
                 }
                 Text(
                     text = "${semanticObjects.size} TARGETS",
-                    color = if (semanticObjects.isNotEmpty()) Color(0xFFE040FB) else TextMuted,
-                    fontSize = 9.sp,
+                    color = if (semanticObjects.isNotEmpty()) AppAccent else TextMuted,
+                    fontSize = TextSize.Caption,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                 )
@@ -623,7 +624,7 @@ fun SemanticRadarCard(
                     Text(
                         text = "NO SEMANTIC OBJECTS DETECTED",
                         color = TextMuted,
-                        fontSize = 9.sp,
+                        fontSize = TextSize.Caption,
                         fontFamily = FontFamily.Monospace,
                     )
                 }
@@ -639,16 +640,16 @@ fun SemanticRadarCard(
 @Composable
 private fun SemanticObjectPill(obj: WorldObject) {
     val threatColor = when {
-        obj.threatScore >= 0.7f -> RadarRed
-        obj.threatScore >= 0.35f -> RadarAmber
-        else -> RadarCyan
+        obj.threatScore >= 0.7f -> AppDanger
+        obj.threatScore >= 0.35f -> AppWarning
+        else -> AppPrimary
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFF141E28))
+            .background(AppSurface)
             .border(1.dp, threatColor.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
             .padding(6.dp)
     ) {
@@ -663,7 +664,7 @@ private fun SemanticObjectPill(obj: WorldObject) {
                     Text(
                         text = "#${obj.trackId} ${obj.label.uppercase(Locale.US)}",
                         color = Color.White,
-                        fontSize = 10.sp,
+                        fontSize = TextSize.Small,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                     )
@@ -672,14 +673,14 @@ private fun SemanticObjectPill(obj: WorldObject) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(RadarAmber.copy(alpha = 0.2f))
-                                .border(1.dp, RadarAmber.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
+                                .background(AppWarning.copy(alpha = 0.2f))
+                                .border(1.dp, AppWarning.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = "COASTING",
-                                color = RadarAmber,
-                                fontSize = 7.sp,
+                                color = AppWarning,
+                                fontSize = TextSize.Caption,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
                             )
@@ -690,7 +691,7 @@ private fun SemanticObjectPill(obj: WorldObject) {
                 Text(
                     text = "${(obj.threatScore * 100).toInt()}% THREAT",
                     color = threatColor,
-                    fontSize = 8.sp,
+                    fontSize = TextSize.Caption,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                 )
@@ -710,7 +711,7 @@ private fun SemanticObjectPill(obj: WorldObject) {
                 }
 
                 val distanceColor = if (obj.distanceCertainty == DistanceCertainty.ESTIMATED_PRIOR) {
-                    RadarGreen
+                    AppSuccess
                 } else {
                     TextMuted
                 }
@@ -718,7 +719,7 @@ private fun SemanticObjectPill(obj: WorldObject) {
                 Text(
                     text = distanceText,
                     color = distanceColor,
-                    fontSize = 9.sp,
+                    fontSize = TextSize.Caption,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
                 )
@@ -726,8 +727,8 @@ private fun SemanticObjectPill(obj: WorldObject) {
                 val bearingSign = if (obj.roverBearingDeg >= 0) "+" else ""
                 Text(
                     text = "BRG: $bearingSign${String.format(Locale.US, "%.1f°", obj.roverBearingDeg)}",
-                    color = RadarCyan,
-                    fontSize = 9.sp,
+                    color = AppPrimary,
+                    fontSize = TextSize.Caption,
                     fontFamily = FontFamily.Monospace,
                 )
             }
@@ -739,7 +740,7 @@ private fun SemanticObjectPill(obj: WorldObject) {
                 Text(
                     text = "BODY: X: $xSign${String.format(Locale.US, "%.1fm", obj.roverXM)} | Y: $ySign${String.format(Locale.US, "%.1fm", obj.roverYM)}",
                     color = TextMuted,
-                    fontSize = 8.sp,
+                    fontSize = TextSize.Caption,
                     fontFamily = FontFamily.Monospace,
                 )
             }
@@ -751,10 +752,10 @@ private fun SemanticObjectPill(obj: WorldObject) {
 @Composable
 private fun SectorRiskBar(label: String, risk: SectorRisk, modifier: Modifier = Modifier) {
     val (color, text) = when (risk) {
-        SectorRisk.SAFE -> RadarGreen to "SAFE"
-        SectorRisk.CAUTION -> RadarCyan to "CAUTION"
-        SectorRisk.WARNING -> RadarAmber to "WARN"
-        SectorRisk.CRITICAL -> RadarRed to "CRIT"
+        SectorRisk.SAFE -> AppSuccess to "SAFE"
+        SectorRisk.CAUTION -> AppPrimary to "CAUTION"
+        SectorRisk.WARNING -> AppWarning to "WARN"
+        SectorRisk.CRITICAL -> AppDanger to "CRIT"
     }
 
     Box(
@@ -768,7 +769,7 @@ private fun SectorRiskBar(label: String, risk: SectorRisk, modifier: Modifier = 
         Text(
             text = "$label: $text",
             color = color,
-            fontSize = 8.sp,
+            fontSize = TextSize.Caption,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
         )
