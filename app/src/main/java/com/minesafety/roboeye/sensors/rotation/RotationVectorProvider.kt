@@ -79,3 +79,4 @@ class PhoneRotationVector(context: Context) : RotationVectorProvider, SensorEven
         // No-op
     }
 }
+

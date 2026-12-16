@@ -19,3 +19,4 @@ sealed interface TransportStatus {
             is Error -> "ERROR ($message)"
         }
 }
+

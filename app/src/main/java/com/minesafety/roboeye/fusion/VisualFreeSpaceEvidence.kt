@@ -28,6 +28,12 @@ data class VisualFreeSpaceEvidence(
     val featureCount: Int,
     val isDivergent: Boolean,
     val minTtcSec: Float? = null,
+    /**
+     * True only when [clearanceDistanceM] of a hazard sector is a MEASURED range
+     * (TTC x measured forward speed). When false, the hazard placement is a coarse risk band and
+     * the cells in front of it must NOT be marked FREE (unknown is never safe). Defaults to false.
+     */
+    val hazardRangeMeasured: Boolean = false,
 ) : FreeSpaceEvidence
 
 /**
@@ -39,3 +45,4 @@ data class RangeFreeSpaceEvidence(
     override val isFresh: Boolean,
     val rangeM: Float?,
 ) : FreeSpaceEvidence
+

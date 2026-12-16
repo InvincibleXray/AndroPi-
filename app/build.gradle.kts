@@ -12,8 +12,8 @@ android {
         applicationId = "com.minesafety.roboeye"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0-roboeye"
+        versionCode = 2
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -109,3 +109,4 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
 }
+

@@ -510,3 +510,4 @@ private fun DrawScope.drawBoundingBoxesWithCollisionAvoidance(
         }
     }
 }
+

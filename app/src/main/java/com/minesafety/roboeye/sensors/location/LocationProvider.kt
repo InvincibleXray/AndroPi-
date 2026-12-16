@@ -10,3 +10,4 @@ interface LocationProvider : SensorProvider<LocationReading> {
     /** Checks whether location permissions are granted. */
     fun hasPermission(): Boolean
 }
+

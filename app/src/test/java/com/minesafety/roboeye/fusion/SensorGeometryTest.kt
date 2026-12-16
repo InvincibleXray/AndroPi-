@@ -48,3 +48,4 @@ class SensorGeometryTest {
         assertFalse("Wide point should not be within footprint", footprint.isWithinFootprint(widePoint))
     }
 }
+

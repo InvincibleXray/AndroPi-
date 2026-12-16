@@ -29,3 +29,4 @@ data class DetectorMetadata(
 ) {
     val isAvailable: Boolean get() = readinessStatus == ModelReadinessStatus.READY
 }
+

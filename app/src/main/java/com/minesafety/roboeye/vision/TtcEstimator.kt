@@ -14,3 +14,4 @@ data class TtcResult(
 interface TtcEstimator {
     fun estimateTtc(flow: OpticalFlowResult, foe: FoeResult): TtcResult
 }
+

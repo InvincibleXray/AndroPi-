@@ -49,3 +49,4 @@ class Camera2EngineStub : CameraEngine {
         stop()
     }
 }
+

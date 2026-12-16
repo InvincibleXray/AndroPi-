@@ -92,6 +92,7 @@ fun RoverStatusBar(
     val backendConnected = status.backend.socket is SocketState.Connected || status.backend.isConnected
     val (linkColor, linkLabel) = when {
         backendConnected -> RadarGreen to "LINK WS"
+        bridgeConnected && status.bridge.kind == com.minesafety.roboeye.core.BridgeKind.WIFI -> RadarGreen to "LINK WIFI"
         bridgeConnected -> RadarCyan to "LINK USB"
         status.backend.socket is SocketState.Connecting -> RadarAmber to "LINK CONN"
         else -> TextMuted to "STANDALONE"
@@ -158,3 +159,4 @@ private fun StatusIndicator(
         )
     }
 }
+

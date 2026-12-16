@@ -1,6 +1,8 @@
 package com.minesafety.roboeye.vision
 
 import com.minesafety.roboeye.core.model.CameraFrame
+import com.minesafety.roboeye.core.model.CameraGeometry
+import com.minesafety.roboeye.core.model.CommandedMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -103,4 +105,46 @@ class GeometricVisionPipelineTest {
         assertNotNull(diagnosticResult!!.consistency)
         assertTrue("Ransac iterations should be recorded", diagnosticResult!!.ransacIterations >= 0)
     }
+
+    @Test
+    fun pipeline_nullProviders_reportNoMeasuredSpeed() {
+        val pipeline = GeometricVisionPipeline()
+        pipeline.cameraGeometryProvider = { null }
+        pipeline.commandedMotionProvider = { null }
+        var diagnosticResult: GeometricVisionResult? = null
+        pipeline.onGeometricResult = { diagnosticResult = it }
+
+        pipeline.processFrame(makeBoxFrame(120, 120, 40, 40, 1L))
+        pipeline.processFrame(makeBoxFrame(120, 120, 42, 41, 2L))
+
+        assertNotNull(diagnosticResult)
+        // Unknown geometry → no metric odometry → speed is unknown, never a nominal value.
+        assertEquals(null, pipeline.lastMeasuredForwardSpeedMps)
+    }
+
+    @Test
+    fun pipeline_uncalibratedGeometryAndStopCommand_neverReportsMeasuredSpeed() {
+        val pipeline = GeometricVisionPipeline(
+            localizer = com.minesafety.roboeye.localization.VisualInertialLocalizer(),
+        )
+        pipeline.cameraGeometryProvider = { CameraGeometry.UNCALIBRATED_DEFAULT }
+        pipeline.commandedMotionProvider = {
+            CommandedMotion(linearMps = 0f, angularRadS = 0f, emergencyStop = false, sentAtMs = 0L)
+        }
+
+        pipeline.processFrame(makeBoxFrame(120, 120, 40, 40, 1L))
+        pipeline.processFrame(makeBoxFrame(120, 120, 40, 40, 2L))
+
+        // Clearance from speed requires an operator-calibrated camera height.
+        assertEquals(null, pipeline.lastMeasuredForwardSpeedMps)
+    }
+
+    @Test
+    fun pipeline_reset_clearsMeasuredSpeed() {
+        val pipeline = GeometricVisionPipeline()
+        pipeline.processFrame(makeBoxFrame(120, 120, 40, 40, 1L))
+        pipeline.reset()
+        assertEquals(null, pipeline.lastMeasuredForwardSpeedMps)
+    }
 }
+

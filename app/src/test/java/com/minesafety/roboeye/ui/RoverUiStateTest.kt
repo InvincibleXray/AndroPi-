@@ -133,3 +133,4 @@ class RoverUiStateTest {
         assertEquals(null, status.imu.reading)
     }
 }
+

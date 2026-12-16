@@ -84,9 +84,16 @@ data class Esp32SensorState(
     val chassisImuPitchDeg: Float? = null,
     val chassisImuRollDeg: Float? = null,
     val hardwareEStop: Boolean = false,
+    /**
+     * Firmware software E-stop latch (protocol 1.1 `estop_latched`): motion is refused until
+     * CLEAR_ESTOP. Deliberately separate from [hardwareEStop] so the app can still send the
+     * CLEAR_ESTOP that releases it (mapping it to hardwareEStop would deadlock recovery).
+     */
+    val firmwareEstopLatched: Boolean = false,
     val uptimeMs: Long? = null,
     val timestampMs: Long = System.currentTimeMillis(),
 ) {
     val minObstacleM: Float?
         get() = listOfNotNull(ultrasonicFrontM, ultrasonicLeftM, ultrasonicRightM, tofFrontM).minOrNull()
 }
+

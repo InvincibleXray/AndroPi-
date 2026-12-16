@@ -274,3 +274,4 @@ class UsbSerialLink(
     const val MAX_PARTIAL_CHARS = 4_096
   }
 }
+

@@ -134,3 +134,4 @@ object TelemetryAssembler {
   private fun Float?.sanitizeDistance(): Float? =
     if (this != null && this.isFinite() && this > 0f) this else null
 }
+

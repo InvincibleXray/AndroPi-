@@ -36,3 +36,4 @@ plugins {
 
 rootProject.name = "Robo Eye"
 include(":app")
+

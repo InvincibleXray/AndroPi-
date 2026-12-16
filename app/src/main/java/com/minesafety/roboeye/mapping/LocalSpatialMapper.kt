@@ -29,25 +29,43 @@ class LocalSpatialMapper(
         landmarks: List<Landmark>,
         timestampNs: Long,
         isRelocalized: Boolean = false,
-    ): LocalMapState {
+    ): LocalMapState = synchronized(spatialMap) {
         val nowMs = System.currentTimeMillis()
 
-        // 1. Transform each Phase 4 egocentric polar cell to persistent local map frame
+        // 1. Mark the rover's immediate footprint at current pose as FREE when tracked
+        val roverGridCoords = transformer.mapToGrid(com.minesafety.roboeye.fusion.Point2D(roverPose.xM, roverPose.yM))
+        if (roverGridCoords != null) {
+            spatialMap.updateCell(
+                gridX = roverGridCoords.first,
+                gridY = roverGridCoords.second,
+                state = MapCellState.FREE,
+                confidence = 0.95f,
+                timestampMs = nowMs,
+            )
+        }
+
+        // 2. Transform each Phase 4 egocentric polar cell to persistent local map frame
         for (i in occupancyCells.indices) {
             val cell = occupancyCells[i]
-            val bodyPt = transformer.polarToBody(cell.sector, cell.ringIndex)
-            val mapPt = transformer.bodyToMap(bodyPt, roverPose)
-            val gridCoords = transformer.mapToGrid(mapPt)
-            if (gridCoords != null) {
-                val (gx, gy) = gridCoords
-                val mapState = transformer.mapCellState(cell.state)
-                spatialMap.updateCell(
-                    gridX = gx,
-                    gridY = gy,
-                    state = mapState,
-                    confidence = cell.confidence,
-                    timestampMs = nowMs,
-                )
+            val mapState = transformer.mapCellState(cell.state)
+
+            // Continuously sample along the radial range of the cell
+            var r = cell.minDistanceM
+            while (r <= cell.maxDistanceM + 0.01f) {
+                val bodyPt = transformer.polarDistanceToBody(cell.sector, r)
+                val mapPt = transformer.bodyToMap(bodyPt, roverPose)
+                val gridCoords = transformer.mapToGrid(mapPt)
+                if (gridCoords != null) {
+                    val (gx, gy) = gridCoords
+                    spatialMap.updateCell(
+                        gridX = gx,
+                        gridY = gy,
+                        state = mapState,
+                        confidence = cell.confidence,
+                        timestampMs = nowMs,
+                    )
+                }
+                r += transformer.gridResolutionM
             }
         }
 
@@ -64,17 +82,22 @@ class LocalSpatialMapper(
         // 4. Update summary state flow
         val summary = spatialMap.getSummary(nowMs, isRelocalized)
         _mapStateFlow.value = summary
-        return summary
+        summary
     }
 
     override fun updateMap(world: FusedWorldState) {
         // Multi-sensor regression compatibility stub
-        spatialMap.decay(System.currentTimeMillis())
-        _mapStateFlow.value = spatialMap.getSummary(System.currentTimeMillis())
+        synchronized(spatialMap) {
+            spatialMap.decay(System.currentTimeMillis())
+            _mapStateFlow.value = spatialMap.getSummary(System.currentTimeMillis())
+        }
     }
 
     override fun clear() {
-        spatialMap.clear()
-        _mapStateFlow.value = LocalMapState()
+        synchronized(spatialMap) {
+            spatialMap.clear()
+            _mapStateFlow.value = LocalMapState()
+        }
     }
 }
+

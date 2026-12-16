@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.minesafety.roboeye.core.config.PerformanceProfile
+import com.minesafety.roboeye.core.model.CameraGeometry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -54,7 +56,30 @@ data class NodeSettings(
   val visionFps: Float = 10.0f,
   val maxFeatureCount: Int = 150,
   val selectedDetectorModel: com.minesafety.roboeye.perception.model.DetectorModelId =
-    com.minesafety.roboeye.perception.model.DetectorModelId.YOLO11N,
+    com.minesafety.roboeye.perception.model.DetectorModelId.YOLO26N,
+  /**
+   * Camera optical-centre height above the floor (metres). The phone sits low on the small
+   * rover, so the default is 0.20 m — a placeholder until the operator measures it.
+   */
+  val cameraHeightM: Float = DEFAULT_CAMERA_HEIGHT_M,
+  /** False until the operator saves a measured [cameraHeightM]; UI shows a warning while false. */
+  val cameraHeightCalibrated: Boolean = false,
+  /**
+   * Static downward tilt of the camera mount in degrees (positive = looking down), measured
+   * at the pose where "Calibrate level" was pressed. Ignored while the IMU level is
+   * uncalibrated, because the raw IMU pitch then already measures the absolute tilt.
+   */
+  val cameraMountPitchDeg: Float = 0f,
+  /** Horizontal FOV override in degrees; 0 = auto (Camera2 focal length / sensor size). */
+  val cameraHfovOverrideDeg: Float = 0f,
+  /** Vertical FOV override in degrees; 0 = auto (derived from HFOV and frame aspect). */
+  val cameraVfovOverrideDeg: Float = 0f,
+  /** Wheel track width (centre to centre, metres). 0.20 = current firmware `ROVER_TRACK_WIDTH_M`. */
+  val trackWidthM: Float = DEFAULT_TRACK_WIDTH_M,
+  /** Minimum PWM the firmware uses for in-place pivots (ground needs more than the 45 deadband). */
+  val pivotMinPwm: Int = DEFAULT_PIVOT_MIN_PWM,
+  /** Lite / Balanced / Power. Currently only caps the on-device AI inference rate. */
+  val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
 ) {
   val httpBaseUrl: String get() = "http://$backendHost:$backendPort"
 
@@ -80,8 +105,81 @@ data class NodeSettings(
       detectionThreshold = detectorSensitivity,
     )
 
+  /**
+   * Resolves the physical camera geometry used by distance estimation and the geometric
+   * vision pipeline.
+   *
+   * FOV priority: explicit override (> 0) → [autoHfovDeg] from Camera2 characteristics →
+   * legacy fallback 68° / 52°. When HFOV is known (override or auto) and VFOV is not
+   * overridden, VFOV is derived from the analysed frame aspect ratio (square pixels,
+   * full-width crop assumed).
+   *
+   * @param autoHfovDeg HFOV of the main back camera from `HardwareCapabilityManager`, or null.
+   */
+  fun cameraGeometry(autoHfovDeg: Float? = null): CameraGeometry {
+    val hfovFromOverride = cameraHfovOverrideDeg.takeIf { it in MIN_FOV_OVERRIDE_DEG..MAX_FOV_OVERRIDE_DEG }
+    val hfovFromAuto = autoHfovDeg?.takeIf { it.isFinite() && it in MIN_AUTO_HFOV_DEG..MAX_AUTO_HFOV_DEG }
+    val hfov = hfovFromOverride ?: hfovFromAuto ?: FALLBACK_HFOV_DEG
+    val vfovOverride = cameraVfovOverrideDeg.takeIf { it in MIN_FOV_OVERRIDE_DEG..MAX_FOV_OVERRIDE_DEG }
+    val vfov = when {
+      vfovOverride != null -> vfovOverride
+      hfovFromOverride != null || hfovFromAuto != null -> deriveVfovDeg(hfov, cameraResolution.width, cameraResolution.height)
+      else -> FALLBACK_VFOV_DEG
+    }
+    return CameraGeometry(
+      heightM = sanitizeCameraHeightM(cameraHeightM),
+      mountPitchDeg = sanitizeMountPitchDeg(cameraMountPitchDeg),
+      hfovDeg = hfov,
+      vfovDeg = vfov,
+      isCalibrated = cameraHeightCalibrated,
+    )
+  }
+
   companion object {
     const val DEFAULT_HOST = "10.144.146.199"
+
+    const val DEFAULT_CAMERA_HEIGHT_M = 0.20f
+    const val DEFAULT_TRACK_WIDTH_M = 0.20f
+    const val DEFAULT_PIVOT_MIN_PWM = 100
+
+    const val MIN_CAMERA_HEIGHT_M = 0.03f
+    const val MAX_CAMERA_HEIGHT_M = 2.0f
+    const val MAX_MOUNT_PITCH_DEG = 60f
+    const val MIN_TRACK_WIDTH_M = 0.08f // = firmware CONFIG clamp
+    const val MAX_TRACK_WIDTH_M = 0.60f // = firmware CONFIG clamp
+    const val MIN_PIVOT_PWM = 45 // firmware deadband / CONFIG clamp
+    const val MAX_PIVOT_PWM = 255
+
+    /** Legacy hardcoded values, used only when nothing better is known. */
+    const val FALLBACK_HFOV_DEG = 68f
+    const val FALLBACK_VFOV_DEG = 52f
+    const val MIN_FOV_OVERRIDE_DEG = 15f
+    const val MAX_FOV_OVERRIDE_DEG = 150f
+    private const val MIN_AUTO_HFOV_DEG = 40f
+    private const val MAX_AUTO_HFOV_DEG = 120f
+
+    fun sanitizeCameraHeightM(v: Float): Float =
+      if (v.isFinite()) v.coerceIn(MIN_CAMERA_HEIGHT_M, MAX_CAMERA_HEIGHT_M) else DEFAULT_CAMERA_HEIGHT_M
+
+    fun sanitizeMountPitchDeg(v: Float): Float =
+      if (v.isFinite()) v.coerceIn(-MAX_MOUNT_PITCH_DEG, MAX_MOUNT_PITCH_DEG) else 0f
+
+    fun sanitizeTrackWidthM(v: Float): Float =
+      if (v.isFinite()) v.coerceIn(MIN_TRACK_WIDTH_M, MAX_TRACK_WIDTH_M) else DEFAULT_TRACK_WIDTH_M
+
+    fun sanitizePivotMinPwm(v: Int): Int = v.coerceIn(MIN_PIVOT_PWM, MAX_PIVOT_PWM)
+
+    /** FOV override: 0 (auto) or a value inside [MIN_FOV_OVERRIDE_DEG, MAX_FOV_OVERRIDE_DEG]. */
+    fun sanitizeFovOverrideDeg(v: Float): Float =
+      if (v.isFinite() && v in MIN_FOV_OVERRIDE_DEG..MAX_FOV_OVERRIDE_DEG) v else 0f
+
+    /** VFOV of a frame of [width] × [height] cut from a lens with horizontal FOV [hfovDeg]. */
+    fun deriveVfovDeg(hfovDeg: Float, width: Int, height: Int): Float {
+      if (width <= 0 || height <= 0) return FALLBACK_VFOV_DEG
+      val halfH = Math.toRadians(hfovDeg / 2.0)
+      val halfV = kotlin.math.atan(kotlin.math.tan(halfH) * height.toDouble() / width.toDouble())
+      return Math.toDegrees(2.0 * halfV).toFloat()
+    }
   }
 }
 
@@ -123,60 +221,46 @@ class SettingsStore(private val context: Context) {
   }
 
   val settings: Flow<NodeSettings> =
-    context.dataStore.data.map { p ->
-      NodeSettings(
-        backendHost = p[KEY_HOST] ?: NodeSettings.DEFAULT_HOST,
-        backendPort = p[KEY_PORT] ?: 8000,
-        vehicleId = p[KEY_VEHICLE] ?: "ROVER-01",
-        username = p[KEY_USER] ?: "operator",
-        password = p[KEY_PASS] ?: "operator123",
-        authToken = p[KEY_AUTH_TOKEN],
-        authRole = p[KEY_AUTH_ROLE],
-        telemetryHz = p[KEY_TELEMETRY_HZ] ?: 2.0f,
-        cameraFrameHz = p[KEY_CAMERA_HZ] ?: 12.0f,
-        cameraResolution = CameraResolution.fromName(p[KEY_CAMERA_RES]),
-        cameraJpegQuality = (p[KEY_CAMERA_QUALITY] ?: 70).coerceIn(30, 95),
-        autoStart = p[KEY_AUTOSTART] ?: false,
-        preferHttpFallback = p[KEY_PREFER_HTTP] ?: false,
-        pitchOffsetDeg = p[KEY_PITCH_OFFSET] ?: 0f,
-        rollOffsetDeg = p[KEY_ROLL_OFFSET] ?: 0f,
-        phonePerceptionEnabled = p[KEY_PHONE_PERCEPTION] ?: defaultPhonePerception,
-        radarPublishHz = p[KEY_RADAR_PUBLISH_HZ] ?: 2.0f,
-        detectorSensitivity = p[KEY_SENSITIVITY] ?: 0.35f,
-        useCamera2 = p[KEY_USE_CAMERA2] ?: false,
-        visionFps = p[KEY_VISION_FPS] ?: 10.0f,
-        maxFeatureCount = p[KEY_MAX_FEATURES] ?: 150,
-        selectedDetectorModel = com.minesafety.roboeye.perception.model.DetectorModelId.fromId(p[KEY_SELECTED_MODEL]),
-      )
-    }
+    context.dataStore.data.map { p -> read(p) }
+
+  /** Single source of truth for decoding persisted preferences (used by [settings] and [update]). */
+  private fun read(p: Preferences): NodeSettings =
+    NodeSettings(
+      backendHost = p[KEY_HOST] ?: NodeSettings.DEFAULT_HOST,
+      backendPort = p[KEY_PORT] ?: 8000,
+      vehicleId = p[KEY_VEHICLE] ?: "ROVER-01",
+      username = p[KEY_USER] ?: "operator",
+      password = p[KEY_PASS] ?: "operator123",
+      authToken = p[KEY_AUTH_TOKEN],
+      authRole = p[KEY_AUTH_ROLE],
+      telemetryHz = p[KEY_TELEMETRY_HZ] ?: 2.0f,
+      cameraFrameHz = p[KEY_CAMERA_HZ] ?: 12.0f,
+      cameraResolution = CameraResolution.fromName(p[KEY_CAMERA_RES]),
+      cameraJpegQuality = (p[KEY_CAMERA_QUALITY] ?: 70).coerceIn(30, 95),
+      autoStart = p[KEY_AUTOSTART] ?: false,
+      preferHttpFallback = p[KEY_PREFER_HTTP] ?: false,
+      pitchOffsetDeg = p[KEY_PITCH_OFFSET] ?: 0f,
+      rollOffsetDeg = p[KEY_ROLL_OFFSET] ?: 0f,
+      phonePerceptionEnabled = p[KEY_PHONE_PERCEPTION] ?: defaultPhonePerception,
+      radarPublishHz = p[KEY_RADAR_PUBLISH_HZ] ?: 2.0f,
+      detectorSensitivity = p[KEY_SENSITIVITY] ?: 0.35f,
+      useCamera2 = p[KEY_USE_CAMERA2] ?: false,
+      visionFps = p[KEY_VISION_FPS] ?: 10.0f,
+      maxFeatureCount = p[KEY_MAX_FEATURES] ?: 150,
+      selectedDetectorModel = com.minesafety.roboeye.perception.model.DetectorModelId.fromId(p[KEY_SELECTED_MODEL]),
+      cameraHeightM = NodeSettings.sanitizeCameraHeightM(p[KEY_CAMERA_HEIGHT_M] ?: NodeSettings.DEFAULT_CAMERA_HEIGHT_M),
+      cameraHeightCalibrated = p[KEY_CAMERA_HEIGHT_CALIBRATED] ?: false,
+      cameraMountPitchDeg = NodeSettings.sanitizeMountPitchDeg(p[KEY_CAMERA_MOUNT_PITCH] ?: 0f),
+      cameraHfovOverrideDeg = NodeSettings.sanitizeFovOverrideDeg(p[KEY_CAMERA_HFOV_OVERRIDE] ?: 0f),
+      cameraVfovOverrideDeg = NodeSettings.sanitizeFovOverrideDeg(p[KEY_CAMERA_VFOV_OVERRIDE] ?: 0f),
+      trackWidthM = NodeSettings.sanitizeTrackWidthM(p[KEY_TRACK_WIDTH_M] ?: NodeSettings.DEFAULT_TRACK_WIDTH_M),
+      pivotMinPwm = NodeSettings.sanitizePivotMinPwm(p[KEY_PIVOT_MIN_PWM] ?: NodeSettings.DEFAULT_PIVOT_MIN_PWM),
+      performanceProfile = PerformanceProfile.fromName(p[KEY_PERFORMANCE_PROFILE]),
+    )
 
   suspend fun update(transform: (NodeSettings) -> NodeSettings) {
     context.dataStore.edit { p ->
-      val current =
-        NodeSettings(
-          backendHost = p[KEY_HOST] ?: NodeSettings.DEFAULT_HOST,
-          backendPort = p[KEY_PORT] ?: 8000,
-          vehicleId = p[KEY_VEHICLE] ?: "ROVER-01",
-          username = p[KEY_USER] ?: "operator",
-          password = p[KEY_PASS] ?: "operator123",
-          authToken = p[KEY_AUTH_TOKEN],
-          authRole = p[KEY_AUTH_ROLE],
-          telemetryHz = p[KEY_TELEMETRY_HZ] ?: 2.0f,
-          cameraFrameHz = p[KEY_CAMERA_HZ] ?: 12.0f,
-          cameraResolution = CameraResolution.fromName(p[KEY_CAMERA_RES]),
-          cameraJpegQuality = (p[KEY_CAMERA_QUALITY] ?: 70).coerceIn(30, 95),
-          autoStart = p[KEY_AUTOSTART] ?: false,
-          preferHttpFallback = p[KEY_PREFER_HTTP] ?: false,
-          pitchOffsetDeg = p[KEY_PITCH_OFFSET] ?: 0f,
-          rollOffsetDeg = p[KEY_ROLL_OFFSET] ?: 0f,
-          phonePerceptionEnabled = p[KEY_PHONE_PERCEPTION] ?: defaultPhonePerception,
-          radarPublishHz = p[KEY_RADAR_PUBLISH_HZ] ?: 2.0f,
-          detectorSensitivity = p[KEY_SENSITIVITY] ?: 0.35f,
-          useCamera2 = p[KEY_USE_CAMERA2] ?: false,
-          visionFps = p[KEY_VISION_FPS] ?: 10.0f,
-          maxFeatureCount = p[KEY_MAX_FEATURES] ?: 150,
-          selectedDetectorModel = com.minesafety.roboeye.perception.model.DetectorModelId.fromId(p[KEY_SELECTED_MODEL]),
-        )
+      val current = read(p)
       val next = transform(current)
       p[KEY_HOST] = next.backendHost.trim()
       p[KEY_PORT] = next.backendPort
@@ -208,6 +292,14 @@ class SettingsStore(private val context: Context) {
       p[KEY_VISION_FPS] = next.visionFps
       p[KEY_MAX_FEATURES] = next.maxFeatureCount
       p[KEY_SELECTED_MODEL] = next.selectedDetectorModel.id
+      p[KEY_CAMERA_HEIGHT_M] = NodeSettings.sanitizeCameraHeightM(next.cameraHeightM)
+      p[KEY_CAMERA_HEIGHT_CALIBRATED] = next.cameraHeightCalibrated
+      p[KEY_CAMERA_MOUNT_PITCH] = NodeSettings.sanitizeMountPitchDeg(next.cameraMountPitchDeg)
+      p[KEY_CAMERA_HFOV_OVERRIDE] = NodeSettings.sanitizeFovOverrideDeg(next.cameraHfovOverrideDeg)
+      p[KEY_CAMERA_VFOV_OVERRIDE] = NodeSettings.sanitizeFovOverrideDeg(next.cameraVfovOverrideDeg)
+      p[KEY_TRACK_WIDTH_M] = NodeSettings.sanitizeTrackWidthM(next.trackWidthM)
+      p[KEY_PIVOT_MIN_PWM] = NodeSettings.sanitizePivotMinPwm(next.pivotMinPwm)
+      p[KEY_PERFORMANCE_PROFILE] = next.performanceProfile.name
     }
   }
 
@@ -234,5 +326,14 @@ class SettingsStore(private val context: Context) {
     val KEY_VISION_FPS = floatPreferencesKey("vision_fps")
     val KEY_MAX_FEATURES = intPreferencesKey("max_features")
     val KEY_SELECTED_MODEL = stringPreferencesKey("selected_detector_model")
+    val KEY_CAMERA_HEIGHT_M = floatPreferencesKey("camera_height_m")
+    val KEY_CAMERA_HEIGHT_CALIBRATED = booleanPreferencesKey("camera_height_calibrated")
+    val KEY_CAMERA_MOUNT_PITCH = floatPreferencesKey("camera_mount_pitch_deg")
+    val KEY_CAMERA_HFOV_OVERRIDE = floatPreferencesKey("camera_hfov_override_deg")
+    val KEY_CAMERA_VFOV_OVERRIDE = floatPreferencesKey("camera_vfov_override_deg")
+    val KEY_TRACK_WIDTH_M = floatPreferencesKey("track_width_m")
+    val KEY_PIVOT_MIN_PWM = intPreferencesKey("pivot_min_pwm")
+    val KEY_PERFORMANCE_PROFILE = stringPreferencesKey("performance_profile")
   }
 }
+

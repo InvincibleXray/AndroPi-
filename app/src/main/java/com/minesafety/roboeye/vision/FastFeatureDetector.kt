@@ -183,3 +183,4 @@ class FastFeatureDetector(
         return selected.take(maxFeatures)
     }
 }
+

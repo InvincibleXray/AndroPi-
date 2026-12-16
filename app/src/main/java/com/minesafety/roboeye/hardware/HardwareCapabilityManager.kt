@@ -394,3 +394,4 @@ class HardwareCapabilityManager(private val context: Context) {
         }
     }
 }
+

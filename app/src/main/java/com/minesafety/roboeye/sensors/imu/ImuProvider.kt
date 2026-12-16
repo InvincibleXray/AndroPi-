@@ -22,3 +22,4 @@ interface ImuProvider : SensorProvider<ImuReading> {
     /** Calibrates current orientation as chassis level. Returns Pair(pitchOffset, rollOffset) or null. */
     fun calibrateLevel(): Pair<Float, Float>?
 }
+

@@ -138,3 +138,4 @@ class ImuRotationCompensatorTest {
         assertEquals(0.0f, result.compensatedVectors[0].dy, 0.2f)
     }
 }
+

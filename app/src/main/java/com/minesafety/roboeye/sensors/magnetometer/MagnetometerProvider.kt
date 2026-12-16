@@ -74,3 +74,4 @@ class PhoneMagnetometer(context: Context) : MagnetometerProvider, SensorEventLis
         // No-op
     }
 }
+

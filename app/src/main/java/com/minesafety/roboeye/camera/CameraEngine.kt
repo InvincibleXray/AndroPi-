@@ -41,3 +41,4 @@ interface CameraEngine {
     /** Releases all thread executors and native camera resources. */
     fun shutdown()
 }
+

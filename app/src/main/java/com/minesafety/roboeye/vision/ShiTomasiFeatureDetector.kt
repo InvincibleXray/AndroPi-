@@ -140,3 +140,4 @@ class ShiTomasiFeatureDetector(
         return selected.take(maxFeatures)
     }
 }
+

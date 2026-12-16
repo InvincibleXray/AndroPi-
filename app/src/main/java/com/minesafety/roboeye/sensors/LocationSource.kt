@@ -145,3 +145,4 @@ class LocationSource(private val context: Context) : LocationProvider {
     const val MIN_UPDATE_INTERVAL_MS = 500L
   }
 }
+

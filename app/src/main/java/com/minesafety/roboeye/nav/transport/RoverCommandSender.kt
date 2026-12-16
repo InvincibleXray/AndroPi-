@@ -1,6 +1,7 @@
 package com.minesafety.roboeye.nav.transport
 
 import com.minesafety.roboeye.bridge.BridgeCodec
+import com.minesafety.roboeye.core.model.CommandedMotion
 import com.minesafety.roboeye.core.model.MotionCommand
 import com.minesafety.roboeye.robot.transport.RobotTransport
 import kotlinx.coroutines.sync.Mutex
@@ -9,11 +10,28 @@ import kotlinx.coroutines.sync.withLock
 /**
  * Validating transport sender managing command sequencing, timestamping,
  * rate limiting, and keepalive heartbeats for the ESP32 rover chassis.
+ *
+ * Wire protocol (firmware protocol 1.1, see esp32_controller/README.md):
+ * - Every non-zero motion command (manual and autonomous) goes out as ONE continuous
+ *   `DRIVE{v, w, ttl_ms}` frame. The firmware does the differential wheel split, so arcs are
+ *   no longer quantised into SET_SPEED + MOVE_FORWARD / TURN_LEFT zig-zags.
+ * - While motion is non-zero the DRIVE is re-sent at least every [motionRefreshIntervalMs]
+ *   even if identical, so the firmware's short per-command TTL ([driveTtlMs]) can stop the
+ *   wheels on its own if the phone stalls.
+ * - STOP / EMERGENCY_STOP / CLEAR_ESTOP / ping keep their legacy frames. Identical STOP and
+ *   EMERGENCY_STOP stay rate-limited to [heartbeatIntervalMs] as before.
  */
 class RoverCommandSender(
     val transport: RobotTransport,
-    private val minCommandIntervalMs: Long = 100L, // Max 10 Hz command rate
-    private val heartbeatIntervalMs: Long = 1_000L, // 1 Hz keepalive to satisfy 5s watchdog
+    // Kept for constructor backward compatibility; motion pacing is governed by
+    // motionRefreshIntervalMs (non-zero motion) and heartbeatIntervalMs (stop/idle).
+    private val minCommandIntervalMs: Long = 100L,
+    private val heartbeatIntervalMs: Long = 1_000L, // 1 Hz keepalive for the ESP32 comm watchdog
+    private val onDiagnostic: (String) -> Unit = {},
+    /** Max age of the last identical non-zero DRIVE before it is re-sent (must be well < [driveTtlMs]). */
+    private val motionRefreshIntervalMs: Long = DEFAULT_MOTION_REFRESH_MS,
+    /** TTL carried by each DRIVE frame; firmware clamps it to 100..1000 ms. */
+    private val driveTtlMs: Int = BridgeCodec.DEFAULT_DRIVE_TTL_MS,
 ) {
     private val mutex = Mutex()
     private var sequenceNumber: Long = 1L
@@ -23,6 +41,27 @@ class RoverCommandSender(
     val currentSeq: Long get() = sequenceNumber
 
     /**
+     * The last motion-relevant command that was actually written successfully to the
+     * transport (DRIVE, STOP, EMERGENCY_STOP, failsafe STOP, CLEAR_ESTOP -> stop), with the
+     * time it was written. Rate-limited skips and failed writes do NOT update it.
+     *
+     * This is COMMANDED motion, never measured motion (CONTEXT.md safety rule 3).
+     * Null until the first successful write and after [reset] (link dropped -> unknown).
+     */
+    @Volatile
+    var lastSentMotion: CommandedMotion? = null
+        private set
+
+    /**
+     * Resets command sequencing and last sent command cache upon transport disconnect.
+     */
+    suspend fun reset() = mutex.withLock {
+        lastCommandSentMs = 0L
+        lastSentCommand = null
+        lastSentMotion = null
+    }
+
+    /**
      * Sends a validated [MotionCommand] across the transport with sequence number and timestamp.
      */
     suspend fun sendCommand(
@@ -30,16 +69,25 @@ class RoverCommandSender(
         nowMs: Long = System.currentTimeMillis(),
         force: Boolean = false,
     ): Boolean = mutex.withLock {
-        // Immediate priority for EMERGENCY_STOP (never rate limited)
-        if (!command.emergencyStop && !force) {
+        val isMotion = !command.emergencyStop &&
+            !(command.linearVelocityMps == 0.0f && command.angularVelocityRadS == 0.0f)
+
+        // Rate limit: skip redundant frames if the command is identical and recent.
+        // - Non-zero motion: re-sent at least every motionRefreshIntervalMs so the firmware
+        //   DRIVE TTL never expires while the app is still commanding motion.
+        // - STOP / E-STOP: identical frames suppressed for heartbeatIntervalMs (unchanged).
+        // State transitions (e.g. entering emergency stop or changing speed) are never identical
+        // and transmit immediately.
+        if (!force) {
             val elapsed = nowMs - lastCommandSentMs
-            if (elapsed < minCommandIntervalMs) {
-                // Rate limited: skip redundant interim frames if command is identical
-                if (lastSentCommand?.linearVelocityMps == command.linearVelocityMps &&
-                    lastSentCommand?.angularVelocityRadS == command.angularVelocityRadS
-                ) {
-                    return true
-                }
+            val isIdentical = lastSentCommand != null &&
+                lastSentCommand?.emergencyStop == command.emergencyStop &&
+                lastSentCommand?.linearVelocityMps == command.linearVelocityMps &&
+                lastSentCommand?.angularVelocityRadS == command.angularVelocityRadS
+            val window = if (isMotion) motionRefreshIntervalMs else heartbeatIntervalMs
+
+            if (isIdentical && elapsed in 0 until window) {
+                return true
             }
         }
 
@@ -47,7 +95,13 @@ class RoverCommandSender(
         if (!isValidCommand(command)) {
             // Rejection failsafe: stop motors
             val stopJson = BridgeCodec.encodeCommand("STOP", 0.0f, sequenceNumber++, nowMs)
-            transport.sendRaw(stopJson)
+            val stopped = transmit("invalid-command-stop", stopJson, command)
+            if (stopped) {
+                lastCommandSentMs = nowMs
+                lastSentCommand = MotionCommand.STOP
+                lastSentMotion = CommandedMotion(0.0f, 0.0f, emergencyStop = false, sentAtMs = nowMs)
+            }
+            diagnose("REJECT source=${command.source} reason=invalid_motion_values linear=${command.linearVelocityMps} angular=${command.angularVelocityRadS}")
             return false
         }
 
@@ -55,45 +109,111 @@ class RoverCommandSender(
 
         if (command.emergencyStop) {
             val json = BridgeCodec.encodeCommand("EMERGENCY_STOP", 1.0f, sequenceNumber++, nowMs)
-            success = transport.sendRaw(json)
-        } else if (command.linearVelocityMps == 0.0f && command.angularVelocityRadS == 0.0f) {
+            success = transmit("emergency-stop", json, command)
+        } else if (!isMotion) {
             val json = BridgeCodec.encodeCommand("STOP", 0.0f, sequenceNumber++, nowMs)
-            success = transport.sendRaw(json)
+            success = transmit("stop", json, command)
         } else {
-            // Active motion command: set speed then direction
-            val speedJson = BridgeCodec.encodeCommand("SET_SPEED", Math.abs(command.linearVelocityMps), sequenceNumber++, nowMs)
-            transport.sendRaw(speedJson)
-
-            val dirCmd = when {
-                command.linearVelocityMps > 0.05f && Math.abs(command.angularVelocityRadS) <= 0.20f -> "MOVE_FORWARD"
-                command.linearVelocityMps < -0.05f && Math.abs(command.angularVelocityRadS) <= 0.20f -> "MOVE_BACKWARD"
-                command.angularVelocityRadS > 0.20f -> "TURN_LEFT"
-                command.angularVelocityRadS < -0.20f -> "TURN_RIGHT"
-                command.linearVelocityMps > 0f -> "MOVE_FORWARD"
-                else -> "STOP"
-            }
-            val dirJson = BridgeCodec.encodeCommand(dirCmd, command.linearVelocityMps, sequenceNumber++, nowMs)
-            success = transport.sendRaw(dirJson)
+            // Active motion: one continuous DRIVE frame carrying both v and w.
+            // Straight manual drive (w = 0) maps on the firmware through the same
+            // applyMotion(v, 0) -> roundf(|v| / 1.0 * 255) as legacy MOVE_FORWARD, so the
+            // physically verified Slow/Normal/Fast PWM 64/128/255 is unchanged.
+            val json = BridgeCodec.encodeDrive(
+                linearMps = command.linearVelocityMps,
+                angularRadS = command.angularVelocityRadS,
+                ttlMs = driveTtlMs,
+                seq = sequenceNumber++,
+                timestampMs = nowMs,
+            )
+            success = transmit("drive", json, command)
         }
 
         if (success) {
             lastCommandSentMs = nowMs
             lastSentCommand = command
+            lastSentMotion = CommandedMotion(
+                linearMps = if (command.emergencyStop) 0.0f else command.linearVelocityMps,
+                angularRadS = if (command.emergencyStop) 0.0f else command.angularVelocityRadS,
+                emergencyStop = command.emergencyStop,
+                sentAtMs = nowMs,
+            )
         }
         return success
     }
 
     /**
-     * Checks if a keepalive heartbeat is needed to prevent the ESP32 hardware watchdog (5s) from tripping.
+     * Sends the runtime drive geometry to the firmware (`CONFIG` frame). The firmware does the
+     * (v, w) -> wheel split for DRIVE, so its track width is the single source of truth; the
+     * app's value comes from settings (physical track width still to be measured by operator).
+     *
+     * Values are validated against the firmware clamps (track 0.08..0.60 m, PWM 45..255);
+     * out-of-range or non-finite input is rejected without transmitting.
+     */
+    suspend fun sendConfig(
+        trackWidthM: Float,
+        pivotMinPwm: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = mutex.withLock {
+        if (trackWidthM.isNaN() || trackWidthM.isInfinite() ||
+            trackWidthM !in MIN_TRACK_WIDTH_M..MAX_TRACK_WIDTH_M ||
+            pivotMinPwm !in MIN_PIVOT_PWM..MAX_PIVOT_PWM
+        ) {
+            diagnose("REJECT config track_width=$trackWidthM pivot_min_pwm=$pivotMinPwm reason=out_of_range")
+            return false
+        }
+        val json = BridgeCodec.encodeConfig(trackWidthM, pivotMinPwm, sequenceNumber++, nowMs)
+        // CONFIG is not motion: it does not touch lastSentCommand / lastSentMotion, nor the
+        // motion pacing clock (so it can never delay a DRIVE refresh).
+        return transmit("config", json, MotionCommand.STOP.copy(source = "CONFIG"))
+    }
+
+    /** Asks the firmware (protocol 1.2) to send its CAPS line (sensor auto-detect report). */
+    suspend fun requestCapabilities(): Boolean = mutex.withLock {
+        transmit("get-caps", BridgeCodec.encodeGetCaps(), MotionCommand.STOP.copy(source = "GET_CAPS"))
+    }
+
+    /**
+     * Turns an optional rover sensor ON/OFF (protocol 1.2 `SENSOR_ENABLE`). The firmware stores
+     * the choice in NVS and answers with a fresh CAPS line. Not motion: pacing state untouched.
+     */
+    suspend fun sendSensorEnable(sensorId: String, on: Boolean): Boolean = mutex.withLock {
+        if (!SENSOR_ID_PATTERN.matches(sensorId)) {
+            diagnose("REJECT sensor_enable id=$sensorId reason=invalid_id")
+            return false
+        }
+        transmit(
+            "sensor-enable",
+            BridgeCodec.encodeSensorEnable(sensorId, on),
+            MotionCommand.STOP.copy(source = "SENSOR_ENABLE"),
+        )
+    }
+
+    /**
+     * Checks if a keepalive heartbeat is needed to keep the ESP32 comm watchdog fed.
      */
     suspend fun maybeSendHeartbeat(nowMs: Long = System.currentTimeMillis()): Boolean = mutex.withLock {
         if (nowMs - lastCommandSentMs >= heartbeatIntervalMs) {
             val pingJson = BridgeCodec.encodeCommand("ping", 0.0f, sequenceNumber++, nowMs)
-            val ok = transport.sendRaw(pingJson)
+            val ok = transmit("heartbeat", pingJson, MotionCommand.STOP)
             if (ok) lastCommandSentMs = nowMs
             return ok
         }
         return false
+    }
+
+    /**
+     * Transmits an explicit CLEAR_ESTOP command to the ESP32 to release the firmware E-Stop latch.
+     * The firmware also brakes the motors on CLEAR_ESTOP, so it is recorded as a stop.
+     */
+    suspend fun sendClearEstop(nowMs: Long = System.currentTimeMillis()): Boolean = mutex.withLock {
+        val clearJson = BridgeCodec.encodeCommand("CLEAR_ESTOP", 0.0f, sequenceNumber++, nowMs)
+        val ok = transmit("clear-estop", clearJson, MotionCommand.STOP)
+        if (ok) {
+            lastCommandSentMs = nowMs
+            lastSentCommand = null
+            lastSentMotion = CommandedMotion(0.0f, 0.0f, emergencyStop = false, sentAtMs = nowMs)
+        }
+        return ok
     }
 
     private fun isValidCommand(cmd: MotionCommand): Boolean {
@@ -102,5 +222,26 @@ class RoverCommandSender(
         if (cmd.linearVelocityMps !in -1.0f..1.0f) return false
         if (cmd.angularVelocityRadS !in -2.0f..2.0f) return false
         return true
+    }
+
+    private suspend fun transmit(stage: String, payload: String, command: MotionCommand): Boolean {
+        diagnose("TX stage=$stage source=${command.source} linear=${command.linearVelocityMps} angular=${command.angularVelocityRadS} payload=$payload")
+        val sent = transport.sendRaw(payload)
+        diagnose("TX_RESULT stage=$stage write_success=$sent")
+        return sent
+    }
+
+    private fun diagnose(message: String) {
+        runCatching { onDiagnostic(message) }
+    }
+
+    companion object {
+        /** 150 ms with a 10 Hz nav tick => an identical DRIVE goes out every 2nd tick (<= ~200 ms). */
+        const val DEFAULT_MOTION_REFRESH_MS = 150L
+        const val MIN_TRACK_WIDTH_M = 0.08f
+        const val MAX_TRACK_WIDTH_M = 0.60f
+        const val MIN_PIVOT_PWM = 45
+        const val MAX_PIVOT_PWM = 255
+        private val SENSOR_ID_PATTERN = Regex("[a-z0-9_]{1,24}")
     }
 }

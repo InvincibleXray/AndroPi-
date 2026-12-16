@@ -1,7 +1,9 @@
 package com.minesafety.roboeye.localization
 
 import com.minesafety.roboeye.core.ImuReading
+import com.minesafety.roboeye.core.model.CommandedMotion
 import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -9,6 +11,13 @@ import kotlin.math.sin
 /**
  * Lightweight 2D complementary filter fusing visual relative motion with phone IMU
  * gyroscope angular rates, zero-velocity detection, and pose-jump protection.
+ *
+ * Zero-velocity update (ZUPT) policy: accelerometers cannot observe constant velocity, so a quiet
+ * IMU alone never zeroes translation (that froze the pose during steady straight driving). ZUPT is
+ * applied only when the last transmitted command is a stop that was sent at least
+ * [zuptStopSettleMs] ago (motors certainly stopped) AND either vision agrees (measured step below
+ * [zuptMaxVisualStepM]) or the IMU is quiet. Unknown command (null) → no ZUPT.
+ * The commanded motion is used only as context, never integrated as displacement.
  */
 class PoseComplementaryFilter(
     private val alphaVisualYaw: Float = 0.08f,
@@ -16,6 +25,10 @@ class PoseComplementaryFilter(
     private val maxStepRotationDeg: Float = 30.0f,
     private val zuptAccelThresholdMps2: Float = 0.15f,
     private val zuptGyroThresholdDps: Float = 2.0f,
+    /** Minimum time since a stop command was sent before the rover is assumed to be at rest. */
+    private val zuptStopSettleMs: Long = 300L,
+    /** Visual per-frame step (m) at or below which vision "agrees" the rover is not moving. */
+    private val zuptMaxVisualStepM: Float = 0.005f,
 ) {
 
     /**
@@ -28,6 +41,10 @@ class PoseComplementaryFilter(
         isFreshImu: Boolean,
         dtSec: Float,
         timestampNs: Long,
+        /** Last command actually sent to the ESP32 (intent only), or null when unknown. */
+        commandedMotion: CommandedMotion? = null,
+        /** Wall-clock now, same clock as [CommandedMotion.sentAtMs] (System.currentTimeMillis()). */
+        nowMs: Long = System.currentTimeMillis(),
     ): LocalPose {
         val dt = dtSec.coerceIn(0.01f, 0.5f)
 
@@ -37,9 +54,21 @@ class PoseComplementaryFilter(
         val deltaGyroYawRad = Math.toRadians((gyroZdegPerSec * dt).toDouble()).toFloat()
 
         // 2. Zero Velocity Detection (ZUPT)
-        val isStationaryImu = hasUsableImu &&
+        // IMU quiet: low yaw rate and low linear acceleration on ALL axes (in landscape mount the
+        // rover's forward axis is phone Z, so az must be included). Quiet IMU is NOT proof of
+        // standstill (constant velocity is invisible to an accelerometer) — it is only supporting
+        // evidence once a stop has been commanded.
+        val isImuQuiet = hasUsableImu &&
                 abs(gyroZdegPerSec) < zuptGyroThresholdDps &&
-                hypot(imu.axG.toDouble(), imu.ayG.toDouble()) < (zuptAccelThresholdMps2 / 9.81f)
+                sqrt(imu.axG * imu.axG + imu.ayG * imu.ayG + imu.azG * imu.azG) < (zuptAccelThresholdMps2 / 9.81f)
+        val isStopSettled = commandedMotion != null &&
+                commandedMotion.isStopCommand &&
+                (nowMs - commandedMotion.sentAtMs) >= zuptStopSettleMs
+        val visualStepM = hypot(visualMotion.deltaXM.toDouble(), visualMotion.deltaYM.toDouble()).toFloat()
+        val visualSaysStationary = visualMotion.isValid &&
+                visualMotion.translationConfidence > 0.0f &&
+                visualStepM <= zuptMaxVisualStepM
+        val applyZupt = isStopSettled && (visualSaysStationary || isImuQuiet)
 
         // 3. Fused Delta Yaw calculation
         val deltaYawRad: Float
@@ -77,7 +106,7 @@ class PoseComplementaryFilter(
         var bodyDy = visualMotion.deltaYM
         var transConf = visualMotion.translationConfidence
 
-        if (isStationaryImu) {
+        if (applyZupt) {
             bodyDx = 0f
             bodyDy = 0f
             transConf = 0.95f
@@ -143,3 +172,4 @@ class PoseComplementaryFilter(
         return a
     }
 }
+

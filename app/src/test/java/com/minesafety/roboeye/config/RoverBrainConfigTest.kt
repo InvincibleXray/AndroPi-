@@ -34,3 +34,4 @@ class RoverBrainConfigTest {
         assertEquals(0.10f, config.minVisibilityScore, 0.001f)
     }
 }
+

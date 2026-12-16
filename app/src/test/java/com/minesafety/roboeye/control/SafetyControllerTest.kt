@@ -50,8 +50,11 @@ class SafetyControllerTest {
         assertTrue(verdict.reasons.any { it.contains("disconnected", ignoreCase = true) })
     }
 
+    // C6 (engine core review 2026-12-16): a close FRONT obstacle used to escalate to
+    // EMERGENCY_STOP, which also blocked reversing / turning away -> deadlock in front of a wall.
+    // It now blocks forward motion only; reverse and turning stay allowed.
     @Test
-    fun criticalObstacleProximity_triggersEmergencyStop() {
+    fun criticalFrontObstacle_blocksForwardOnly_notEmergencyStop() {
         val verdict = safetyController.evaluate(
             esp32 = Esp32SensorState(ultrasonicFrontM = 0.35f), // < 0.5m
             phone = null,
@@ -59,9 +62,41 @@ class SafetyControllerTest {
             isTransportConnected = true,
         )
 
-        assertEquals(SafetyLevel.EMERGENCY_STOP, verdict.level)
-        assertTrue(verdict.isEmergencyStop)
+        assertEquals(SafetyLevel.CAUTION, verdict.level)
+        assertFalse(verdict.isEmergencyStop)
+        assertTrue(verdict.forwardBlocked)
+        assertEquals(0.0f, verdict.limitForward(0.3f), 0.0001f)
+        assertEquals(-0.2f, verdict.limitForward(-0.2f), 0.0001f)
         assertTrue(verdict.reasons.any { it.contains("critical proximity", ignoreCase = true) })
+    }
+
+    @Test
+    fun criticalSideObstacle_limitsForwardSpeedButDoesNotBlock() {
+        val verdict = safetyController.evaluate(
+            esp32 = Esp32SensorState(ultrasonicFrontM = 3.0f, ultrasonicLeftM = 0.3f),
+            phone = null,
+            visibilityScore = 0.8f,
+            isTransportConnected = true,
+        )
+
+        assertEquals(SafetyLevel.CAUTION, verdict.level)
+        assertFalse(verdict.isEmergencyStop)
+        assertFalse(verdict.forwardBlocked)
+        val limited = verdict.limitForward(0.5f)
+        assertTrue("side-close forward speed must be limited, was $limited", limited in 0.01f..0.15f)
+    }
+
+    @Test
+    fun tofFrontRange_alsoBlocksForward() {
+        val verdict = safetyController.evaluate(
+            esp32 = Esp32SensorState(tofFrontM = 0.2f),
+            phone = null,
+            visibilityScore = 0.8f,
+            isTransportConnected = true,
+        )
+
+        assertTrue(verdict.forwardBlocked)
+        assertFalse(verdict.isEmergencyStop)
     }
 
     @Test
@@ -146,8 +181,10 @@ class SafetyControllerTest {
         assertFalse(sent.emergencyStop)
     }
 
+    // C6: front obstacle -> forward is zeroed (not an E-stop latch), so the operator /
+    // navigator can still back away.
     @Test
-    fun activeEStop_overridesProposedMotionToEStop() = runTest {
+    fun criticalFrontObstacle_dispatchZeroesForward_notEStop() = runTest {
         transport.open()
         val highSpeedProposed = MotionCommand(linearVelocityMps = 1.0f, angularVelocityRadS = 0.0f)
 
@@ -159,6 +196,69 @@ class SafetyControllerTest {
 
         assertTrue(success)
         val sent = transport.sentCommands.first()
-        assertTrue(sent.emergencyStop)
+        assertFalse(sent.emergencyStop)
+        assertEquals(0.0f, sent.linearVelocityMps, 0.0001f)
+    }
+
+    @Test
+    fun criticalFrontObstacle_dispatchStillAllowsReverse() = runTest {
+        transport.open()
+        val reverse = MotionCommand(linearVelocityMps = -0.2f, angularVelocityRadS = 0.0f)
+
+        val success = safetyController.dispatchCommand(
+            proposed = reverse,
+            esp32 = Esp32SensorState(ultrasonicFrontM = 0.2f),
+            visibilityScore = 0.7f,
+        )
+
+        assertTrue(success)
+        val sent = transport.sentCommands.first()
+        assertFalse(sent.emergencyStop)
+        assertTrue("reverse must pass, was ${sent.linearVelocityMps}", sent.linearVelocityMps < 0f)
+    }
+
+    @Test
+    fun staleTelemetry_escalatesToEmergencyStopWhenTransportConnected() {
+        val now = System.currentTimeMillis()
+        val staleEsp32 = Esp32SensorState(
+            ultrasonicFrontM = 3.0f,
+            timestampMs = now - 2_500L, // 2.5s old > 1,000ms threshold
+        )
+
+        val verdict = safetyController.evaluate(
+            esp32 = staleEsp32,
+            phone = null,
+            visibilityScore = 0.85f,
+            isTransportConnected = true,
+            nowMs = now,
+        )
+
+        assertEquals(SafetyLevel.EMERGENCY_STOP, verdict.level)
+        assertTrue(verdict.isEmergencyStop)
+        assertTrue(verdict.reasons.any { it.contains("stale", ignoreCase = true) })
+    }
+
+    @Test
+    fun staleTelemetry_rejectsOutdatedObstacleReadings() {
+        val now = System.currentTimeMillis()
+        val staleEsp32 = Esp32SensorState(
+            ultrasonicFrontM = 0.30f, // Would normally trigger obstacle critical proximity
+            timestampMs = now - 2_000L,
+        )
+
+        val verdict = safetyController.evaluate(
+            esp32 = staleEsp32,
+            phone = null,
+            visibilityScore = 0.85f,
+            isTransportConnected = true,
+            nowMs = now,
+        )
+
+        assertEquals(SafetyLevel.EMERGENCY_STOP, verdict.level)
+        // Reason must be stale telemetry, NOT obstacle proximity (since stale sensor data is rejected)
+        assertTrue(verdict.reasons.any { it.contains("stale", ignoreCase = true) })
+        assertFalse(verdict.reasons.any { it.contains("proximity", ignoreCase = true) })
     }
 }
+
+

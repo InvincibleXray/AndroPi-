@@ -27,3 +27,4 @@ class CameraFrameTest {
         assertNull(frame.jpegData)
     }
 }
+

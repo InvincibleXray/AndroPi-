@@ -60,3 +60,4 @@ class VisionMotionCompensatorTest {
         assertEquals(0.8f, conf, 0.001f)
     }
 }
+

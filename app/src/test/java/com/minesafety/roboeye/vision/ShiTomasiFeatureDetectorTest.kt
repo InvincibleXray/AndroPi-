@@ -78,3 +78,4 @@ class ShiTomasiFeatureDetectorTest {
         assertTrue("Should not exceed max features", features.size <= 5)
     }
 }
+

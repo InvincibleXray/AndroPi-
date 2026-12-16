@@ -130,6 +130,12 @@ enum class BridgeKind {
   /** Real ESP32 over USB-OTG serial. */
   USB,
 
+  /** Real ESP32 over Wi-Fi link. */
+  WIFI,
+
+  /** Real ESP32 over Bluetooth link. */
+  BLUETOOTH,
+
   /** Simulated link for testing without hardware. Never silently enabled. */
   MOCK,
 }
@@ -254,10 +260,12 @@ data class NodeStatus(
   val perceptionFps: Float = 0f,
   val perceptionLatencyMs: Long = 0L,
   val modelName: String = "None",
-  val selectedModelId: com.minesafety.roboeye.perception.model.DetectorModelId = com.minesafety.roboeye.perception.model.DetectorModelId.YOLO11N,
+  val selectedModelId: com.minesafety.roboeye.perception.model.DetectorModelId = com.minesafety.roboeye.perception.model.DetectorModelId.YOLO26N,
   val benchmarkSnapshot: com.minesafety.roboeye.perception.benchmark.DetectorPerformanceSnapshot? = null,
   val benchmarkReport: com.minesafety.roboeye.perception.benchmark.DeviceBenchmarkReport? = null,
   val geometricVisionResult: com.minesafety.roboeye.vision.GeometricVisionResult? = null,
   val localPose: com.minesafety.roboeye.localization.LocalPose? = null,
   val localMapState: com.minesafety.roboeye.mapping.LocalMapState? = null,
+  val executionReport: com.minesafety.roboeye.hardware.InferenceExecutionReport? = null,
 )
+

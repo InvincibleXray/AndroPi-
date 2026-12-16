@@ -23,3 +23,4 @@ data class MotionCommand(
         val EMERGENCY_STOP = MotionCommand(0.0f, 0.0f, true, source = "EMERGENCY_STOP")
     }
 }
+

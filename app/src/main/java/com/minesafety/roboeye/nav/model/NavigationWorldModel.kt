@@ -50,3 +50,4 @@ data class NavigationWorldModel(
                 geometryTrust != GeometryTrustLevel.UNTRUSTED &&
                 !isStale()
 }
+

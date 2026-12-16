@@ -4,6 +4,7 @@ import com.minesafety.roboeye.bridge.BridgeCodec
 import com.minesafety.roboeye.bridge.BridgeParse
 import com.minesafety.roboeye.bridge.LinkStatus
 import com.minesafety.roboeye.bridge.UsbSerialLink
+import com.minesafety.roboeye.bridge.toSensorState
 import com.minesafety.roboeye.core.model.Esp32SensorState
 import com.minesafety.roboeye.core.model.MotionCommand
 import com.minesafety.roboeye.robot.transport.RobotTransport
@@ -62,21 +63,7 @@ class UsbTransport(
                 val now = System.currentTimeMillis()
                 when (val result = BridgeCodec.parse(line, now)) {
                     is BridgeParse.Ok -> {
-                        val t = result.telemetry
-                        val state = Esp32SensorState(
-                            ultrasonicFrontM = t.ultrasonicFront,
-                            ultrasonicLeftM = t.ultrasonicLeft,
-                            ultrasonicRightM = t.ultrasonicRight,
-                            irLeft = t.irLeft,
-                            irCenter = t.irCenter,
-                            irRight = t.irRight,
-                            chassisImuPitchDeg = t.imuPitchDeg,
-                            chassisImuRollDeg = t.imuRollDeg,
-                            hardwareEStop = t.estop ?: false,
-                            uptimeMs = t.uptimeMs,
-                            timestampMs = now,
-                        )
-                        _telemetry.tryEmit(state)
+                        _telemetry.tryEmit(result.telemetry.toSensorState(now))
                     }
                     is BridgeParse.Notice, is BridgeParse.Rejected -> {
                         // Diagnostic logs preserved in rawLines
@@ -107,3 +94,4 @@ class UsbTransport(
 
     override fun close() = link.close()
 }
+

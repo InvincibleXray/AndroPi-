@@ -44,3 +44,4 @@ class BluetoothTransportStub(
         _status.value = TransportStatus.Disconnected
     }
 }
+

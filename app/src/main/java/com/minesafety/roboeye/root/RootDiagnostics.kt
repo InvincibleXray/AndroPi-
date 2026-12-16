@@ -40,3 +40,4 @@ object RootDiagnostics {
     val executionModeLabel: String
         get() = if (isRootAvailable) "Advanced Mode (Root Available)" else "Standard Android Mode (Unrooted)"
 }
+

@@ -124,3 +124,4 @@ class LocalSpatialMapTest {
         assertTrue(rightBody.yM < 0.0f)
     }
 }
+

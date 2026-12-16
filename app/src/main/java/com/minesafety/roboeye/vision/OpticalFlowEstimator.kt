@@ -37,3 +37,4 @@ interface OpticalFlowEstimator {
         prevPoints: List<FeaturePoint>
     ): List<FlowVector> = emptyList()
 }
+

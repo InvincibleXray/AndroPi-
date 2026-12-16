@@ -101,6 +101,30 @@ class TransportAndProtocolTest {
         assertTrue(mockTransport.sentRawLines[0].contains("\"ping\""))
     }
 
+    @Test
+    fun testCommandSender_SuppressesIdenticalCommandsWithinHeartbeatInterval() = runBlocking {
+        val t0 = 1000L
+        val cmd = MotionCommand.STOP
+        assertTrue(sender.sendCommand(cmd, nowMs = t0))
+        assertEquals(1, mockTransport.sentRawLines.size)
+        mockTransport.sentRawLines.clear()
+
+        // 100ms later (normal 10Hz tick), same command
+        assertTrue(sender.sendCommand(cmd, nowMs = t0 + 100L))
+        assertTrue("Identical command within heartbeat interval must be suppressed", mockTransport.sentRawLines.isEmpty())
+
+        // 500ms later, same command
+        assertTrue(sender.sendCommand(cmd, nowMs = t0 + 500L))
+        assertTrue("Identical command within heartbeat interval must be suppressed", mockTransport.sentRawLines.isEmpty())
+
+        // Different command arrives 550ms later -> must transmit immediately!
+        val fwdCmd = MotionCommand(linearVelocityMps = 0.20f)
+        assertTrue(sender.sendCommand(fwdCmd, nowMs = t0 + 550L))
+        // F5: motion is now ONE continuous DRIVE frame (was SET_SPEED + MOVE_FORWARD = 2 frames).
+        assertEquals("Changed command must transmit immediately", 1, mockTransport.sentRawLines.size)
+        assertTrue(mockTransport.sentRawLines[0].contains("\"DRIVE\""))
+    }
+
     // --- Z. ESP32 PROTOCOL COMPATIBILITY TESTS ---
     @Test
     fun testProtocolCompatibility_JsonMatchesFirmwareSchema() = runBlocking {
@@ -116,6 +140,43 @@ class TransportAndProtocolTest {
         assertEquals(1.0f, valueFloat, 0.01f)
         assertNotNull(doc["seq"])
         assertNotNull(doc["timestamp_ms"])
+    }
+
+    @Test
+    // Firmware processCommand() in esp32_controller/firmware/rover_esp32_firmware.ino
+    // reads the command name from "command" (then "type"/"cmd") and, for DRIVE, the "v", "w",
+    // "ttl_ms" and "seq" keys; each newline-delimited frame is parsed separately.
+    // F5: manual forward used to be SET_SPEED + MOVE_FORWARD; it is now a single DRIVE frame
+    // carrying the same v (0.15) and w = 0.
+    fun manualForwardCommand_ProducesFirmwareCompatibleSpeedAndDirectionFrames() = runBlocking {
+        val diagnostics = mutableListOf<String>()
+        val diagnosticSender = RoverCommandSender(
+            transport = mockTransport,
+            minCommandIntervalMs = 0L,
+            onDiagnostic = diagnostics::add,
+        )
+        diagnosticSender.sendCommand(
+            MotionCommand(linearVelocityMps = 0.15f, source = "OPERATOR_MANUAL"),
+            nowMs = 1726612800000L,
+            force = true,
+        )
+
+        assertEquals(1, mockTransport.sentRawLines.size)
+        assertEquals(
+            """{"command":"DRIVE","type":"DRIVE","v":0.1500,"w":0.0000,"ttl_ms":500,"seq":1,"timestamp_ms":1726612800000}""",
+            mockTransport.sentRawLines[0],
+        )
+        val drive = Json.parseToJsonElement(mockTransport.sentRawLines[0]).jsonObject
+
+        assertEquals("DRIVE", drive["command"]?.jsonPrimitive?.content)
+        assertEquals("DRIVE", drive["type"]?.jsonPrimitive?.content)
+        assertEquals(0.15f, drive["v"]?.jsonPrimitive?.content?.toFloatOrNull() ?: Float.NaN, 0.0001f)
+        assertEquals(0.0f, drive["w"]?.jsonPrimitive?.content?.toFloatOrNull() ?: Float.NaN, 0.0001f)
+        assertNotNull(drive["seq"])
+        assertNotNull(drive["ttl_ms"])
+        assertNotNull(drive["timestamp_ms"])
+        assertTrue(diagnostics.any { it.contains("TX stage=drive") && it.contains(mockTransport.sentRawLines[0]) })
+        assertTrue(diagnostics.contains("TX_RESULT stage=drive write_success=true"))
     }
 
     // --- Y. MOCK TRANSPORT END-TO-END SIMULATION TEST ---
@@ -157,4 +218,55 @@ class TransportAndProtocolTest {
         assertTrue("Linear speed should be positive", arbitrated.command.linearVelocityMps > 0f)
         assertTrue("Raw lines sent across mock link should contain motor command", mockTransport.sentRawLines.isNotEmpty())
     }
+
+    @Test
+    fun testCommandSender_SendsClearEstopFrame() = runBlocking {
+        val ok = sender.sendClearEstop(nowMs = 1726612800000L)
+        assertTrue("sendClearEstop must succeed", ok)
+        assertEquals(1, mockTransport.sentRawLines.size)
+        val doc = Json.parseToJsonElement(mockTransport.sentRawLines[0]).jsonObject
+        assertEquals("CLEAR_ESTOP", doc["command"]?.jsonPrimitive?.content)
+        assertEquals("CLEAR_ESTOP", doc["type"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun testAutonomousNavigator_ClearEstopTransmitsClearEstopFrame() = runBlocking {
+        val navigator = AutonomousNavigator(commandSender = sender)
+        navigator.triggerEmergencyStop("Test e-stop")
+        assertEquals(NavigationState.ESTOP, navigator.stateMachine.currentState)
+
+        mockTransport.sentRawLines.clear()
+        navigator.clearEmergencyStop()
+
+        val nowMs = 1726612800000L
+        val worldModel = NavigationWorldModel(
+            pose = LocalPose(xM = 0.0f, yM = 0.0f, yawDeg = 0.0f, trackingState = TrackingQuality.TRACKING),
+            spatialMap = LocalSpatialMap(),
+            geometryTrust = GeometryTrustLevel.TRUSTED,
+            timestampMs = nowMs,
+        )
+        val safetyWithoutTelemetry = SafetyState.NOMINAL.copy(evaluatedAtMs = nowMs)
+        navigator.tick(
+            worldModel = worldModel,
+            safetyState = safetyWithoutTelemetry,
+            isTransportConnected = true,
+            nowMs = nowMs,
+        )
+        assertEquals(NavigationState.ESTOP, navigator.stateMachine.currentState)
+        assertFalse(mockTransport.sentRawLines.any { it.contains("CLEAR_ESTOP") })
+        mockTransport.sentRawLines.clear()
+
+        navigator.tick(
+            worldModel = worldModel,
+            safetyState = safetyWithoutTelemetry.copy(telemetryTimestampMs = nowMs),
+            isTransportConnected = true,
+            nowMs = nowMs,
+        )
+
+        assertTrue("Navigator tick must send CLEAR_ESTOP after clearEmergencyStop", mockTransport.sentRawLines.isNotEmpty())
+        val clearLine = mockTransport.sentRawLines.first()
+        val doc = Json.parseToJsonElement(clearLine).jsonObject
+        assertEquals("CLEAR_ESTOP", doc["command"]?.jsonPrimitive?.content)
+    }
 }
+

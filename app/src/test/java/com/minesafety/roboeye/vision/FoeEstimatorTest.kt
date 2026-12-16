@@ -50,3 +50,4 @@ class FoeEstimatorTest {
         assertEquals(0.0f, result.confidence, 0.001f)
     }
 }
+

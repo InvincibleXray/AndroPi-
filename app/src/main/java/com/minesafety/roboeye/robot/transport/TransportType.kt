@@ -6,3 +6,4 @@ enum class TransportType(val label: String) {
     BLUETOOTH("Bluetooth Serial / BLE"),
     MOCK("Simulated Chassis Loopback"),
 }
+

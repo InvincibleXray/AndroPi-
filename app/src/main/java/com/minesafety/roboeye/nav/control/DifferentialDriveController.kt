@@ -16,7 +16,15 @@ import kotlin.math.sin
  * reduction, and smooth deceleration near navigation goals.
  */
 class DifferentialDriveController(
-    val trackWidthM: Float = 0.35f,
+    /**
+     * Wheel baseline used ONLY for the informational leftWheelMps/rightWheelMps of [MotionIntent].
+     * Since protocol 1.1 the app sends (v, w) as one DRIVE frame and the ESP32 firmware does the
+     * wheel split with its own track width (default 0.20 m, overridable via the CONFIG command),
+     * so the firmware value is the single source of truth. The real value should come from
+     * settings -> RoverCommandSender.sendConfig(). Default aligned to the firmware's 0.20 m
+     * (was 0.35 m). NOTE: the physical track width has not been measured yet (operator to measure).
+     */
+    val trackWidthM: Float = 0.20f,
     val maxLinearVelocityMps: Float = 0.35f,
     val maxAngularVelocityRadS: Float = 1.20f,
     val lookaheadDistanceM: Float = 0.30f,
@@ -100,8 +108,24 @@ class DifferentialDriveController(
     }
 
     private fun selectLookaheadWaypoint(waypoints: List<Waypoint>, currentPose: LocalPose): Waypoint {
+        // Only consider waypoints AHEAD of the rover's projection onto the path. Scanning from
+        // index 0 picked already-passed waypoints BEHIND the rover once it had moved more than
+        // the lookahead distance along a path that was not re-planned (e.g. a simplified
+        // 2-waypoint straight path) → spurious turn-in-place back toward the start.
+        if (waypoints.size < 2) return waypoints.last()
+        var nearestSegment = 0
+        var nearestDist = Float.MAX_VALUE
+        for (i in 0 until waypoints.size - 1) {
+            val p1 = waypoints[i]
+            val p2 = waypoints[i + 1]
+            val d = distancePointToSegment(currentPose.xM, currentPose.yM, p1.xM, p1.yM, p2.xM, p2.yM)
+            if (d < nearestDist) {
+                nearestDist = d
+                nearestSegment = i
+            }
+        }
         var selected = waypoints.last()
-        for (wp in waypoints) {
+        for (wp in waypoints.subList(nearestSegment + 1, waypoints.size)) {
             val dist = hypot(wp.xM - currentPose.xM, wp.yM - currentPose.yM)
             if (dist >= lookaheadDistanceM) {
                 selected = wp
@@ -148,3 +172,4 @@ class DifferentialDriveController(
         return a
     }
 }
+

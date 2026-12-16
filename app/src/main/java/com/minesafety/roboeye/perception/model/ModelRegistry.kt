@@ -7,21 +7,6 @@ import android.content.Context
  */
 object ModelRegistry {
 
-    private val METADATA_YOLO11N = DetectorMetadata(
-        modelId = DetectorModelId.YOLO11N,
-        name = "YOLO11n LiteRT / TFLite",
-        version = "11.0",
-        family = "YOLO11",
-        readinessStatus = ModelReadinessStatus.READY,
-        assetFileName = DetectorModelId.YOLO11N.assetFileName,
-        inputWidth = 640,
-        inputHeight = 640,
-        inputChannels = 3,
-        inputTensorType = "Float32 RGB [0.0, 1.0]",
-        outputFormat = "[1, 84, 8400] Float32 (cx, cy, w, h + 80 COCO classes)",
-        notes = "Bundled verified model asset. Upright letterboxed input.",
-    )
-
     /**
      * YOLO26n Metadata Specification.
      * Exported and verified from authentic yolo26n.pt checkpoint.
@@ -58,7 +43,6 @@ object ModelRegistry {
     )
 
     private val registry: Map<DetectorModelId, DetectorMetadata> = mapOf(
-        DetectorModelId.YOLO11N to METADATA_YOLO11N,
         DetectorModelId.YOLO26N to METADATA_YOLO26N,
         DetectorModelId.SSD_MOBILENET to METADATA_SSD,
     )
@@ -90,3 +74,4 @@ object ModelRegistry {
         }
     }
 }
+

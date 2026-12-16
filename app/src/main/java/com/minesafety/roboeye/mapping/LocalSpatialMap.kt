@@ -34,7 +34,8 @@ class LocalSpatialMap(
     }
 
     private val keyframes = mutableListOf<Keyframe>()
-    val storedKeyframes: List<Keyframe> get() = keyframes
+    /** Copy of the keyframe list (safe to iterate while the camera thread adds keyframes). */
+    val storedKeyframes: List<Keyframe> get() = synchronized(this) { keyframes.toList() }
 
     private var nextKeyframeId = 1
     var lastDecayTimeMs: Long = 0L
@@ -185,6 +186,35 @@ class LocalSpatialMap(
         )
     }
 
+    /**
+     * Consistent deep copy of the map for readers on other threads (navigation planner).
+     * Writers ([LocalSpatialMapper]) mutate under `synchronized(map)`; the planner must plan on
+     * a snapshot so it never sees a half-updated grid.
+     */
+    fun snapshot(): LocalSpatialMap = synchronized(this) {
+        val copy = LocalSpatialMap(
+            gridWidth = gridWidth,
+            gridHeight = gridHeight,
+            resolutionM = resolutionM,
+            maxKeyframes = maxKeyframes,
+            confidenceDecayPerSec = confidenceDecayPerSec,
+            minConfidenceThreshold = minConfidenceThreshold,
+        )
+        for (x in 0 until gridWidth) {
+            for (y in 0 until gridHeight) {
+                val src = cells[x][y]
+                val dst = copy.cells[x][y]
+                dst.state = src.state
+                dst.confidence = src.confidence
+                dst.lastUpdatedMs = src.lastUpdatedMs
+            }
+        }
+        copy.keyframes.addAll(keyframes)
+        copy.nextKeyframeId = nextKeyframeId
+        copy.lastDecayTimeMs = lastDecayTimeMs
+        copy
+    }
+
     fun clear() {
         for (x in 0 until gridWidth) {
             for (y in 0 until gridHeight) {
@@ -198,3 +228,4 @@ class LocalSpatialMap(
         lastDecayTimeMs = 0L
     }
 }
+

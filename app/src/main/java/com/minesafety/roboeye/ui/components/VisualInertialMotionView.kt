@@ -563,33 +563,6 @@ private fun CorridorClearanceBar(
     }
 }
 
-@Composable
-private fun SectorRiskBar(label: String, risk: SectorRisk, modifier: Modifier = Modifier) {
-    val (color, text) = when (risk) {
-        SectorRisk.SAFE -> RadarGreen to "SAFE"
-        SectorRisk.CAUTION -> RadarCyan to "CAUTION"
-        SectorRisk.WARNING -> RadarAmber to "WARN"
-        SectorRisk.CRITICAL -> RadarRed to "CRIT"
-    }
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(color.copy(alpha = 0.2f))
-            .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
-            .padding(vertical = 3.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "$label: $text",
-            color = color,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-        )
-    }
-}
-
 /**
  * Renders contextual tracked semantic objects from [NavigationWorldModel.semanticObjects].
  * Displays active target count, IDs, labels, distance certainty, bearing, coordinates, and threat level.
@@ -771,6 +744,34 @@ private fun SemanticObjectPill(obj: WorldObject) {
                 )
             }
         }
+    }
+}
+
+
+@Composable
+private fun SectorRiskBar(label: String, risk: SectorRisk, modifier: Modifier = Modifier) {
+    val (color, text) = when (risk) {
+        SectorRisk.SAFE -> RadarGreen to "SAFE"
+        SectorRisk.CAUTION -> RadarCyan to "CAUTION"
+        SectorRisk.WARNING -> RadarAmber to "WARN"
+        SectorRisk.CRITICAL -> RadarRed to "CRIT"
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(color.copy(alpha = 0.2f))
+            .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
+            .padding(vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "$label: $text",
+            color = color,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+        )
     }
 }
 

@@ -582,7 +582,11 @@ class SemanticRadarAndTelemetryTest {
         val actionEmpty = gate.vetCommand(candidateCmd, emptyModel, SafetyState(), isTransportConnected = true, nowMs = 1000L)
         val actionPopulated = gate.vetCommand(candidateCmd, populatedModel, SafetyState(), isTransportConnected = true, nowMs = 1000L)
 
-        // Gate verdict must remain 100% identical regardless of semanticObjects
+        // F6 (intentional behaviour change): the gate now DOES use semantic objects to stop /
+        // slow forward motion inside the forward corridor (see nav/SemanticSafetyGateTest).
+        // This sample object keeps its default body-frame position (roverXM = 2.34 m ahead,
+        // distanceM only changes the display field), which is beyond 2·d_stop (~1.08 m at
+        // 0.3 m/s), so the verdict is still identical here.
         assertEquals(actionEmpty.action, actionPopulated.action)
 
         // SafetyMirror evaluate check

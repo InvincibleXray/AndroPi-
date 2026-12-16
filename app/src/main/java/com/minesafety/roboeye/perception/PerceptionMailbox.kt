@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * Snapshot representation of a camera frame specifically for asynchronous perception.
  *
- * Implements [ImageProxy] so that downstream detectors ([YoloDetector] and [SsdMobileNetDetector])
+ * Implements [ImageProxy] so that downstream detectors ([Yolo26Detector] and [SsdMobileNetDetector])
  * receive genuine frame dimensions, rotation, and [toBitmap] access without requiring any detector
  * modifications.
  *
@@ -112,6 +112,7 @@ class PerceptionMailbox(
     var onResult: ((PerceptionFrameResult) -> Unit)? = null
     var onError: ((Throwable) -> Unit)? = null
     var onFrameSkipped: (() -> Unit)? = null
+    var onInferenceStarted: (() -> Unit)? = null
 
     val currentGeneration: Long get() = generation.get()
 
@@ -172,6 +173,7 @@ class PerceptionMailbox(
             // ACTIVE = 1 right here (inference executes outside synchronized block)
             try {
                 if (frameToProcess.generation == targetGeneration) {
+                    onInferenceStarted?.invoke()
                     val result = activeEngine.processFrame(frameToProcess, activeSensitivity)
 
                     synchronized(lock) {
@@ -240,3 +242,4 @@ class PerceptionMailbox(
         executor.shutdown()
     }
 }
+

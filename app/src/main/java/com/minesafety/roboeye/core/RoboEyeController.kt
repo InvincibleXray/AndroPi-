@@ -1,20 +1,23 @@
 package com.minesafety.roboeye.core
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.LifecycleOwner
 import com.minesafety.roboeye.bridge.BridgeCodec
 import com.minesafety.roboeye.bridge.BridgeParse
 import com.minesafety.roboeye.bridge.LinkStatus
 import com.minesafety.roboeye.bridge.UsbSerialLink
+import com.minesafety.roboeye.bridge.toSensorState
+import com.minesafety.roboeye.core.model.CameraGeometry
 import com.minesafety.roboeye.net.BackendClient
 import com.minesafety.roboeye.net.BackendRadarClient
 import com.minesafety.roboeye.net.CommandFrame
 import com.minesafety.roboeye.net.IngestSocket
 import com.minesafety.roboeye.net.VideoTransport
 import com.minesafety.roboeye.perception.ByteTracker
+import com.minesafety.roboeye.perception.DistanceEstimator
 import com.minesafety.roboeye.perception.ObjectDetector
 import com.minesafety.roboeye.perception.SsdMobileNetDetector
-import com.minesafety.roboeye.perception.YoloDetector
 import com.minesafety.roboeye.perception.benchmark.BenchmarkMetrics
 import com.minesafety.roboeye.perception.benchmark.DeviceBenchmarkReport
 import com.minesafety.roboeye.perception.benchmark.DeviceBenchmarkSession
@@ -50,7 +53,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Combines:
  * 1. Landscape video capture & low-latency streaming to FastAPI backend
  * 2. Mobile sensor telemetry (IMU, Battery, Location, Health) + ESP32 USB-OTG bridge
- * 3. Device-aware on-device AI perception (YOLO11n / SSD MobileNet + ByteTracker)
+ * 3. Device-aware on-device AI perception (YOLO26n / SSD MobileNet + ByteTracker)
  * 4. Vision-radar packet uplink to backend
  */
 class RoboEyeController(private val appContext: Context) {
@@ -92,11 +95,34 @@ class RoboEyeController(private val appContext: Context) {
   val localizer = com.minesafety.roboeye.localization.VisualInertialLocalizer()
   val spatialMapper = com.minesafety.roboeye.mapping.LocalSpatialMapper()
 
-  // Autonomous Navigation, Safety & Motor Transport (Phase 6)
+  // Autonomous Navigation, Safety & Motor Transport
   val usbTransport = com.minesafety.roboeye.esp32.transport.UsbTransport(bridge, scope)
-  val safetyController = com.minesafety.roboeye.control.safety.SafetyController(usbTransport)
-  val commandSender = com.minesafety.roboeye.nav.transport.RoverCommandSender(usbTransport)
+  val wifiTransport = com.minesafety.roboeye.esp32.transport.WifiTransport(
+    scope = scope,
+    enableSubnetDiscovery = true,
+    onLog = { msg ->
+      logbook.info("WIFI", msg)
+      Log.i("WIFI", msg)
+    },
+  )
+  val transport: com.minesafety.roboeye.robot.transport.RobotTransport =
+    com.minesafety.roboeye.robot.transport.RoverTransportManager(
+      usbTransport = usbTransport,
+      wifiTransport = wifiTransport,
+      scope = scope,
+    )
+  val safetyController = com.minesafety.roboeye.control.safety.SafetyController(transport)
+  val commandSender = com.minesafety.roboeye.nav.transport.RoverCommandSender(
+    transport = transport,
+    onDiagnostic = { message ->
+      logbook.info("MOTION", message)
+      Log.i("MOTION", message)
+    },
+  )
   val navigator = com.minesafety.roboeye.nav.AutonomousNavigator(commandSender = commandSender)
+
+  /** Optional rover sensors (firmware auto-detect, protocol 1.2) + phone IMU, for the SENSORS card. */
+  val sensorRegistry = com.minesafety.roboeye.robot.sensors.SensorRegistry()
 
   // Perception & Tracking
   val geometricVisionPipeline = com.minesafety.roboeye.vision.GeometricVisionPipeline(
@@ -104,6 +130,8 @@ class RoboEyeController(private val appContext: Context) {
     spatialMapper = spatialMapper,
   )
   @Volatile private var latestGeoResult: com.minesafety.roboeye.vision.GeometricVisionResult? = null
+  /** Wall-clock time the latest geometric result was produced (0 = never). Used as the world-model age. */
+  @Volatile private var latestGeoResultAtMs: Long = 0L
   private var detector: ObjectDetector? = null
   private val tracker = ByteTracker()
   val benchmarkMetrics = BenchmarkMetrics()
@@ -115,8 +143,24 @@ class RoboEyeController(private val appContext: Context) {
   private var uplinkJob: Job? = null
   private var healthJob: Job? = null
   private var navJob: Job? = null
+  private var transportSupervisorJob: Job? = null
+  private var lastMotionDecisionDiagnostic: String? = null
   private val txWindow = ArrayDeque<Long>()
   private var cameraOwner: LifecycleOwner? = null
+
+  /** HFOV of the main back camera from Camera2 characteristics (null until/unless discovered). */
+  @Volatile private var autoHfovDeg: Float? = null
+  @Volatile private var lastLoggedGeometry: CameraGeometry? = null
+  /** (trackWidthM, pivotMinPwm) last pushed to the firmware via CONFIG; null = must (re)send. */
+  @Volatile private var lastRoverConfigSent: Pair<Float, Int>? = null
+  @Volatile private var wasTransportConnected: Boolean = false
+  @Volatile private var lastFirmwareEstopLatched: Boolean = false
+
+  /**
+   * Camera geometry resolved from the operator settings (height / mount pitch / FOV overrides)
+   * plus the auto-detected HFOV. Replaces the old hardcoded 0.95 m / 68° / 52°.
+   */
+  fun currentCameraGeometry(): CameraGeometry = _settings.value.cameraGeometry(autoHfovDeg)
 
   init {
     scope.launch { settingsStore.settings.collect { applySettings(it) } }
@@ -128,13 +172,84 @@ class RoboEyeController(private val appContext: Context) {
     scope.launch { camera.state.collect { s -> _status.update { it.copy(camera = s) } } }
     scope.launch { socket.state.collect { s -> _status.update { it.copy(backend = it.backend.copy(socket = s)) } } }
 
+    // Automatically open and maintain RoverTransport (USB preferred, Wi-Fi fallback) with bounded exponential backoff
+    transportSupervisorJob = scope.launch(Dispatchers.IO) {
+      var backoffMs = 1_000L
+      val minBackoffMs = 1_000L
+      val maxBackoffMs = 8_000L
+      while (isActive) {
+        if (!transport.status.value.isConnected) {
+          runCatching { transport.open() }
+          if (transport.status.value.isConnected) {
+            backoffMs = minBackoffMs
+          } else {
+            delay(backoffMs)
+            backoffMs = (backoffMs * 2).coerceAtMost(maxBackoffMs)
+            continue
+          }
+        } else {
+          backoffMs = minBackoffMs
+        }
+        delay(2_000L)
+      }
+    }
+    startNavigationLoop()
+
+    // Auto-detect the main back camera HFOV once (Camera2 focal length / sensor size).
+    scope.launch(Dispatchers.IO) {
+      val hfov = runCatching {
+        com.minesafety.roboeye.hardware.HardwareCapabilityManager(appContext)
+          .discoverCameras(appContext)
+          .mainCamera
+          ?.calculatedHfovDeg
+      }.getOrNull()
+      autoHfovDeg = hfov
+      logbook.info(TAG, "Camera HFOV auto-detect: ${hfov?.let { "%.1f°".format(it) } ?: "unavailable (fallback 68°/52°)"}")
+      logGeometryIfChanged()
+    }
+
     scope.launch {
-      bridge.status.collect { linkStatus ->
+      transport.status.collect { transportStatus ->
+        if (!transportStatus.isConnected) {
+          commandSender.reset()
+          navigator.onTransportDisconnected()
+          lastFirmwareEstopLatched = false
+          sensorRegistry.onConnected(false, System.currentTimeMillis())
+        } else if (!wasTransportConnected) {
+          // Fresh connection (or ESP32 reboot → reconnect): firmware CONFIG is not persisted
+          // on the ESP32 side, so push track width / pivot PWM every time.
+          pushRoverConfig(_settings.value, "transport connected")
+          sensorRegistry.onConnected(true, System.currentTimeMillis())
+          rescanRoverSensors()
+        }
+        wasTransportConnected = transportStatus.isConnected
         _status.update {
+          val kind = when (transport.type) {
+            com.minesafety.roboeye.robot.transport.TransportType.USB -> BridgeKind.USB
+            com.minesafety.roboeye.robot.transport.TransportType.WIFI -> BridgeKind.WIFI
+            com.minesafety.roboeye.robot.transport.TransportType.MOCK -> BridgeKind.MOCK
+            com.minesafety.roboeye.robot.transport.TransportType.BLUETOOTH -> BridgeKind.BLUETOOTH
+          }
+          val linkStatus = when (transportStatus) {
+            is com.minesafety.roboeye.robot.transport.TransportStatus.Connected ->
+              LinkStatus.Connected(transportStatus.endpointName)
+            is com.minesafety.roboeye.robot.transport.TransportStatus.Connecting ->
+              LinkStatus.Connecting
+            is com.minesafety.roboeye.robot.transport.TransportStatus.Error ->
+              LinkStatus.Error(transportStatus.message)
+            com.minesafety.roboeye.robot.transport.TransportStatus.Disconnected ->
+              if (transport.type == com.minesafety.roboeye.robot.transport.TransportType.USB) {
+                bridge.status.value
+              } else {
+                LinkStatus.Disconnected
+              }
+          }
           it.copy(
             bridge = it.bridge.copy(
+              kind = kind,
               status = linkStatus,
               deviceName = (linkStatus as? LinkStatus.Connected)?.deviceName ?: it.bridge.deviceName,
+              telemetry = if (transportStatus.isConnected) it.bridge.telemetry else null,
             )
           )
         }
@@ -142,7 +257,7 @@ class RoboEyeController(private val appContext: Context) {
     }
 
     scope.launch {
-      bridge.lines.collect { line ->
+      transport.rawLines.collect { line ->
         val now = System.currentTimeMillis()
         when (val parse = BridgeCodec.parse(line, now)) {
           is BridgeParse.Ok -> {
@@ -170,6 +285,14 @@ class RoboEyeController(private val appContext: Context) {
             }
           }
           is BridgeParse.Notice -> {
+            BridgeCodec.parseCaps(line)?.let { caps ->
+              sensorRegistry.onCaps(caps, now)
+              logbook.info(
+                "SENSORS",
+                "CAPS fw=${caps.firmwareVersion} proto=${caps.protocolVersion} " +
+                  caps.sensors.joinToString { "${it.id}=${it.status}/${if (it.enabled) "ON" else "OFF"}" },
+              )
+            }
             _status.update {
               val currentBridge = it.bridge
               it.copy(
@@ -179,6 +302,51 @@ class RoboEyeController(private val appContext: Context) {
               )
             }
           }
+        }
+      }
+    }
+
+    scope.launch {
+      transport.telemetry.collect { state ->
+        val now = System.currentTimeMillis()
+        // Firmware E-stop latch survives an app restart / reconnect. Surface it as an app E-stop
+        // on the rising edge only, so the operator sees why the rover refuses motion and clears
+        // it explicitly (CLEAR_ESTOP). Edge-triggered: a stale "latched" frame right after a
+        // clear must not re-trigger.
+        val latched = state.firmwareEstopLatched
+        if (latched && !lastFirmwareEstopLatched &&
+          navigator.stateMachine.currentState != com.minesafety.roboeye.nav.state.NavigationState.ESTOP
+        ) {
+          logbook.warn("MOTION", "Firmware reports E-stop latch active: app E-stop engaged, use CLEAR E-STOP to resume")
+          navigator.triggerEmergencyStop("Firmware E-stop latch active")
+        }
+        lastFirmwareEstopLatched = latched
+        sensorRegistry.onTelemetry(state, now)
+        _status.update {
+          val currentBridge = it.bridge
+          val telemetry = com.minesafety.roboeye.bridge.BridgeTelemetry(
+            ultrasonicFront = state.ultrasonicFrontM,
+            ultrasonicLeft = state.ultrasonicLeftM,
+            ultrasonicRight = state.ultrasonicRightM,
+            irLeft = state.irLeft,
+            irCenter = state.irCenter,
+            irRight = state.irRight,
+            imuPitchDeg = state.chassisImuPitchDeg,
+            imuRollDeg = state.chassisImuRollDeg,
+            estop = state.hardwareEStop,
+            estopLatched = state.firmwareEstopLatched,
+            uptimeMs = state.uptimeMs,
+            timestamp = now,
+            tofFront = state.tofFrontM,
+            encLeftTicks = state.wheelTicksLeft,
+            encRightTicks = state.wheelTicksRight,
+          )
+          it.copy(
+            bridge = currentBridge.copy(
+              telemetry = telemetry,
+              lastLineAt = now,
+            )
+          )
         }
       }
     }
@@ -227,8 +395,14 @@ class RoboEyeController(private val appContext: Context) {
       videoTransport.offer(payload)
     }
 
+    // Camera geometry + last transmitted motion for the geometric pipeline (F3 / ZUPT context).
+    // CommandedMotion is intent, never measured displacement.
+    geometricVisionPipeline.cameraGeometryProvider = { currentCameraGeometry() }
+    geometricVisionPipeline.commandedMotionProvider = { commandSender.lastSentMotion }
+
     geometricVisionPipeline.onGeometricResult = { geoResult ->
       latestGeoResult = geoResult
+      latestGeoResultAtMs = System.currentTimeMillis()
       _status.update {
         it.copy(
           geometricVisionResult = geoResult,
@@ -238,6 +412,14 @@ class RoboEyeController(private val appContext: Context) {
           perceptionFps = if (geoResult.processingTimeMs > 0) (1000f / geoResult.processingTimeMs).coerceAtMost(30f) else it.perceptionFps,
         )
       }
+    }
+
+    camera.onPerceptionFrameSubmitted = {
+      deviceBenchmarkSession.onFrameSubmitted()
+    }
+
+    camera.onPerceptionInferenceStarted = {
+      deviceBenchmarkSession.onInferenceStarted()
     }
 
     camera.onPerceptionFrameSkipped = {
@@ -256,18 +438,23 @@ class RoboEyeController(private val appContext: Context) {
       val imuReading = _status.value.imu.reading
       benchmarkMetrics.recordSuccess(result.inferenceTimeMs)
       val benchmarkSnap = benchmarkMetrics.snapshot()
-      deviceBenchmarkSession.onFrameSubmitted()
+      val currentCamFps = _status.value.camera.analysisFps
       val benchmarkReport = deviceBenchmarkSession.onInferenceSuccess(
         latencyMs = result.inferenceTimeMs,
         detectedObjectsCount = result.detectedObjects.size,
         context = appContext,
+        currentObservedCameraFps = currentCamFps,
       )
+      // F3: geometry from settings (no hardcoded 0.95 m / 68° / 52°). The tracker forwards
+      // imuPitchDeg to DistanceEstimator as the TOTAL camera pitch (mount + IMU).
+      val geometry = currentCameraGeometry()
+      val cameraPitchDeg = DistanceEstimator.effectiveCameraPitchDeg(geometry.mountPitchDeg, imuReading)
       val tracks = tracker.update(
         detections = result.detectedObjects,
-        cameraHfovDeg = 68.0f,
-        cameraVfovDeg = 52.0f,
-        cameraHeightM = 0.95f,
-        imuPitchDeg = imuReading?.pitchDeg ?: 0f,
+        cameraHfovDeg = geometry.hfovDeg,
+        cameraVfovDeg = geometry.vfovDeg,
+        cameraHeightM = geometry.heightM,
+        imuPitchDeg = cameraPitchDeg,
         imuReading = imuReading ?: com.minesafety.roboeye.core.ImuReading(
           isAvailable = _status.value.imu.availability.isUsable,
         ),
@@ -282,6 +469,7 @@ class RoboEyeController(private val appContext: Context) {
           selectedModelId = s.selectedDetectorModel,
           benchmarkSnapshot = benchmarkSnap,
           benchmarkReport = benchmarkReport,
+          executionReport = detector?.executionReport,
         )
       }
 
@@ -318,6 +506,17 @@ class RoboEyeController(private val appContext: Context) {
 
     camera.phonePerceptionEnabled = s.phonePerceptionEnabled
     camera.sensitivity = s.detectorSensitivity
+    // F11: performance profile caps the on-device AI inference rate (Lite 2 / Balanced 4 / Power 10 Hz).
+    camera.maxPerceptionHz = s.performanceProfile.maxPerceptionHz
+
+    logGeometryIfChanged()
+
+    // Push changed track width / pivot PWM to the firmware while connected.
+    val desiredRoverConfig = s.trackWidthM to s.pivotMinPwm
+    val connected = runCatching { transport.status.value.isConnected }.getOrDefault(false)
+    if (connected && desiredRoverConfig != lastRoverConfigSent) {
+      pushRoverConfig(s, "settings changed")
+    }
 
     val isModelChanged = s.selectedDetectorModel != activeDetectorModelId
     if (s.phonePerceptionEnabled) {
@@ -351,6 +550,95 @@ class RoboEyeController(private val appContext: Context) {
         )
       }
     }
+  }
+
+  /** Asks the firmware for a fresh sensor capability report (GET_CAPS). */
+  fun rescanRoverSensors() {
+    scope.launch {
+      val ok = runCatching { commandSender.requestCapabilities() }.getOrDefault(false)
+      if (!ok) logbook.warn("SENSORS", "GET_CAPS not sent (link down?)")
+    }
+  }
+
+  /** Operator ON/OFF for an optional rover sensor; the firmware stores it (NVS) and re-sends CAPS. */
+  fun setRoverSensorEnabled(sensorId: String, on: Boolean) {
+    val now = System.currentTimeMillis()
+    sensorRegistry.onEnableRequested(sensorId, on, now)
+    scope.launch {
+      val ok = runCatching { commandSender.sendSensorEnable(sensorId, on) }.getOrDefault(false)
+      logbook.info("SENSORS", "SENSOR_ENABLE $sensorId -> ${if (on) "ON" else "OFF"} ${if (ok) "sent" else "NOT sent"}")
+      if (!ok) sensorRegistry.onEnableRequested(sensorId, !on, System.currentTimeMillis())
+    }
+  }
+
+  private fun pushRoverConfig(s: NodeSettings, reason: String) {
+    val trackWidthM = s.trackWidthM
+    val pivotMinPwm = s.pivotMinPwm
+    lastRoverConfigSent = trackWidthM to pivotMinPwm
+    scope.launch {
+      val ok = runCatching { commandSender.sendConfig(trackWidthM, pivotMinPwm) }
+        .onFailure { logbook.error("MOTION", "CONFIG send failed: ${it.message}") }
+        .getOrDefault(false)
+      if (!ok && lastRoverConfigSent == (trackWidthM to pivotMinPwm)) {
+        lastRoverConfigSent = null // retry on next connect / settings change
+      }
+      logbook.info(
+        "MOTION",
+        "CONFIG track_width_m=$trackWidthM pivot_min_pwm=$pivotMinPwm ($reason) -> ${if (ok) "sent" else "NOT sent"}",
+      )
+    }
+  }
+
+  private fun logGeometryIfChanged() {
+    val g = runCatching { currentCameraGeometry() }.getOrNull() ?: return
+    if (g == lastLoggedGeometry) return
+    lastLoggedGeometry = g
+    logbook.info(
+      TAG,
+      "Camera geometry: height=${"%.3f".format(g.heightM)} m (${if (g.isCalibrated) "calibrated" else "NOT calibrated"}), " +
+        "mount_pitch=${"%.1f".format(g.mountPitchDeg)}°, hfov=${"%.1f".format(g.hfovDeg)}°, vfov=${"%.1f".format(g.vfovDeg)}°",
+    )
+  }
+
+  /**
+   * Builds the text for the "Export logs" action: header (app version, device, time, current
+   * non-secret settings, resolved camera geometry) + the whole Logbook buffer, oldest first.
+   * Passwords / auth tokens are deliberately NOT included.
+   */
+  fun buildLogExport(nowMs: Long = System.currentTimeMillis()): String {
+    val s = _settings.value
+    val g = currentCameraGeometry()
+    val st = _status.value
+    val transportLabel = runCatching { "${transport.type} ${transport.status.value}" }.getOrDefault("unknown")
+    val header = listOf(
+      "app" to "${com.minesafety.roboeye.BuildConfig.APPLICATION_ID} ${com.minesafety.roboeye.BuildConfig.VERSION_NAME} " +
+        "(code ${com.minesafety.roboeye.BuildConfig.VERSION_CODE}, ${if (com.minesafety.roboeye.BuildConfig.DEBUG) "debug" else "release"})",
+      "device" to "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} / Android ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})",
+      "node_running" to st.running.toString(),
+      "transport" to transportLabel,
+      "vehicle_id" to s.vehicleId,
+      "backend" to s.httpBaseUrl,
+      "camera_resolution" to s.cameraResolution.label,
+      "use_camera2" to s.useCamera2.toString(),
+      "phone_perception" to s.phonePerceptionEnabled.toString(),
+      "detector_model" to s.selectedDetectorModel.displayName,
+      "performance_profile" to "${s.performanceProfile.label} (max AI ${s.performanceProfile.maxPerceptionHz} Hz)",
+      "imu_offsets_deg" to "pitch=${s.pitchOffsetDeg} roll=${s.rollOffsetDeg}",
+      "camera_height_m" to "${s.cameraHeightM} (${if (s.cameraHeightCalibrated) "calibrated" else "NOT calibrated"})",
+      "camera_mount_pitch_deg" to s.cameraMountPitchDeg.toString(),
+      "camera_fov_override_deg" to "h=${s.cameraHfovOverrideDeg} v=${s.cameraVfovOverrideDeg} (0 = auto)",
+      "camera_hfov_auto_deg" to (autoHfovDeg?.toString() ?: "unavailable"),
+      "camera_geometry_effective" to "h=${g.heightM} m pitch=${g.mountPitchDeg}° hfov=${"%.1f".format(g.hfovDeg)}° vfov=${"%.1f".format(g.vfovDeg)}°",
+      "track_width_m" to s.trackWidthM.toString(),
+      "pivot_min_pwm" to s.pivotMinPwm.toString(),
+      "rover_config_last_sent" to (lastRoverConfigSent?.let { "track=${it.first} pivot=${it.second}" } ?: "none"),
+    )
+    return LogExportFormatter.format(
+      header = header,
+      entries = logbook.snapshotChronological(),
+      droppedCount = logbook.droppedCount.value,
+      generatedAtMs = nowMs,
+    )
   }
 
   private fun initDetector(s: NodeSettings) {
@@ -396,6 +684,7 @@ class RoboEyeController(private val appContext: Context) {
           phonePerceptionRunning = isActive,
           modelName = detector?.modelName ?: "None (${creationResult.message})",
           benchmarkSnapshot = benchmarkMetrics.snapshot(),
+          executionReport = detector?.executionReport,
         )
       }
     } catch (e: Exception) {
@@ -419,6 +708,7 @@ class RoboEyeController(private val appContext: Context) {
           phonePerceptionRunning = false,
           modelName = "Error: ${e.message}",
           benchmarkSnapshot = benchmarkMetrics.snapshot(),
+          executionReport = null,
         )
       }
     }
@@ -452,6 +742,12 @@ class RoboEyeController(private val appContext: Context) {
 
   fun startBenchmarkSession(durationMs: Long = 60_000L, warmupFrames: Int = 10): DeviceBenchmarkReport {
     val s = _settings.value
+    val activeBackendLabel = when (detector?.executionReport?.backend) {
+      com.minesafety.roboeye.hardware.InferenceBackend.GPU -> "GPU"
+      com.minesafety.roboeye.hardware.InferenceBackend.CPU -> if (detector?.executionReport?.isFallbackActive == true) "CPU_XNNPACK (Fallback)" else "CPU_XNNPACK"
+      com.minesafety.roboeye.hardware.InferenceBackend.NNAPI -> "NNAPI"
+      null -> "CPU"
+    }
     val report = deviceBenchmarkSession.startSession(
       model = s.selectedDetectorModel,
       activeModel = activeDetectorModelId,
@@ -462,7 +758,7 @@ class RoboEyeController(private val appContext: Context) {
       camTargetFps = 30,
       obsCameraFps = _status.value.camera.analysisFps,
       targetPerceptionHz = camera.maxPerceptionHz,
-      backend = detector?.preferredBackend?.label ?: "CPU",
+      backend = activeBackendLabel,
       confThresh = s.detectorSensitivity,
       nmsThresh = 0.45f,
       initDurationMs = lastInitDurationMs,
@@ -570,7 +866,7 @@ class RoboEyeController(private val appContext: Context) {
       logbook.warn(TAG, "Camera permission missing — streaming will report NOT AVAILABLE")
     }
 
-    bridge.open()
+    transport.open()
 
     ensureToken(s)
     probeHealth(s)
@@ -593,8 +889,7 @@ class RoboEyeController(private val appContext: Context) {
   fun stop() {
     if (!_status.value.running) return
     logbook.info(TAG, "Robo Eye stopping")
-    navJob?.cancel()
-    navJob = null
+    navigator.setManualCommand(com.minesafety.roboeye.core.model.MotionCommand.STOP)
     uplinkJob?.cancel()
     uplinkJob = null
     healthJob?.cancel()
@@ -602,7 +897,6 @@ class RoboEyeController(private val appContext: Context) {
     socket.close()
     videoTransport.stop()
     camera.stop()
-    bridge.close()
     imu.stop()
     location.stop()
     battery.stop()
@@ -634,6 +928,11 @@ class RoboEyeController(private val appContext: Context) {
 
   fun shutdown() {
     stop()
+    transportSupervisorJob?.cancel()
+    transportSupervisorJob = null
+    navJob?.cancel()
+    navJob = null
+    transport.close()
     camera.shutdown()
     detector?.close()
     detector = null
@@ -827,7 +1126,9 @@ class RoboEyeController(private val appContext: Context) {
       while (isActive) {
         val now = System.currentTimeMillis()
         val geo = latestGeoResult
-        val isConnected = bridge.status.value is LinkStatus.Connected
+        val activeTransport: com.minesafety.roboeye.robot.transport.RobotTransport =
+          (runCatching { transport }.getOrNull() ?: commandSender.transport)
+        val isConnected = activeTransport.status.value.isConnected
 
         val currentPose = localizer.localPoseFlow.value
         val semantic = com.minesafety.roboeye.nav.model.ObjectWorldProjection.projectTracks(
@@ -838,25 +1139,52 @@ class RoboEyeController(private val appContext: Context) {
 
         val worldModel = com.minesafety.roboeye.nav.model.NavigationWorldModel(
           pose = currentPose,
-          spatialMap = spatialMapper.spatialMap,
+          // Planner works on a consistent copy; the camera thread keeps writing the live map.
+          spatialMap = spatialMapper.spatialMap.snapshot(),
           mapSummary = spatialMapper.mapStateFlow.value,
           geometryTrust = geo?.geometryTrust ?: com.minesafety.roboeye.vision.GeometryTrustLevel.UNTRUSTED,
           motionState = geo?.motionState ?: com.minesafety.roboeye.vision.MotionState.UNKNOWN,
           recommendedCorridor = geo?.recommendedCorridor ?: com.minesafety.roboeye.vision.RecommendedCorridor.CENTER,
           ttcResult = geo?.ttcResult,
           visualConfidence = geo?.motionConfidence ?: 0f,
-          timestampMs = now,
+          // Age of the PERCEPTION evidence, not of this tick: if the camera / vision pipeline
+          // stalls, the safety gate's staleness check must trip (0 = no result yet = stale).
+          timestampMs = if (geo != null) latestGeoResultAtMs else 0L,
           semanticObjects = semantic,
         )
 
         _worldModel.value = worldModel
         _semanticObjects.value = semantic
 
+        val currentStatus = _status.value
+        val latestTransportTelemetry =
+          (activeTransport as? com.minesafety.roboeye.robot.transport.RoverTransportManager)?.latestTelemetry
+        val bridgeTelemetry = currentStatus.bridge.telemetry
+        val esp32State = if (isConnected) {
+          latestTransportTelemetry ?: bridgeTelemetry?.toSensorState()
+        } else null
+
+        val imuState = currentStatus.imu
+        sensorRegistry.onPhoneImu(
+          usable = imuState.availability.isUsable,
+          pitchDeg = imuState.reading?.pitchDeg,
+          rollDeg = imuState.reading?.rollDeg,
+          nowMs = now,
+        )
+        val phoneState = com.minesafety.roboeye.core.model.PhoneSensorState(
+          imuStatus = if (imuState.availability.isUsable) com.minesafety.roboeye.core.model.SensorStatus.ACTIVE else com.minesafety.roboeye.core.model.SensorStatus.WAITING,
+          imu = imuState.reading,
+          timestampMs = now,
+        )
+
+        val visibilityScore = currentStatus.camera.visibility?.score.takeIf { currentStatus.camera.isActive }
+
         val safetyState = safetyController.evaluate(
-          esp32 = null,
-          phone = null,
-          visibilityScore = null,
+          esp32 = esp32State,
+          phone = phoneState,
+          visibilityScore = visibilityScore,
           isTransportConnected = isConnected,
+          nowMs = now,
         )
 
         runCatching {
@@ -866,6 +1194,42 @@ class RoboEyeController(private val appContext: Context) {
             isTransportConnected = isConnected,
             nowMs = now,
           )
+        }.onSuccess { arbitrated ->
+          val linear = arbitrated.command.linearVelocityMps
+          val angular = arbitrated.command.angularVelocityRadS
+          val manualRequest = navigator.pendingManualCommand
+          val hasManualMotionRequest = manualRequest != null &&
+            (manualRequest.linearVelocityMps != 0f || manualRequest.angularVelocityRadS != 0f)
+          val hasMotionRequest = linear != 0f || angular != 0f || arbitrated.command.emergencyStop || hasManualMotionRequest
+          val verdict = navigator.lastSafetyVerdict.value
+          if (hasMotionRequest && verdict != null) {
+            val diagnostic = "DECISION input=${manualRequest?.source ?: "none"} requested_manual=(v=${manualRequest?.linearVelocityMps},w=${manualRequest?.angularVelocityRadS}) " +
+              "priority=${arbitrated.activePriority} reason=${arbitrated.reason} " +
+              "requested=(v=$linear,w=$angular) gate=${verdict.action} safe=(v=${verdict.safeCommand.linearVelocityMps},w=${verdict.safeCommand.angularVelocityRadS}) " +
+              "gate_reasons=${verdict.reasons.joinToString("|")} transport_connected=$isConnected"
+            if (diagnostic != lastMotionDecisionDiagnostic) {
+              runCatching {
+                logbook.info("MOTION", diagnostic)
+                Log.i("MOTION", diagnostic)
+              }
+              lastMotionDecisionDiagnostic = diagnostic
+            }
+          } else {
+            lastMotionDecisionDiagnostic = null
+          }
+        }.onFailure { error ->
+          runCatching {
+            logbook.error("MOTION", "Navigation command tick failed: ${error.message} -> sending STOP")
+            Log.e("MOTION", "Navigation command tick failed: ${error.message}", error)
+          }
+          // Never leave the last motion running on a failed tick (firmware ttl is only a backstop).
+          runCatching {
+            commandSender.sendCommand(
+              com.minesafety.roboeye.core.model.MotionCommand.STOP.copy(source = "NAV_TICK_FAILED"),
+              now,
+              force = true,
+            )
+          }
         }
 
         delay(100L) // 10 Hz navigation tick

@@ -35,6 +35,8 @@ class LocalVisualOccupancyGridTest {
             featureCount = 20,
             isDivergent = true,
             minTtcSec = 1.4f,
+            // Range measured (TTC x measured speed): space in front of the hazard may be FREE.
+            hazardRangeMeasured = true,
         )
 
         val summary = grid.update(listOf(centerHazard), MotionState.FORWARD_TRANSLATION, yawRateDps = 0.0f)
@@ -50,6 +52,29 @@ class LocalVisualOccupancyGridTest {
         // Ring 0 (0.2m..0.7m) in center sector should be FREE (space before obstacle)
         val ring0Center = grid.cells.first { it.sector == CorridorSector.CENTER && it.ringIndex == 0 }
         assertEquals(OccupancyCellState.FREE, ring0Center.state)
+    }
+
+    @Test
+    fun `hazard with unmeasured range never frees the cells in front of it`() {
+        // Same hazard, but its range is only a coarse risk band (no measured speed).
+        val centerHazard = VisualFreeSpaceEvidence(
+            sector = CorridorSector.CENTER,
+            confidence = 0.9f,
+            isFresh = true,
+            clearanceDistanceM = 1.0f,
+            risk = SectorRisk.WARNING,
+            featureCount = 20,
+            isDivergent = true,
+            minTtcSec = 1.4f,
+            hazardRangeMeasured = false,
+        )
+        grid.update(listOf(centerHazard), MotionState.FORWARD_TRANSLATION, yawRateDps = 0.0f)
+
+        val ring1Center = grid.cells.first { it.sector == CorridorSector.CENTER && it.ringIndex == 1 }
+        assertEquals(OccupancyCellState.OCCUPIED, ring1Center.state)
+        val ring0Center = grid.cells.first { it.sector == CorridorSector.CENTER && it.ringIndex == 0 }
+        assertEquals("Unknown is not safe: no FREE before an unmeasured hazard",
+            OccupancyCellState.UNCERTAIN, ring0Center.state)
     }
 
     @Test
@@ -99,3 +124,4 @@ class LocalVisualOccupancyGridTest {
         assertEquals(OccupancyCellState.UNCERTAIN, centerRing0.state)
     }
 }
+

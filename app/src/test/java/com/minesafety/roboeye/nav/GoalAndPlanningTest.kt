@@ -236,4 +236,72 @@ class GoalAndPlanningTest {
         // Position at 0.70m is 0.30m away (outside 0.20m tolerance)
         assertFalse(goal.distanceTo(0.70f, 0.0f) <= goal.positionToleranceM)
     }
+
+    // --- N2. FRONTIER PURSUIT (KNOWN-FREE SUBGOAL) TESTS ---
+    @Test
+    fun testFrontierSubgoal_GoalBehindUncertainBand_PathEndsAtNearestReachableFreeCell() {
+        markFreeCorridor(12, 15, 10, 14) // rover pocket
+        markFreeCorridor(18, 20, 10, 14) // known-free island holding the goal; gx 16..17 stay UNCERTAIN
+        val wm = createWorldModel()
+        val goal = LocalGoal(targetX = 1.75f, targetY = 0.0f) // cell (19, 12)
+
+        assertTrue(GoalValidator.validate(goal, wm).isValid)
+        assertTrue("Full A* must still refuse to cross UNCERTAIN cells", planner.planPath(wm, goal) is PlanningResult.Failure)
+
+        val result = planner.planFrontierSubgoal(wm, goal)
+        assertTrue("Frontier subgoal expected, got $result", result is PlanningResult.Success)
+        val path = (result as PlanningResult.Success).path
+        assertTrue(path.isPartial)
+        assertEquals(15, path.waypoints.last().gridX)
+        assertEquals(12, path.waypoints.last().gridY)
+        for (wp in path.waypoints) {
+            assertEquals("Partial path must stay on known FREE cells", MapCellState.FREE, map.cells[wp.gridX][wp.gridY].state)
+        }
+    }
+
+    @Test
+    fun testFrontierSubgoal_RejectsOccupiedGoal() {
+        markFreeCorridor(12, 15, 10, 14)
+        markFreeCorridor(18, 20, 10, 14)
+        map.cells[19][12].state = MapCellState.OCCUPIED
+        val wm = createWorldModel()
+        val goal = LocalGoal(targetX = 1.75f, targetY = 0.0f)
+
+        assertFalse(GoalValidator.validate(goal, wm).isValid)
+        assertTrue(planner.planFrontierSubgoal(wm, goal) is PlanningResult.Failure)
+    }
+
+    @Test
+    fun testFrontierSubgoal_RejectsGoalWalledOffByObstacles() {
+        markFreeCorridor(12, 15, 10, 14)
+        markFreeCorridor(19, 21, 10, 14)
+        for (gy in 0 until 24) {
+            map.cells[17][gy].state = MapCellState.OCCUPIED // full-height wall
+        }
+        val wm = createWorldModel()
+        val goal = LocalGoal(targetX = 2.0f, targetY = 0.0f) // cell (20, 12)
+
+        val result = planner.planFrontierSubgoal(wm, goal)
+        assertTrue("Obstacle-walled goal must not trigger frontier creep", result is PlanningResult.Failure)
+        assertTrue((result as PlanningResult.Failure).reason.contains("walled", ignoreCase = true))
+    }
+
+    @Test
+    fun testFrontierSubgoal_NoProgressPossible_ReportsWaitingForPerception() {
+        map.cells[12][12].state = MapCellState.FREE
+        map.cells[18][12].state = MapCellState.FREE
+        val wm = createWorldModel()
+        val goal = LocalGoal(targetX = 1.5f, targetY = 0.0f)
+
+        val result = planner.planFrontierSubgoal(wm, goal)
+        assertTrue(result is PlanningResult.Failure)
+        assertTrue((result as PlanningResult.Failure).reason.startsWith("WAITING_FOR_PERCEPTION"))
+    }
+
+    @Test
+    fun testFrontierSubgoal_RejectsGoalOutsideMap() {
+        markFreeCorridor(12, 15, 10, 14)
+        val wm = createWorldModel()
+        assertTrue(planner.planFrontierSubgoal(wm, LocalGoal(targetX = 10.0f, targetY = 0.0f)) is PlanningResult.Failure)
+    }
 }

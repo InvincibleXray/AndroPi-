@@ -26,3 +26,4 @@ interface SensorProvider<T> {
     /** Stops sampling to conserve battery and CPU. */
     fun stop()
 }
+

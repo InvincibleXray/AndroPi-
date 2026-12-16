@@ -25,7 +25,9 @@ data class LogEntry(
  *
  * Deliberately capped at [CAPACITY] entries with oldest-first eviction: the node runs
  * unattended for hours on a 2 GB Redmi 6A, so an unbounded log would be a slow memory
- * leak. Nothing is written to disk.
+ * leak. Nothing is written to disk automatically; the operator can export the current
+ * buffer as a text file (Logs tab → EXPORT LOGS) because the main test phone has no ADB.
+ * 2000 entries (~a few hundred KB) keeps several minutes of MOTION/WIFI diagnostics.
  */
 class Logbook(private val capacity: Int = CAPACITY) {
 
@@ -63,6 +65,9 @@ class Logbook(private val capacity: Int = CAPACITY) {
     _log.value = snapshot
   }
 
+  /** Thread-safe copy of the buffer in chronological order (oldest first), for export. */
+  fun snapshotChronological(): List<LogEntry> = synchronized(lock) { entries.toList() }
+
   fun clear() {
     synchronized(lock) { entries.clear() }
     _droppedCount.value = 0
@@ -70,6 +75,43 @@ class Logbook(private val capacity: Int = CAPACITY) {
   }
 
   companion object {
-    const val CAPACITY = 300
+    const val CAPACITY = 2000
   }
 }
+
+/**
+ * Pure text formatter for the "Export logs" action (no Android dependencies, unit-testable).
+ *
+ * Output: a `key: value` header block, then one line per entry, oldest first:
+ * `2026-12-15 10:31:02.123 INFO  [MOTION] message`.
+ */
+object LogExportFormatter {
+
+  fun format(
+    header: List<Pair<String, String>>,
+    entries: List<LogEntry>,
+    droppedCount: Int,
+    generatedAtMs: Long,
+  ): String {
+    val ts = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US)
+    val sb = StringBuilder(64 * (entries.size + header.size + 8))
+    sb.append("=== Robo Brain log export ===\n")
+    sb.append("generated_at: ").append(ts.format(java.util.Date(generatedAtMs))).append('\n')
+    for ((k, v) in header) {
+      sb.append(k).append(": ").append(v.replace('\n', ' ')).append('\n')
+    }
+    sb.append("log_entries: ").append(entries.size).append('\n')
+    sb.append("log_dropped_since_clear: ").append(droppedCount).append('\n')
+    sb.append("=== entries (oldest first) ===\n")
+    for (e in entries) {
+      sb.append(ts.format(java.util.Date(e.timestamp)))
+        .append(' ')
+        .append(e.level.name.padEnd(7))
+        .append(" [").append(e.tag).append("] ")
+        .append(e.message.replace('\n', ' '))
+        .append('\n')
+    }
+    return sb.toString()
+  }
+}
+

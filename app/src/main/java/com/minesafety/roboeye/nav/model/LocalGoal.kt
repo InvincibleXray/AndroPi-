@@ -81,3 +81,4 @@ object GoalValidator {
         return GoalValidationResult(true)
     }
 }
+

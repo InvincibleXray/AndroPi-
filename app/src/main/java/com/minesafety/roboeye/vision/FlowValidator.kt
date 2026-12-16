@@ -97,3 +97,4 @@ class FlowValidator(
         return ValidationResult(candidates, rejected, stationary, meanDisp)
     }
 }
+

@@ -1,5 +1,6 @@
 package com.minesafety.roboeye.localization
 
+import com.minesafety.roboeye.core.model.CameraGeometry
 import com.minesafety.roboeye.vision.FlowVector
 import com.minesafety.roboeye.vision.GeometryTrustLevel
 import com.minesafety.roboeye.vision.ImuRotationCompensator
@@ -11,6 +12,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.tan
 
 class VisualMotionEstimatorTest {
 
@@ -32,11 +37,56 @@ class VisualMotionEstimatorTest {
         )
     }
 
+    // F10: rover-like calibrated mount used by the ground-plane tests (15 cm high, 20 deg down).
+    private val calibratedGeometry = CameraGeometry(
+        heightM = 0.15f,
+        mountPitchDeg = 20.0f,
+        hfovDeg = 68.0f,
+        vfovDeg = 52.0f,
+        isCalibrated = true,
+    )
+
+    /**
+     * Synthetic optical flow of floor points for a camera that moves forward by [stepM]
+     * (negative = backward). Exact pinhole projection: upright image, x right, y down,
+     * principal point at the centre, camera pitched down by geometry.mountPitchDeg, no roll.
+     */
+    private fun groundFlow(
+        geometry: CameraGeometry,
+        width: Int,
+        height: Int,
+        stepM: Float,
+        count: Int = 15,
+    ): List<FlowVector> {
+        val fx = geometry.focalPxX(width).toDouble()
+        val fy = geometry.focalPxY(height).toDouble()
+        val cx = width / 2.0
+        val cy = height / 2.0
+        val pitch = Math.toRadians(geometry.mountPitchDeg.toDouble())
+        val h = geometry.heightM.toDouble()
+        fun project(forwardM: Double, lateralM: Double): Pair<Float, Float> {
+            val decl = atan(h / forwardM)
+            val y = cy + fy * tan(decl - pitch)
+            // depth along the optical axis of a floor point
+            val depth = forwardM * cos(pitch) + h * sin(pitch)
+            val x = cx + fx * lateralM / depth
+            return Pair(x.toFloat(), y.toFloat())
+        }
+        return (0 until count).map { i ->
+            val zPrev = 0.40 + 0.05 * i // 0.40 m .. 1.10 m ahead
+            val lateral = listOf(-0.15, 0.0, 0.15)[i % 3]
+            val (px, py) = project(zPrev, lateral)
+            val (qx, qy) = project(zPrev - stepM, lateral)
+            FlowVector(prevX = px, prevY = py, currX = qx, currY = qy, confidence = 0.9f)
+        }
+    }
+
     @Before
     fun setUp() {
+        // F10: the fabricated `nominalGroundDistanceM` constructor parameter was removed
+        // (translation is now only measured via ground-plane odometry).
         estimator = VisualMotionEstimator(
             focalLengthScale = 0.85f,
-            nominalGroundDistanceM = 2.0f,
             minInliersForMotion = 3,
         )
     }
@@ -76,20 +126,15 @@ class VisualMotionEstimatorTest {
         assertTrue(motion.translationConfidence >= 0.85f)
     }
 
+    // F10: forward translation must now be MEASURED. Previously this test fed a symmetric
+    // radial expansion with no camera geometry and got deltaX > 0 from an assumed 1.8 m ground
+    // distance. It now feeds forward-moving floor flow with a calibrated geometry; the
+    // asserted outcome (forward translation + SCALE_ESTIMATED) is unchanged.
     @Test
     fun forwardExpansion_producesForwardTranslation_andScaleEstimated() {
         val foeX = 320f
         val foeY = 180f
-        val inliers = listOf(
-            FlowVector(prevX = 200f, prevY = 180f, currX = 180f, currY = 180f, confidence = 0.9f),
-            FlowVector(prevX = 440f, prevY = 180f, currX = 460f, currY = 180f, confidence = 0.9f),
-            FlowVector(prevX = 320f, prevY = 80f, currX = 320f, currY = 60f, confidence = 0.9f),
-            FlowVector(prevX = 320f, prevY = 280f, currX = 320f, currY = 300f, confidence = 0.9f),
-            FlowVector(prevX = 240f, prevY = 120f, currX = 220f, currY = 100f, confidence = 0.9f),
-            FlowVector(prevX = 400f, prevY = 240f, currX = 420f, currY = 260f, confidence = 0.9f),
-            FlowVector(prevX = 240f, prevY = 240f, currX = 220f, currY = 260f, confidence = 0.9f),
-            FlowVector(prevX = 400f, prevY = 120f, currX = 420f, currY = 100f, confidence = 0.9f),
-        )
+        val inliers = groundFlow(calibratedGeometry, 640, 360, stepM = 0.03f)
         val ransac = RansacResult(inliers, 0, 0f, 0f, 1.0f, 18)
         val foe = makeFoe(foeX, foeY, conf = 0.9f, div = true)
         val comp = makeComp(inliers, 1.0f, false)
@@ -104,6 +149,8 @@ class VisualMotionEstimatorTest {
             imageHeight = 360,
             dtSec = 0.1f,
             timestampNs = 2000L,
+            cameraGeometry = calibratedGeometry,
+            isRotationCompensated = true,
         )
 
         assertTrue(motion.isValid)
@@ -198,11 +245,12 @@ class VisualMotionEstimatorTest {
         assertEquals(MonocularScaleState.SCALE_UNKNOWN, motion.scaleState)
     }
 
+    // F10: SCALE_ESTIMATED now requires a real ground-plane measurement with calibrated geometry,
+    // so the synthetic flow was changed from an arbitrary diagonal shift to floor flow and the
+    // geometry is supplied. Expectations unchanged.
     @Test
     fun monocularScale_trustedGeometryProducesScaleEstimated_untrustedProducesScaleUnknown() {
-        val inliers = (1..10).map {
-            FlowVector(50f * it, 50f * it, 50f * it + 5f, 50f * it + 5f, confidence = 0.9f)
-        }
+        val inliers = groundFlow(calibratedGeometry, 640, 360, stepM = 0.03f)
         val ransac = RansacResult(inliers, 0, 5f, 5f, 1.0f, 18)
         val foe = makeFoe(320f, 180f, conf = 0.8f, div = true)
         val comp = makeComp(inliers, 1.0f, false)
@@ -217,6 +265,8 @@ class VisualMotionEstimatorTest {
             imageHeight = 360,
             dtSec = 0.1f,
             timestampNs = 6000L,
+            cameraGeometry = calibratedGeometry,
+            isRotationCompensated = true,
         )
         assertEquals(MonocularScaleState.SCALE_ESTIMATED, trustedMotion.scaleState)
 
@@ -230,15 +280,18 @@ class VisualMotionEstimatorTest {
             imageHeight = 360,
             dtSec = 0.1f,
             timestampNs = 6000L,
+            cameraGeometry = calibratedGeometry,
+            isRotationCompensated = true,
         )
         assertEquals(MonocularScaleState.SCALE_UNKNOWN, untrustedMotion.scaleState)
     }
 
+    // F10: uniform 3 px downward shift is not a ground-plane motion (it is what a pitch wobble
+    // looks like) and has no metric scale. The flow is now real floor flow for a 3 cm forward
+    // step with a calibrated geometry; expectations unchanged.
     @Test
     fun downwardGroundFlow_withoutFoeDivergence_producesPositiveForwardTranslation() {
-        val inliers = (1..10).map {
-            FlowVector(100f, 50f * it, 100f, 50f * it + 3.0f, confidence = 0.9f)
-        }
+        val inliers = groundFlow(calibratedGeometry, 640, 360, stepM = 0.03f)
         val ransac = RansacResult(inliers, 0, 0.0f, 3.0f, 1.0f, 18)
         // Parallel downward flow: FOE is non-divergent or off-screen
         val foe = makeFoe(320f, -100f, conf = 0.0f, div = false)
@@ -254,6 +307,8 @@ class VisualMotionEstimatorTest {
             imageHeight = 360,
             dtSec = 0.1f,
             timestampNs = 7000L,
+            cameraGeometry = calibratedGeometry,
+            isRotationCompensated = true,
         )
 
         assertTrue(motion.isValid)
@@ -261,11 +316,11 @@ class VisualMotionEstimatorTest {
         assertTrue("translationConfidence must be positive", motion.translationConfidence >= 0.5f)
     }
 
+    // F10: backward translation now comes from floor flow of a 3 cm backward step with a
+    // calibrated geometry (previously from an assumed ground distance). Expectation unchanged.
     @Test
     fun upwardGroundFlow_producesNegativeBackwardTranslation() {
-        val inliers = (1..10).map {
-            FlowVector(100f, 50f * it, 100f, 50f * it - 3.0f, confidence = 0.9f)
-        }
+        val inliers = groundFlow(calibratedGeometry, 640, 360, stepM = -0.03f)
         val ransac = RansacResult(inliers, 0, 0.0f, -3.0f, 1.0f, 18)
         val foe = makeFoe(320f, -100f, conf = 0.0f, div = false)
         val comp = makeComp(inliers, 1.0f, false)
@@ -280,9 +335,165 @@ class VisualMotionEstimatorTest {
             imageHeight = 360,
             dtSec = 0.1f,
             timestampNs = 8000L,
+            cameraGeometry = calibratedGeometry,
+            isRotationCompensated = true,
         )
 
         assertTrue(motion.isValid)
         assertTrue("deltaXM must be negative for backward motion", motion.deltaXM < 0.0f)
     }
+
+    // ---------------------------------------------------------------------------------------
+    // F10: ground-plane odometry replaces fabricated translation
+    // ---------------------------------------------------------------------------------------
+
+    @Test
+    fun groundPlaneOdometry_knownGeometry_recoversForwardStepWithin15Percent() {
+        val trueStepM = 0.03f
+        val inliers = groundFlow(calibratedGeometry, 640, 360, stepM = trueStepM)
+        val ransac = RansacResult(inliers, 0, 0f, 2f, 1.0f, 18)
+        val motion = estimator.estimate(
+            ransacResult = ransac,
+            foe = makeFoe(320f, 180f, conf = 0.8f, div = true),
+            compensatedFlow = makeComp(inliers, 1.0f, false),
+            motionState = MotionState.FORWARD_TRANSLATION,
+            geometryTrust = GeometryTrustLevel.TRUSTED,
+            imageWidth = 640,
+            imageHeight = 360,
+            dtSec = 0.1f,
+            timestampNs = 9000L,
+            cameraGeometry = calibratedGeometry,
+            isRotationCompensated = true,
+        )
+
+        assertTrue(motion.isValid)
+        assertEquals(trueStepM, motion.deltaXM, trueStepM * 0.15f)
+        assertEquals(0.0f, motion.deltaYM, 0.0001f)
+        assertTrue(motion.translationConfidence > 0.5f)
+        assertEquals(MonocularScaleState.SCALE_ESTIMATED, motion.scaleState)
+        val speed = estimator.lastMeasuredForwardSpeedMps
+        assertTrue("Measured speed must be exposed", speed != null)
+        assertEquals(0.30f, speed!!, 0.30f * 0.15f)
+    }
+
+    @Test
+    fun groundPlaneOdometry_directFunction_recoversStepForTallerMount() {
+        val geometry = CameraGeometry(
+            heightM = 0.25f,
+            mountPitchDeg = 25.0f,
+            hfovDeg = 68.0f,
+            vfovDeg = 52.0f,
+            isCalibrated = true,
+        )
+        val inliers = groundFlow(geometry, 640, 360, stepM = 0.05f)
+        val result = GroundPlaneOdometry.estimate(
+            vectors = inliers,
+            geometry = geometry,
+            imuPitchDeg = null,
+            imageWidth = 640,
+            imageHeight = 360,
+            dtSec = 0.1f,
+            isRotationCompensated = true,
+        )
+        assertTrue("Ground-plane odometry must succeed on floor flow", result != null)
+        assertEquals(0.05f, result!!.forwardDisplacementM, 0.05f * 0.15f)
+        assertTrue(result.inlierCount >= GroundPlaneOdometry.MIN_GROUND_POINTS)
+    }
+
+    @Test
+    fun noGroundPoints_producesZeroTranslationAndZeroConfidence_noFabricatedCrawl() {
+        // All features well above the horizon (ceiling / far wall): no floor points.
+        val inliers = (1..12).map {
+            FlowVector(40f * it, 20f, 40f * it + 2f, 18f, confidence = 0.9f)
+        }
+        val ransac = RansacResult(inliers, 0, 2f, -2f, 1.0f, 18)
+        val motion = estimator.estimate(
+            ransacResult = ransac,
+            foe = makeFoe(320f, 180f, conf = 0.8f, div = true),
+            compensatedFlow = makeComp(inliers, 1.0f, false),
+            motionState = MotionState.FORWARD_TRANSLATION,
+            geometryTrust = GeometryTrustLevel.TRUSTED,
+            imageWidth = 640,
+            imageHeight = 360,
+            dtSec = 0.1f,
+            timestampNs = 10_000L,
+            cameraGeometry = calibratedGeometry,
+            isRotationCompensated = true,
+        )
+
+        assertTrue("Rotation is still usable, so the motion stays valid", motion.isValid)
+        assertEquals(0.0f, motion.deltaXM, 0.0f)
+        assertEquals(0.0f, motion.deltaYM, 0.0f)
+        assertEquals(0.0f, motion.translationConfidence, 0.0f)
+        assertEquals(MonocularScaleState.SCALE_UNKNOWN, motion.scaleState)
+        assertEquals(null, estimator.lastMeasuredForwardSpeedMps)
+    }
+
+    @Test
+    fun noCameraGeometry_forwardState_producesNoTranslation() {
+        // Same floor flow, but the geometry is unknown → no metric scale → nothing invented.
+        val inliers = groundFlow(calibratedGeometry, 640, 360, stepM = 0.03f)
+        val ransac = RansacResult(inliers, 0, 0f, 2f, 1.0f, 18)
+        val motion = estimator.estimate(
+            ransacResult = ransac,
+            foe = makeFoe(320f, 180f, conf = 0.9f, div = true),
+            compensatedFlow = makeComp(inliers, 1.0f, false),
+            motionState = MotionState.FORWARD_TRANSLATION,
+            geometryTrust = GeometryTrustLevel.TRUSTED,
+            imageWidth = 640,
+            imageHeight = 360,
+            dtSec = 0.1f,
+            timestampNs = 11_000L,
+        )
+        assertEquals(0.0f, motion.deltaXM, 0.0f)
+        assertEquals(0.0f, motion.translationConfidence, 0.0f)
+        assertEquals(MonocularScaleState.SCALE_UNKNOWN, motion.scaleState)
+    }
+
+    @Test
+    fun turningWithoutGroundMeasurement_hasNoFabricatedForwardStep() {
+        val inliers = (1..8).map { FlowVector(60f * it, 60f, 60f * it + 20f, 60f, confidence = 0.9f) }
+        val ransac = RansacResult(inliers, 0, consensusDx = 20f, consensusDy = 0f, inlierRatio = 1.0f, iterationsRun = 18)
+        val motion = estimator.estimate(
+            ransacResult = ransac,
+            foe = makeFoe(320f, 180f, conf = 0.1f, div = false),
+            compensatedFlow = makeComp(inliers, 0.5f, false),
+            motionState = MotionState.TURNING_RIGHT,
+            geometryTrust = GeometryTrustLevel.TRUSTED,
+            imageWidth = 640,
+            imageHeight = 360,
+            dtSec = 0.1f,
+            timestampNs = 12_000L,
+        )
+        assertTrue(motion.isValid)
+        assertEquals(0.0f, motion.deltaXM, 0.0f)
+        assertTrue(motion.deltaYawRad != 0.0f)
+    }
+
+    @Test
+    fun uncalibratedGeometry_stillMeasuresButWithClearlyLowerConfidence() {
+        val uncalibrated = calibratedGeometry.copy(isCalibrated = false)
+        val inliers = groundFlow(uncalibrated, 640, 360, stepM = 0.03f)
+        val ransac = RansacResult(inliers, 0, 0f, 2f, 1.0f, 18)
+        fun estimateWith(geometry: CameraGeometry) = estimator.estimate(
+            ransacResult = ransac,
+            foe = makeFoe(320f, 180f, conf = 0.9f, div = true),
+            compensatedFlow = makeComp(inliers, 1.0f, false),
+            motionState = MotionState.FORWARD_TRANSLATION,
+            geometryTrust = GeometryTrustLevel.TRUSTED,
+            imageWidth = 640,
+            imageHeight = 360,
+            dtSec = 0.1f,
+            timestampNs = 13_000L,
+            cameraGeometry = geometry,
+            isRotationCompensated = true,
+        )
+        val calibratedMotion = estimateWith(calibratedGeometry)
+        val uncalibratedMotion = estimateWith(uncalibrated)
+
+        assertEquals(calibratedMotion.deltaXM, uncalibratedMotion.deltaXM, 0.0001f)
+        assertTrue(uncalibratedMotion.translationConfidence < calibratedMotion.translationConfidence * 0.5f)
+        assertEquals(MonocularScaleState.SCALE_UNRELIABLE, uncalibratedMotion.scaleState)
+    }
 }
+

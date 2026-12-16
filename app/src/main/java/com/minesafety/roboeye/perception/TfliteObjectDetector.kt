@@ -468,3 +468,4 @@ class TfliteObjectDetector(
         frameConverter = null
     }
 }
+

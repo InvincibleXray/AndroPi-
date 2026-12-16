@@ -69,3 +69,4 @@ data class RoadSegmentationResult(
         )
     }
 }
+

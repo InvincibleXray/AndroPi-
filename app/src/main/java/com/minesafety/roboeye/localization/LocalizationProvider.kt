@@ -13,3 +13,4 @@ interface LocalizationProvider {
     /** Resets the odometry origin to the current robot position. */
     fun resetOrigin()
 }
+

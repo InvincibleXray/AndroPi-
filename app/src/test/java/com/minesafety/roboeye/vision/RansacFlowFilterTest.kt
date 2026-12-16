@@ -72,3 +72,4 @@ class RansacFlowFilterTest {
         assertEquals(0.0f, result.inlierRatio, 0.001f)
     }
 }
+

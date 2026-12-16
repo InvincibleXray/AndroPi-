@@ -1,0 +1,47 @@
+name: Android APK release
+
+# Push a tag like v1.2.0 -> run unit tests, build the debug APK and attach it to a GitHub Release.
+# README's "Download APK" button points at releases/latest/download/RoboBrain-debug.apk.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # app uses jvmToolchain(17); Gradle itself runs on the last one (21)
+          java-version: |
+            17
+            21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests + debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --console=plain
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk RoboBrain-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoboBrain-debug-apk
+          path: RoboBrain-debug.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: RoboBrain-debug.apk
+          generate_release_notes: true

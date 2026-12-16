@@ -347,3 +347,4 @@ class Camera2Engine(
         stopBackgroundThread()
     }
 }
+

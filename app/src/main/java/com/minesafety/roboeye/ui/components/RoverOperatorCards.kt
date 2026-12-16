@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,9 +16,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +33,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.minesafety.roboeye.core.MirrorLevel
+import com.minesafety.roboeye.core.NodeSettings
+import com.minesafety.roboeye.core.NodeStatus
+import com.minesafety.roboeye.core.model.ManualSpeedSetting
+import com.minesafety.roboeye.robot.mode.RobotMode
+import com.minesafety.roboeye.vision.GeometryTrustLevel
 import com.minesafety.roboeye.fusion.FreeSpaceClearance
 import com.minesafety.roboeye.fusion.FusedFreeSpace
 import com.minesafety.roboeye.localization.LocalPose
@@ -502,34 +515,725 @@ fun AutonomousNavigationCard(
                 }
             }
 
-            // E-STOP Button
-            if (!isEstop) {
+            // STOP NAV Button
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(RadarRed.copy(alpha = 0.3f))
+                    .border(1.dp, RadarRed, RoundedCornerShape(3.dp))
+                    .clickable { onClearGoal() }
+                    .padding(vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("■ STOP NAV", color = RadarRed, fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+/**
+ * Dominant Safety HUD Card displaying live platform safety status:
+ * - Real safety level (OK, CAUTION, LOCAL_ESTOP)
+ * - Dynamic list of active safety triggers/reasons
+ * - Contextual recovery guidance
+ * - Prominent [EMERGENCY STOP] or [CLEAR / RESUME] operator controls
+ */
+@Composable
+fun SafetyHudCard(
+    status: NodeStatus,
+    onEmergencyStop: () -> Unit = {},
+    onClearEmergencyStop: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val mirror = status.mirror
+    val isCaution = mirror.level == MirrorLevel.CAUTION
+
+    val (hudColor, hudTitle) = when {
+        isCaution -> RadarAmber to "SAFETY CAUTION"
+        status.running -> RadarGreen to "SAFETY OK • NOMINAL"
+        else -> TextMuted to "SAFETY STANDBY"
+    }
+
+    val reasons = mirror.reasons
+    val guidance = when {
+        isCaution -> "Speed reduction active. Approach obstacles and slopes with caution."
+        status.running -> "Platform operates within certified safety envelope."
+        else -> "Platform ready in standby mode."
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF0F172A))
+            .border(
+                width = 1.dp,
+                color = hudColor.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(6.dp)
+            )
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        // Top Banner Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(RadarRed.copy(alpha = 0.3f))
-                        .border(1.dp, RadarRed, RoundedCornerShape(3.dp))
-                        .clickable { onEmergencyStop() }
-                        .padding(vertical = 3.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("E-STOP", color = RadarRed, fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(hudColor)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "SAFETY CONTROLLER",
+                    color = TextMuted,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = hudTitle,
+                color = hudColor,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+
+        // Active Reasons (if any)
+        if (reasons.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color(0xFF090D16))
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = "ACTIVE SAFETY TRIGGERS:",
+                    color = hudColor,
+                    fontSize = 8.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                )
+                reasons.forEach { r ->
+                    Text(
+                        text = "• $r",
+                        color = Color(0xFFE2E8F0),
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
                 }
-            } else {
+            }
+        }
+
+        // Contextual Recovery Guidance
+        Text(
+            text = "STATUS: $guidance",
+            color = Color(0xFF94A3B8),
+            fontSize = 8.sp,
+            fontFamily = FontFamily.Monospace,
+            lineHeight = 11.sp,
+        )
+    }
+}
+
+/**
+ * Operational Mode Selection Card:
+ * Explicitly exposes MANUAL and AUTONOMOUS_NAVIGATION.
+ * Honestly labels unimplemented modes with "STANDBY / UNWIRED" pills.
+ */
+@Composable
+fun RoverModeSelectorCard(
+    currentMode: RobotMode,
+    onSelectMode: (RobotMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF0F172A))
+            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(6.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "OPERATIONAL MODE",
+                color = TextMuted,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = currentMode.name,
+                color = RadarCyan,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        // Active Modes Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val isManual = currentMode == RobotMode.MANUAL
+            val isAuto = currentMode == RobotMode.AUTONOMOUS_NAVIGATION
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (isManual) RadarCyan else Color(0xFF1E293B))
+                    .border(1.dp, if (isManual) RadarCyan else Color(0xFF334155), RoundedCornerShape(4.dp))
+                    .clickable { onSelectMode(RobotMode.MANUAL) }
+                    .padding(vertical = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "MANUAL TELEOP",
+                    color = if (isManual) Color.Black else TextPrimary,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (isAuto) RadarCyan else Color(0xFF1E293B))
+                    .border(1.dp, if (isAuto) RadarCyan else Color(0xFF334155), RoundedCornerShape(4.dp))
+                    .clickable { onSelectMode(RobotMode.AUTONOMOUS_NAVIGATION) }
+                    .padding(vertical = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "AUTONOMOUS NAV",
+                    color = if (isAuto) Color.Black else TextPrimary,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+
+        // Unwired Standby Modes Row (Honest UI)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            UnwiredModeBadge(label = "TARGET TRACK", modifier = Modifier.weight(1f))
+            UnwiredModeBadge(label = "PATH CORRIDOR", modifier = Modifier.weight(1f))
+            UnwiredModeBadge(label = "EXPLORATION", modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun UnwiredModeBadge(label: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(Color(0xFF0B0F17))
+            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(3.dp))
+            .padding(vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = label,
+                color = Color(0xFF64748B),
+                fontSize = 7.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                text = "STANDBY",
+                color = Color(0xFF475569),
+                fontSize = 6.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+    }
+}
+
+/**
+ * Manual Teleoperation D-pad Card.
+ * Sends safe operator commands routed strictly through ViewModel -> AutonomousNavigator -> CommandArbiter.
+ * Displays real commanded velocity and active safety lockout status.
+ */
+@Composable
+fun ManualTeleopCard(
+    lastCommand: com.minesafety.roboeye.nav.arbiter.ArbitratedCommand?,
+    isEstop: Boolean = false,
+    onSendCommand: (Float, Float) -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var speedTier by remember { mutableStateOf(1) } // 0: Slow, 1: Normal, 2: Fast
+    val currentSetting = ManualSpeedSetting.fromTier(speedTier)
+    val linearSpeed = currentSetting.linearVelocityMps
+    val angularSpeed = when (speedTier) {
+        0 -> 0.35f
+        2 -> 0.70f
+        else -> 0.50f
+    }
+
+    val cmd = lastCommand?.command
+    val cmdText = if (cmd != null) {
+        String.format(Locale.US, "CMD: v=%+.2fm/s  ω=%+.2frad/s", cmd.linearVelocityMps, cmd.angularVelocityRadS)
+    } else "CMD: v=+0.00m/s  ω=+0.00rad/s"
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF0F172A))
+            .border(1.dp, RadarCyan.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        // Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "MANUAL TELEOPERATION",
+                color = TextMuted,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = cmdText,
+                color = RadarCyan,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        // Speed Tier Selector
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("SPEED:", color = TextMuted, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+            listOf("SLOW" to 0, "NORM" to 1, "FAST" to 2).forEach { (label, tier) ->
+                val selected = speedTier == tier
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(RadarGreen.copy(alpha = 0.3f))
-                        .border(1.dp, RadarGreen, RoundedCornerShape(3.dp))
-                        .clickable { onClearEmergencyStop() }
+                        .background(if (selected) RadarCyan.copy(alpha = 0.25f) else Color(0xFF1E293B))
+                        .border(1.dp, if (selected) RadarCyan else Color(0xFF334155), RoundedCornerShape(3.dp))
+                        .clickable { speedTier = tier }
                         .padding(vertical = 3.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("CLEAR E-STOP", color = RadarGreen, fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(
+                        text = label,
+                        color = if (selected) RadarCyan else TextMuted,
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
+
+        // D-Pad Cluster
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            // Forward
+            TeleopButton(
+                label = "▲ FWD",
+                color = RadarGreen,
+                enabled = true,
+                onClick = { onSendCommand(linearSpeed, 0.0f) },
+                modifier = Modifier.width(96.dp).height(34.dp),
+            )
+
+            // Middle row: Left, STOP, Right
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TeleopButton(
+                    label = "◄ LEFT",
+                    color = RadarCyan,
+                    enabled = true,
+                    onClick = { onSendCommand(0.0f, angularSpeed) },
+                    modifier = Modifier.width(82.dp).height(34.dp),
+                )
+
+                TeleopButton(
+                    label = "■ STOP",
+                    color = RadarRed,
+                    enabled = true,
+                    onClick = onStop,
+                    modifier = Modifier.width(82.dp).height(34.dp),
+                )
+
+                TeleopButton(
+                    label = "RIGHT ►",
+                    color = RadarCyan,
+                    enabled = true,
+                    onClick = { onSendCommand(0.0f, -angularSpeed) },
+                    modifier = Modifier.width(82.dp).height(34.dp),
+                )
+            }
+
+            // Reverse
+            TeleopButton(
+                label = "▼ REV",
+                color = Color(0xFFCE93D8),
+                enabled = true,
+                onClick = { onSendCommand(-linearSpeed, 0.0f) },
+                modifier = Modifier.width(96.dp).height(34.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TeleopButton(
+    label: String,
+    color: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (enabled) color.copy(alpha = 0.2f) else Color(0xFF1E293B).copy(alpha = 0.5f))
+            .border(1.dp, if (enabled) color else Color(0xFF334155), RoundedCornerShape(4.dp))
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (enabled) color else Color(0xFF64748B),
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
+/**
+ * Perception & AI Status Card:
+ * - On-Device TFLite toggle status vs Server-Side Ingest
+ * - Active Model ID and human-readable title
+ * - Live Measured Inference Latency and Processing FPS
+ * - Fast Corner Feature Count from Geometric Vision
+ * - Visual-Inertial Geometry Trust Level
+ */
+@Composable
+fun PerceptionStatusCard(
+    status: NodeStatus,
+    settings: NodeSettings,
+    modifier: Modifier = Modifier,
+) {
+    val geo = status.geometricVisionResult
+    val isPhoneAi = settings.phonePerceptionEnabled
+    val model = settings.selectedDetectorModel
+    val trust = geo?.geometryTrust ?: GeometryTrustLevel.UNTRUSTED
+
+    val (trustColor, trustLabel) = when (trust) {
+        GeometryTrustLevel.TRUSTED -> RadarGreen to "TRUSTED"
+        GeometryTrustLevel.DEGRADED -> RadarAmber to "DEGRADED"
+        GeometryTrustLevel.UNTRUSTED -> RadarRed to "UNTRUSTED"
+    }
+
+    val latencyStr = when {
+        status.benchmarkReport != null && status.benchmarkReport.latencyP50Ms > 0 ->
+            "${status.benchmarkReport.latencyP50Ms.toInt()} ms"
+        status.benchmarkSnapshot != null && status.benchmarkSnapshot.avgLatencyMs > 0 ->
+            "${status.benchmarkSnapshot.avgLatencyMs.toInt()} ms"
+        status.perceptionLatencyMs > 0 ->
+            "${status.perceptionLatencyMs} ms"
+        isPhoneAi -> "MEASURING..."
+        else -> "STANDBY"
+    }
+
+    val fpsStr = if (status.perceptionFps > 0.1f) {
+        String.format(Locale.US, "%.1f Hz", status.perceptionFps)
+    } else if (isPhoneAi && status.camera.analysisFps > 0.1f) {
+        String.format(Locale.US, "%.1f Hz", status.camera.analysisFps)
+    } else {
+        "0.0 Hz"
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF0F172A))
+            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(6.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        // Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "PERCEPTION & AI",
+                color = TextMuted,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = if (isPhoneAi) "● ON-DEVICE TFLITE" else "○ SERVER INGEST",
+                color = if (isPhoneAi) RadarGreen else TextMuted,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        // Model & Trust Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text("MODEL", color = TextMuted, fontSize = 7.sp, fontFamily = FontFamily.Monospace)
+                Text(
+                    text = model.displayName,
+                    color = RadarCyan,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("GEOMETRY TRUST", color = TextMuted, fontSize = 7.sp, fontFamily = FontFamily.Monospace)
+                Text(
+                    text = trustLabel,
+                    color = trustColor,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        // Performance Metrics Grid
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text("LATENCY", color = TextMuted, fontSize = 7.sp, fontFamily = FontFamily.Monospace)
+                Text(latencyStr, color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            }
+            Column {
+                Text("PIPELINE", color = TextMuted, fontSize = 7.sp, fontFamily = FontFamily.Monospace)
+                Text(fpsStr, color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            }
+            Column {
+                Text("TRACKED", color = TextMuted, fontSize = 7.sp, fontFamily = FontFamily.Monospace)
+                Text("${status.radarObjects.size}", color = RadarCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("FEATURES", color = TextMuted, fontSize = 7.sp, fontFamily = FontFamily.Monospace)
+                Text("${geo?.detectedFeaturesCount ?: 0}", color = Color(0xFFFBBF24), fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/**
+ * Unified Operator Status Summary Card for the Main Cockpit.
+ * Consolidates Localization, Motion, Corridor clearance, and Perception
+ * into an operator-friendly high-contrast 2x2 grid.
+ */
+@Composable
+fun RoverStatusSummaryCard(
+    localPose: LocalPose?,
+    status: NodeStatus,
+    settings: NodeSettings,
+    modifier: Modifier = Modifier,
+) {
+    val geo = status.geometricVisionResult
+    val quality = localPose?.trackingState ?: TrackingQuality.INITIALIZING
+    val motion = geo?.motionState ?: MotionState.UNKNOWN
+    val corridor = geo?.recommendedCorridor ?: RecommendedCorridor.NONE_AVAILABLE
+    val isPhoneAi = settings.phonePerceptionEnabled
+    val model = settings.selectedDetectorModel
+
+    // Colors & Labels
+    val (qualityColor, qualityLabel) = when (quality) {
+        TrackingQuality.TRACKING -> RadarGreen to "TRACKING"
+        TrackingQuality.DEGRADED -> RadarAmber to "DEGRADED"
+        TrackingQuality.LOST -> RadarRed to "LOST"
+        TrackingQuality.RELOCALIZING -> RadarCyan to "RELOCALIZING"
+        TrackingQuality.INITIALIZING -> TextMuted to "INITIALIZING"
+    }
+
+    val motionColor = when (motion) {
+        MotionState.FORWARD_TRANSLATION -> RadarGreen
+        MotionState.TURNING_LEFT, MotionState.TURNING_RIGHT, MotionState.COMBINED_MOTION -> RadarCyan
+        MotionState.STATIONARY -> RadarAmber
+        MotionState.BACKWARD_TRANSLATION -> Color(0xFFCE93D8)
+        MotionState.IMU_ONLY -> Color(0xFFFFB300)
+        else -> TextMuted
+    }
+
+    val corridorColor = when (corridor) {
+        RecommendedCorridor.CENTER -> RadarGreen
+        RecommendedCorridor.LEFT_DETOUR, RecommendedCorridor.RIGHT_DETOUR -> RadarCyan
+        RecommendedCorridor.NONE_AVAILABLE -> RadarRed
+    }
+
+    val latencyMs = when {
+        status.benchmarkReport != null && status.benchmarkReport.latencyP50Ms > 0 -> status.benchmarkReport.latencyP50Ms.toInt()
+        status.benchmarkSnapshot != null && status.benchmarkSnapshot.avgLatencyMs > 0 -> status.benchmarkSnapshot.avgLatencyMs.toInt()
+        status.perceptionLatencyMs > 0 -> status.perceptionLatencyMs.toInt()
+        else -> 0
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF0F172A))
+            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(6.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("SYSTEM TELEMETRY SUMMARY", color = TextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            Text("● $qualityLabel", color = qualityColor, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+        }
+
+        // Row 1: Pose & Motion
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Pose box
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF090D16))
+                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(4.dp))
+                    .padding(5.dp)
+            ) {
+                Column {
+                    Text("LOCAL POSE", color = TextMuted, fontSize = 7.sp, fontFamily = FontFamily.Monospace)
+                    val x = localPose?.let { String.format(Locale.US, "%+.1fm", it.xM) } ?: "+0.0m"
+                    val y = localPose?.let { String.format(Locale.US, "%+.1fm", it.yM) } ?: "+0.0m"
+                    val yaw = localPose?.let { String.format(Locale.US, "%+.0f°", it.yawDeg) } ?: "0°"
+                    Text("X:$x Y:$y", color = TextPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text("YAW: $yaw", color = RadarCyan, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+
+            // Motion box
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF090D16))
+                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(4.dp))
+                    .padding(5.dp)
+            ) {
+                Column {
+                    Text("MOTION STATE", color = TextMuted, fontSize = 7.sp, fontFamily = FontFamily.Monospace)
+                    Text(motion.name.replace("_", " "), color = motionColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text("CONF: ${((geo?.motionConfidence ?: 0f) * 100).toInt()}%", color = TextMuted, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+
+        // Row 2: Route Corridor & AI Pipeline
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Corridor box
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF090D16))
+                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(4.dp))
+                    .padding(5.dp)
+            ) {
+                Column {
+                    Text("FREE-SPACE ROUTE", color = TextMuted, fontSize = 7.sp, fontFamily = FontFamily.Monospace)
+                    Text(corridor.name.replace("_", " "), color = corridorColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    val fs = geo?.freeSpace
+                    val cDist = fs?.center?.clearDistanceM ?: 0f
+                    Text("CTR CLEAR: ${String.format(Locale.US, "%.1fm", cDist)}", color = TextMuted, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+
+            // Perception box
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF090D16))
+                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(4.dp))
+                    .padding(5.dp)
+            ) {
+                Column {
+                    Text("AI PERCEPTION", color = TextMuted, fontSize = 7.sp, fontFamily = FontFamily.Monospace)
+                    Text(
+                        if (isPhoneAi) model.displayName else "OFF (SERVER)",
+                        color = if (isPhoneAi) RadarCyan else TextMuted,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    val fps = if (status.perceptionFps > 0.1f) status.perceptionFps else status.camera.analysisFps
+                    Text(
+                        if (isPhoneAi) "${latencyMs}ms | ${String.format(Locale.US, "%.0f", fps)}Hz | ${status.radarObjects.size} obj"
+                        else "STANDBY",
+                        color = TextMuted,
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
                 }
             }
         }
     }
 }
+

@@ -108,8 +108,9 @@ class LocalVisualOccupancyGrid(
                         c.state = OccupancyCellState.OCCUPIED
                         c.occupancyProbability = (0.5f + 0.45f * ev.confidence).coerceAtMost(0.95f)
                         c.confidence = (c.confidence * 0.5f + ev.confidence * 0.5f).coerceIn(0f, 1f)
-                    } else if (c.maxDistanceM < hazardDist) {
-                        // Ground before the hazard is traversable
+                    } else if (c.maxDistanceM < hazardDist && ev.hazardRangeMeasured) {
+                        // Ground before the hazard is traversable — only when the hazard range is
+                        // measured; a coarse risk band says nothing about the space in front of it.
                         c.state = OccupancyCellState.FREE
                         c.occupancyProbability = (0.5f - 0.4f * ev.confidence).coerceAtLeast(0.05f)
                         c.confidence = (c.confidence * 0.5f + ev.confidence * 0.5f).coerceIn(0f, 1f)
@@ -157,3 +158,4 @@ class LocalVisualOccupancyGrid(
         )
     }
 }
+

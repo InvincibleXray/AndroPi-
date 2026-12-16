@@ -37,3 +37,4 @@ object BearingEstimator {
         return Units.round1(bearingDeg)
     }
 }
+

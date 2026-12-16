@@ -1,5 +1,15 @@
-.gradle/
+# Large / generated / local-only
+*.zip
+*.pt
+*.apk
+*.aab
 **/build/
+**/.gradle/
+**/.kotlin/
+**/local.properties
+.code-review-graph/
+releases/
+RoboBrain_Quick_Restore.ps1
+**/secrets.h
 .idea/
 *.iml
-local.properties

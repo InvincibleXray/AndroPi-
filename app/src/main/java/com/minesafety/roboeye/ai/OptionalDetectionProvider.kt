@@ -38,3 +38,4 @@ class NoOpDetectionProvider : OptionalDetectionProvider {
         // No-op
     }
 }
+

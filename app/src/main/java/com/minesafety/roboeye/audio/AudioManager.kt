@@ -40,3 +40,4 @@ class DefaultAudioManager : AudioManager {
         isMuted = true
     }
 }
+

@@ -43,6 +43,17 @@ class MapCoordinateTransformer(
     }
 
     /**
+     * Transforms an arbitrary radial distance along a sector into body-frame coordinates.
+     */
+    fun polarDistanceToBody(sector: CorridorSector, distanceM: Float): Point2D {
+        val azimuthDeg = sectorAnglesDeg[sector] ?: 0.0f
+        val azRad = Math.toRadians(azimuthDeg.toDouble())
+        val xb = (distanceM * cos(azRad)).toFloat()
+        val yb = (distanceM * sin(azRad)).toFloat()
+        return Point2D(xb, yb)
+    }
+
+    /**
      * Transforms body-frame coordinates into local map-frame coordinates using rover pose.
      */
     fun bodyToMap(bodyPoint: Point2D, roverPose: LocalPose): Point2D {
@@ -78,3 +89,4 @@ class MapCoordinateTransformer(
         OccupancyCellState.UNCERTAIN -> MapCellState.UNCERTAIN
     }
 }
+

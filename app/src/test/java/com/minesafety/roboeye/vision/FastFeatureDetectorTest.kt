@@ -66,3 +66,4 @@ class FastFeatureDetectorTest {
         assertTrue("Should not exceed max features quota", features.size <= 8)
     }
 }
+

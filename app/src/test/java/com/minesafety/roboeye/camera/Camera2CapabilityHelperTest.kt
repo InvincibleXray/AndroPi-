@@ -15,3 +15,4 @@ class Camera2CapabilityHelperTest {
         assertEquals("EXTERNAL", Camera2CapabilityHelper.hardwareLevelToString(4))
     }
 }
+

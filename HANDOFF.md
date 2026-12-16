@@ -1,0 +1,161 @@
+# Robo Brain — HANDOFF (current status + next tasks)
+
+> Pehle [`CONTEXT.md`](CONTEXT.md) padho (stable rules + decisions). Ye file batati hai **abhi kahan hain aur aage kya karna hai.**
+> **Har session ke end par is file ko update karna mandatory hai** (neeche "Session log" mein entry + task status).
+
+**Last updated:** 2026-12-16 · **By:** Claude Code
+**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App version **1.2.0**, firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
+**Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md)
+
+---
+
+## 1. Abhi tak kya hua
+
+| Kaam | Status | Proof |
+|---|---|---|
+| V1 code analysis | ✅ Done (sirf code reading; build/run nahi kiya) | `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md` |
+| V2 architecture design | ✅ Done, **parked** | `reports/ROBO_BRAIN_V2_ARCHITECTURE.md` |
+| Strategy decision | ✅ V1-first (user, 2026-12-14) | `CONTEXT.md` section 2 |
+| Git / V1 baseline | ✅ commit `6e40b65`, tag `v1-baseline` (local only, push nahi). `core.autocrlf=true` (repo local) | `git tag` |
+| Baseline unit tests | ✅ **368 pass / 0 fail** (2026-12-14, result gradle cache se) | worktree run |
+| V1 fixes | ✅ Code-complete, **uncommitted** working tree mein | `git status` |
+| Unit tests after fixes | ✅ **462 pass / 0 fail** (2026-12-15) | `./gradlew testDebugUnitTest` |
+| Debug APK | ✅ `releases/v1-fixes-1/app-debug.apk` (64 MB, gitignored) | `assembleDebug` |
+| P0 + P1 (core hygiene + sensor auto-detect/ON-OFF) | ✅ Code-complete, **uncommitted** (2026-12-16) | `reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md` |
+| Unit tests after P0+P1 | ✅ **481 pass / 0 fail** (2026-12-16) | `./gradlew testDebugUnitTest assembleDebug` |
+| Debug APK (P0+P1) | ✅ `releases/p0-p1-sensors-1/app-debug.apk` (≈63 MB, gitignored) | `assembleDebug` |
+| Firmware compile | ❌ **Nahi hua** (arduino-cli / compiler nahi). User Arduino IDE se compile + flash kare | — |
+| Physical tests | ❌ Koi nahi | section 4 |
+
+---
+
+## 2. Step 0 — Baseline (pehla kaam, code chhedne se pehle)
+
+> ✅ Step 0 done (2026-12-14). Wi-Fi password: 2026-12-16 ko `secrets.h` (gitignored) mein shift — GitHub par nahi gaya. Local branches `master` / `v1-fixes` ki history mein password hai: **inhe kabhi push mat karna**.
+
+- [x] Project root par `git init`. `.gitignore`: `*.zip`, `*.pt`, `**/build/`, `**/.gradle/`, `**/.kotlin/`, `**/local.properties`, `*.apk`, `RoboBrain_Quick_Restore.ps1`.
+- [ ] Wi-Fi password `config.h` mein hai — commit karne se pehle **user se poochho** (repo private rakhkar commit, ya placeholder).
+- [x] Commit "V1 baseline" + tag `v1-baseline`.
+- [x] Current APK ka local backup: `releases/v1-baseline/app-debug.apk` (gitignored; 2026-12-16 ko Recycle Bin mein bheja gaya).
+- [x] Optional: baseline par poora `./gradlew testDebugUnitTest` ek baar chalao aur **asli result** yahan likho (laptop slow hai — user se poochh lo).
+- **Done jab:** `git tag` mein `v1-baseline` dikhe.
+
+---
+
+## 3. V1 fix list (priority order)
+
+Har fix: chhota change → related unit test → alag commit → is table ka status update.
+Test command repo root se: `./gradlew testDebugUnitTest --tests "*<TestClass>*"`
+
+| # | Fix | Files | Acceptance criteria | Status |
+|---|---|---|---|---|
+| **F1** | **Safety hole: stationary bootstrap** unknown ko 1.8 m tak FREE na maane. Bina real depth ke max ~0.5 m "creep zone", aur creep speed bahut kam | `vision/GeometricVisionPipeline.kt:220-257`, `StationaryPerceptionBootstrapTest.kt` | Naya test: 0.4 m par texture wali deewar → bootstrap goal accept na kare / 0.5 m se aage FREE na ho. Purana test intent ke saath update (delete nahi) | ✅ code + tests (physical G3 pending) |
+| **F2** | **ZUPT bug:** accel ≈ 0 ko "ruka hua" na maano. Stationary tabhi jab last motor command STOP ho aur visual flow ≈ 0 | `localization/PoseComplementaryFilter.kt:40-43, 80-83`, `PoseComplementaryFilterTest.kt` | Test: constant-speed forward (accel≈0, gyro≈0, valid visual motion) → pose badhta rahe. Test: STOP + no flow → pose fixed | ✅ code + tests |
+| **F3** | **Camera params Settings mein:** camera height, mount tilt, HFOV/VFOV (default `HardwareCapabilityManager` se). Hardcoded `0.95f / 68f / 52f` hatao | `core/RoboEyeController.kt:375-377`, `perception/DistanceEstimator.kt`, `core/SettingsStore.kt` (NodeSettings), Settings UI | Test: height 0.15 m par distance estimate geometry ke hisaab se sahi. Settings persist hon | ✅ code + tests + Settings UI (physical G2 pending) |
+| **F4** | **Track width ek jagah se:** app (`DifferentialDriveController`, `NavigationWorldModel`) aur firmware (`ROVER_TRACK_WIDTH_M`) same value | listed files + `esp32_controller/firmware/config.h` | **Blocked: user physical naap de** (open question 2) | 🟡 configurable (Settings → CONFIG → firmware); **physical naap pending** |
+| **F5** | **`DRIVE{v,w,seq}` command:** `RoverCommandSender` ek command mein v aur ω bheje. Firmware `applyMotion(v,ω)` use kare. Pivot ke liye alag min PWM (config, default ~100, user tune karega). Legacy commands chalte rahein | `nav/transport/RoverCommandSender.kt:76-85`, `bridge/BridgeCodec.kt`, `esp32_controller/firmware/rover_esp32_firmware.ino` (`processCommand`), `config.h` | `TransportAndProtocolTest`, `ManualSpeedMappingTest` pass (64/128/255 preserve). Naya test: arc command mein v aur ω dono jaayein. Firmware compile (agar `arduino-cli` hai) | ✅ app + tests; ⚠️ firmware **compile nahi hua** (G1 pending) |
+| **F6** | **YOLO → safety:** `semanticObjects` mein se jo robot ke corridor (±track/2 + margin) mein X m ke andar ho → slow/stop. Person ke liye bada margin | `nav/safety/NavigationSafetyGate.kt` ya `nav/avoidance/LocalObstacleAvoidance.kt`, `nav/model/ObjectWorldProjection.kt` | Test: corridor mein person 0.8 m → STOP; corridor ke bahar → no effect. **F3 ke baad karo** (sahi distance chahiye) | ✅ code + tests (G5 pending) |
+| **F7** | **Log export button** (ADB nahi hai): Logbook + MOTION/WIFI logs file mein save + Android share | `core/Logbook.kt`, UI (Diagnostics) | Manual: phone se log file share ho jaaye | ✅ Logs tab → EXPORT / SHARE LOGS (manual check pending) |
+| **F8** | **Camera sensor timestamp** (`image.imageInfo.timestamp`) use karo, analysis time nahi | `sensors/CameraController.kt` (~line 383) | IMU-freshness check ke tests pass | ✅ code + test |
+| **F9** | **Firmware debug prints** (`[MOTOR_DIAG]` Serial.printf) `#define MOTOR_DEBUG` ke peeche | `rover_esp32_firmware.ino` | USB serial par NDJSON saaf; compile | ✅ `MOTOR_DEBUG 0` (compile pending) |
+
+Extra (2026-12-15): **F10** ground-plane odometry (fake 0.20 m/s crawl hataya) ✅ · **F11** Lite/Balanced/Power → AI Hz ✅ · **N1** odometry stall guard ✅ · **N2** frontier creep (known-FREE subgoal, 0.12 m/s) ✅ · **E1** pure-pursuit peeche wala waypoint chunta tha ✅ · **E2** pitch double count ✅ · **E3** unmeasured hazard ke saamne FREE ✅ · **E4** firmware E-stop latch missing tha ✅ · **E5** exponent float parse bug ✅. Details report mein.
+
+**Checkpoint A:** ✅ reached 2026-12-15 — 462 tests pass, APK `releases/v1-fixes-1/app-debug.apk`. **Next = user physical gates (section 4), firmware pehle flash.**
+
+**Engine core phases (review 2026-12-16):** P0 ✅ code · P1 ✅ code (firmware compile + G6 pending) · **P2 fusion core** (single world model, encoder odometry, ToF/ultrasonic map mein) ⬜ · **P3 controller split** ⬜.
+
+### Backlog (V2 ki direction mein, baad mein — user se poochh ke)
+- Uncalibrated camera height par safety gate mein extra margin / speed cap
+- UNCERTAIN goal cell policy (user decision)
+- `WifiTransport/UsbTransport.sendCommand` legacy helpers → DRIVE
+- Halka flight recorder (camera meta + IMU + commands) → offline debugging
+- Depth model (Power mode, Mi 11X) + virtual laser scan
+- `RoboEyeController` se nav loop ko alag class mein nikaalna
+- Follow-me (YOLO person + tracker)
+
+---
+
+## 4. Physical gates (sirf user verify karega — agent kabhi "passed" mark nahi karega jab tak user na bole)
+
+| Gate | Test | Kab | Status |
+|---|---|---|---|
+| G1 | Naya firmware flash. Manual Slow/Normal/Fast (64/128/255) pehle jaise. Zameen par arc left/right, pivot left/right (ghoome, atke nahi). ESTOP turant. Phone hotspot band → watchdog stop | F5 ke baad | ⬜ |
+| G2 | Camera height/tilt Settings mein daalo. Ek cheez 1 m aur 2 m par rakho → app ki estimated distance note karo | F3 ke baad | ⬜ |
+| G3 | **Motors band / pahiye hawa mein:** robot ke 0.4 m aage deewar → autonomous goal accept nahi hona chahiye | F1 ke baad | ⬜ |
+| G4 | Zameen par autonomous, **sabse dheemi speed, haath ESTOP par:** +1 m goal → kitna chala, kahan ruka (tape se naapo) | G1 + G3 pass hone ke baad hi | ⬜ |
+| G5 | Insaan robot ke raaste mein → robot dheema/ruke | F6 + G4 ke baad | ⬜ |
+| G6 | **Sensor framework (pahiye hawa mein):** firmware 1.2 flash → Serial par 4 `[SENSOR]` lines; app SENSORS card (Sensors & Bridge tab) mein bina sensor sab ABSENT (enc UNVERIFIED); HC-SR04 lagao → Re-scan → ON → live distance; haath 10 cm → forward na chale, reverse chale; ESP32 reboot ke baad ON/OFF yaad rahe | P1 ke baad (G1 ke saath kar sakte ho) | ⬜ |
+
+Logs: F7 ke baad app se export karke agent ko do.
+
+---
+
+## 5. Open questions (user se poochhna hai)
+
+1. ~~`config.h` ka Wi-Fi password git mein jaaye ya nahi?~~ Resolved: `secrets.h` (gitignored), GitHub par nahi.
+2. Robot ki **track width** (dono pahiyon ke beech, center se center) aur phone camera ki **floor se height + neeche tilt**?
+3. Laptop par `arduino-cli` installed hai? ESP32 board core version? (Nahi to firmware Arduino IDE se user compile/flash karega.)
+4. V1 ka backend (FastAPI telemetry, video upload, login) aage chahiye ya nahi?
+5. Mi 11X par Wireless debugging (Developer options) try kiya? Kaam kare to logs/APK install aasaan.
+6. "Robo Remote" = future Remote Control app (abhi bana nahi). Assumption: wo baad mein Arbiter ke manual/remote channel se judega. Sahi hai?
+
+---
+
+## 6. Session log (naya entry upar add karo)
+
+**Template:**
+```
+### YYYY-MM-DD — <agent name>
+- Kiya: ...
+- Tests: <command> → <actual result> (run nahi kiya to likho)
+- Build: <assembleDebug / arduino-cli> → <result / not run>
+- Physical: <user ne kya test kiya / pending>
+- Next: ...
+- Blockers / questions: ...
+```
+
+### 2026-12-16 (d) — Claude Code
+- Kiya: User ke kehne par code ko GitHub repo `InvincibleXray/AndroPi-` ke layout mein convert kiya: `Robo Brain Restored/*` → repo root (`app/`, `gradle/`, `esp32_controller/` ...). Leftover build caches Recycle Bin mein. Wi-Fi credentials `config.h` se `esp32_controller/firmware/secrets.h` (gitignored) mein; repo mein sirf `secrets.example.h`. `README.md` (Hinglish, **Download APK** button → `releases/latest/download/RoboBrain-debug.apk`) + `.github/workflows/android-release.yml` (`v*` tag → tests + APK → GitHub Release). App version 1.0.0-roboeye → **1.2.0** (versionCode 2).
+- Git: local `v1-fixes` par commits. GitHub `main` = ek naya commit `origin/main` ke upar (purani GitHub history + contributor commits safe, **force push nahi**). Local history (password wali) push nahi hui. Local branch `main` ab `origin/main` track karta hai — aage kaam `main` par.
+- Tests: repo root se `./gradlew testDebugUnitTest assembleDebug` → **481 pass / 0 fail**.
+- Physical: none.
+- Next: GitHub Actions release run check; user G1 + G6.
+
+### 2026-12-16 (c) — Claude Code
+- Kiya: **P0** — C1 world model ko vision result ka asli time, C2 nav tick fail → STOP, C3 firmware fake IMU band (app heartbeat-only telemetry accept), C6 proximity ab directional (front → sirf forward block, side → 0.15 m/s; E-stop nahi), C7 map lock + per-tick snapshot, C9 6 dead files `git rm`. **P1** — firmware `sensors/sensor_hub` (us_front / tof_front / enc / imu_ext auto-detect, NVS ON/OFF, CAPS / GET_CAPS / SENSOR_ENABLE, reflex < 0.15 m), purane `ENABLE_*` flags + 3 stubs hataaye; app `BridgeCodec.parseCaps`, ek shared `toSensorState()`, `SensorRegistry`, sender commands, **SENSORS card** (Sensors & Bridge tab). Report: `reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`.
+- Tests: `./gradlew testDebugUnitTest assembleDebug` → **481 pass / 0 fail** (19 naye; 4 C6 tests intent ke saath update kiye, comments ke saath).
+- Build: APK `releases/p0-p1-sensors-1/app-debug.apk`. Firmware 1.2.0: **not compiled** (no arduino-cli) — haath se review kiya.
+- Physical: none.
+- Next: user firmware 1.2 Arduino IDE se compile + flash (**naya firmware ke saath naya APK hi chalao**, purana APK heartbeat-only telemetry reject karta hai) → G1 + G6 → logs export. Phir commit. Uske baad P2 (fusion core).
+- Blockers / questions: firmware compile result; ToF ke liye Pololu VL53L0X library + `HAVE_VL53L0X_LIB 1`; encoder ka PPR / pull-ups.
+
+### 2026-12-16 (b) — Claude Code
+- Kiya: Engine core ki architecture review + sensor plug-in design. Report: `reports/ENGINE_CORE_REVIEW_2026-12-16.md`. Mukhya kamiyan: C1 world model timestamp hamesha `now` (stale check kabhi trigger nahi hota), C2 nav tick fail hone par STOP nahi, C3 firmware MPU6050 ke bina IMU 0° bhejta hai (phone tilt check override), C4 ek single world model nahi + fusion code dead, C5 map 3-ray / 6×6 m fixed, C6 proximity → E-stop (reverse deadlock), C7 map par koi lock nahi.
+- Proposed phases: P0 core hygiene → P1 sensor framework (CAPS auto-detect + ON/OFF UI) → P2 fusion core → P3 controller split. **Code abhi nahi badla**; user ka go-ahead chahiye.
+- Tests / Build / Physical: none.
+
+### 2026-12-16 — Claude Code
+- Kiya: User ke kehne par cleanup. Purani copies, purane docs, code-review-graph, v1-baseline APK, yolo26n.pt aur build caches **Recycle Bin** mein bheje (list CONTEXT.md section 3). App source, firmware, naya APK, agent docs aur .git rakhe.
+- Git: ye deletions abhi **uncommitted** hain (working tree mein `D`). Git mein jo files thi wo tag `v1-baseline` se wapas aa sakti hain. `yolo26n.pt` git mein kabhi nahi tha, wo sirf Recycle Bin mein hai.
+- Tests / Build / Physical: none.
+
+### 2026-12-15 — Claude Code (lead + 3 parallel agents)
+- Kiya: Step 0 baseline (commit `6e40b65`, tag `v1-baseline`). Fixes F1–F3, F5–F11, N1, N2 (3 agents parallel, file-disjoint) + integration mein mile E1–E5. Firmware protocol 1.1 (`DRIVE`, `CONFIG`, ttl, slew, pivot min PWM, E-stop latch). Report: `reports/V1_FIX_REPORT_2026-12-15.md`.
+- Tests: baseline `testDebugUnitTest` → 368/0 fail. Fixes ke baad → **462 pass / 0 fail**.
+- Build: `assembleDebug` → OK, APK `releases/v1-fixes-1/app-debug.apk`. Firmware: **not compiled** (no arduino-cli).
+- Physical: none.
+- Next: user firmware flash (Arduino IDE) → APK install → Settings mein height/tilt/track width → G1…G5 → logs export karke agent ko do. Phir commit(s).
+- Blockers / questions: open questions 1, 2; UNCERTAIN goal policy; behaviour change — ruka robot ~0.7 m se aage goal accept nahi karega (by design).
+
+### 2026-12-14 — Claude Code
+- Kiya: User decision ke baad strategy V1-first ki. CONTEXT.md aur HANDOFF.md V1-first plan ke hisaab se dobara likhe. V2 architecture doc ko "parked" mark kiya. Devices update (Mi 11X USB ADB kharab, Redmi Note 7 Pro dev phone, dono Camera2 supported — user ke bataye mutabik).
+- Tests: koi run nahi kiya (sirf docs).
+- Build: not run.
+- Physical: none.
+- Next: Step 0 (git baseline) → F1 → F2 → F3 → F5 → F7 → Checkpoint A.
+- Blockers / questions: section 5.
+
+### 2026-12-13 — Claude Code
+- Kiya: V1 analysis report, V2 architecture doc, pehla CONTEXT.md / HANDOFF.md / AGENTS.md (V2-first, ab superseded).
+- Tests / Build / Physical: none.

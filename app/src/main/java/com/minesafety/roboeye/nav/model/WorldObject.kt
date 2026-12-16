@@ -23,8 +23,10 @@ enum class DistanceCertainty {
  * Semantic tracked object representation within the NavigationWorldModel.
  *
  * Provides high-level contextual evidence (classification, tracking ID, relative/world geometry).
- * NOTE: Planners in Phase 6B do NOT consume this layer for physical collision avoidance.
- * Authoritative collision avoidance remains strictly geometric (LocalSpatialMap + TTC).
+ * NOTE: Planners (A*, LocalObstacleAvoidance) do NOT consume this layer. Geometric collision
+ * avoidance remains LocalSpatialMap + TTC. Since F6 the NavigationSafetyGate DOES read
+ * [roverXM]/[roverYM] to stop / slow FORWARD motion when an object is in the rover's forward
+ * corridor — it can only make motion more conservative, never less.
  */
 data class WorldObject(
     val trackId: Int,
@@ -72,3 +74,4 @@ data class WorldObject(
     /** Distance certainty indicator. */
     val distanceCertainty: DistanceCertainty = DistanceCertainty.UNKNOWN,
 )
+

@@ -19,10 +19,14 @@ import kotlin.math.abs
  * Rules:
  * 1. Neither UI nor AI components may ever command the hardware transport directly.
  * 2. Every [MotionCommand] MUST pass through [dispatchCommand].
- * 3. If obstacle distance < eStopDistanceM (0.5m), chassis tilt > maxTiltDeg (25°),
- *    visibility < minVisibility (0.10), or link is disconnected:
- *    THE CONTROLLER OVERRIDES MOTOR COMMANDS TO EMERGENCY STOP.
- * 4. In CAUTION zone (obstacle < 1.5m), forward speed is deterministically clamped.
+ * 3. If chassis tilt > maxTiltDeg (25°), visibility < minVisibility (0.10), stale telemetry or
+ *    link is disconnected: THE CONTROLLER OVERRIDES MOTOR COMMANDS TO EMERGENCY STOP.
+ * 4. Range-sensor proximity is DIRECTIONAL, never an E-stop (an E-stop would also block reverse
+ *    and deadlock the rover at a wall):
+ *    - front range (ultrasonic front / ToF front) < eStopDistanceM → forward motion blocked,
+ *      reverse and turn-in-place allowed;
+ *    - side range < eStopDistanceM → forward speed capped to [SIDE_CLOSE_FORWARD_LIMIT_MPS];
+ *    - any range < slowDownDistanceM → CAUTION speed clamp.
  */
 class SafetyController(
     val transport: RobotTransport,
@@ -39,10 +43,13 @@ class SafetyController(
         phone: PhoneSensorState?,
         visibilityScore: Float?,
         isTransportConnected: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
     ): SafetyState {
         val reasons = mutableListOf<String>()
         var level = SafetyLevel.NOMINAL
         var speedLimit = 1.0f
+        var forwardBlocked = false
+        var forwardSpeedLimit = Float.MAX_VALUE
 
         fun escalate(newLevel: SafetyLevel, reason: String) {
             if (newLevel.ordinal > level.ordinal) level = newLevel
@@ -54,34 +61,63 @@ class SafetyController(
             escalate(SafetyLevel.EMERGENCY_STOP, "Robot transport link is disconnected")
         }
 
-        // 2. Hardware E-Stop button on chassis
-        if (esp32?.hardwareEStop == true) {
-            escalate(SafetyLevel.EMERGENCY_STOP, "Chassis hardware emergency stop switch triggered")
+        // 2. Telemetry Freshness Validation
+        // ESP32 streams at 10 Hz (100 ms interval). config.heartbeatTimeoutMs is 1,000 ms.
+        // If telemetry is older than 1,000 ms (or invalid/future timestamp > 1,000 ms ahead),
+        // reject external sensor values and force Emergency Stop while transport is active.
+        val maxTelemetryAgeMs = config.heartbeatTimeoutMs
+        val isEsp32Stale = if (esp32 != null) {
+            val ageMs = nowMs - esp32.timestampMs
+            ageMs > maxTelemetryAgeMs || ageMs < -1_000L
+        } else {
+            false
         }
 
-        // 3. Proximity Obstacle Distances
-        val minObstacle = esp32?.minObstacleM
-        if (minObstacle != null) {
-            when {
-                minObstacle < config.eStopDistanceM -> {
-                    escalate(
-                        SafetyLevel.EMERGENCY_STOP,
-                        "Obstacle critical proximity: ${"%.2f".format(minObstacle)} m < ${config.eStopDistanceM} m",
-                    )
-                }
-                minObstacle < config.slowDownDistanceM -> {
-                    escalate(
-                        SafetyLevel.CAUTION,
-                        "Obstacle caution proximity: ${"%.2f".format(minObstacle)} m < ${config.slowDownDistanceM} m",
-                    )
-                    speedLimit = speedLimit.coerceAtMost(0.35f)
-                }
-            }
+        if (isEsp32Stale && isTransportConnected) {
+            val ageMs = nowMs - esp32!!.timestampMs
+            escalate(
+                SafetyLevel.EMERGENCY_STOP,
+                "ESP32 telemetry is stale (${ageMs} ms > ${maxTelemetryAgeMs} ms threshold)",
+            )
         }
 
-        // 4. Vehicle Tilt Angles (rollover protection)
-        val pitch = esp32?.chassisImuPitchDeg ?: phone?.imu?.pitchDeg
-        val roll = esp32?.chassisImuRollDeg ?: phone?.imu?.rollDeg
+        // 3. Honor an asserted ESP32 E-stop bit when its telemetry is fresh.
+        if (!isEsp32Stale && esp32?.hardwareEStop == true) {
+            escalate(SafetyLevel.EMERGENCY_STOP, "ESP32 emergency stop is active")
+        }
+
+        // 4. Proximity Obstacle Distances (only evaluated if telemetry is fresh). Directional:
+        //    a close obstacle blocks motion TOWARD it, never the escape (reverse / turn).
+        val minObstacle = if (!isEsp32Stale) esp32?.minObstacleM else null
+        val frontRange = if (!isEsp32Stale) listOfNotNull(esp32?.ultrasonicFrontM, esp32?.tofFrontM).minOrNull() else null
+        val sideRange = if (!isEsp32Stale) listOfNotNull(esp32?.ultrasonicLeftM, esp32?.ultrasonicRightM).minOrNull() else null
+        if (frontRange != null && frontRange < config.eStopDistanceM) {
+            escalate(
+                SafetyLevel.CAUTION,
+                "Obstacle critical proximity ahead: ${"%.2f".format(frontRange)} m < ${config.eStopDistanceM} m " +
+                    "(forward blocked, reverse/turn allowed)",
+            )
+            forwardBlocked = true
+        }
+        if (sideRange != null && sideRange < config.eStopDistanceM) {
+            escalate(
+                SafetyLevel.CAUTION,
+                "Obstacle critical proximity at side: ${"%.2f".format(sideRange)} m < ${config.eStopDistanceM} m " +
+                    "(forward capped to $SIDE_CLOSE_FORWARD_LIMIT_MPS m/s)",
+            )
+            forwardSpeedLimit = minOf(forwardSpeedLimit, SIDE_CLOSE_FORWARD_LIMIT_MPS)
+        }
+        if (minObstacle != null && minObstacle < config.slowDownDistanceM) {
+            escalate(
+                SafetyLevel.CAUTION,
+                "Obstacle caution proximity: ${"%.2f".format(minObstacle)} m < ${config.slowDownDistanceM} m",
+            )
+            speedLimit = speedLimit.coerceAtMost(0.35f)
+        }
+
+        // 5. Vehicle Tilt Angles (rollover protection; fresh ESP32 preferred, phone IMU fallback)
+        val pitch = (if (!isEsp32Stale) esp32?.chassisImuPitchDeg else null) ?: phone?.imu?.pitchDeg
+        val roll = (if (!isEsp32Stale) esp32?.chassisImuRollDeg else null) ?: phone?.imu?.rollDeg
         if (pitch != null && roll != null) {
             val tilt = Units.tiltDeg(pitch, roll)
             if (tilt > config.maxTiltDeg) {
@@ -92,7 +128,7 @@ class SafetyController(
             }
         }
 
-        // 5. Environmental Visibility
+        // 6. Environmental Visibility
         if (visibilityScore != null && visibilityScore < config.minVisibilityScore) {
             escalate(
                 SafetyLevel.EMERGENCY_STOP,
@@ -106,7 +142,10 @@ class SafetyController(
             speedLimitMps = if (level == SafetyLevel.EMERGENCY_STOP) 0.0f else speedLimit,
             reasons = reasons,
             minObstacleDistanceM = minObstacle,
-            evaluatedAtMs = System.currentTimeMillis(),
+            evaluatedAtMs = nowMs,
+            telemetryTimestampMs = esp32?.timestampMs?.takeUnless { isEsp32Stale },
+            forwardBlocked = forwardBlocked,
+            forwardSpeedLimitMps = forwardSpeedLimit,
         )
 
         _safetyState.value = verdict
@@ -136,7 +175,7 @@ class SafetyController(
             SafetyLevel.CAUTION -> {
                 // Clamp forward velocity to safety speed limit
                 val clampedLinear = proposed.linearVelocityMps.coerceIn(-verdict.speedLimitMps, verdict.speedLimitMps)
-                proposed.copy(linearVelocityMps = clampedLinear)
+                proposed.copy(linearVelocityMps = verdict.limitForward(clampedLinear))
             }
             SafetyLevel.NOMINAL -> {
                 proposed
@@ -156,4 +195,10 @@ class SafetyController(
         )
         return transport.sendCommand(MotionCommand.EMERGENCY_STOP)
     }
+
+    companion object {
+        /** Forward speed cap while a side range sensor reports an obstacle closer than eStopDistanceM. */
+        const val SIDE_CLOSE_FORWARD_LIMIT_MPS = 0.15f
+    }
 }
+

@@ -271,3 +271,4 @@ val RoverJson: Json = Json {
   ignoreUnknownKeys = true
   isLenient = true
 }
+

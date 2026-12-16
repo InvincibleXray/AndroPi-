@@ -82,3 +82,4 @@ class RegionalTtcEstimatorTest {
         assertEquals("LEFT", result.criticalSector)
     }
 }
+

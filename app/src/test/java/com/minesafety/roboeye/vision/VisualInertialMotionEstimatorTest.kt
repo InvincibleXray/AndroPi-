@@ -509,3 +509,4 @@ class VisualInertialMotionEstimatorTest {
         assertEquals(MotionState.FORWARD_TRANSLATION, g2.motionState)
     }
 }
+

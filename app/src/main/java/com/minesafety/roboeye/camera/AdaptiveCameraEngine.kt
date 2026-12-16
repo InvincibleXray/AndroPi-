@@ -126,3 +126,4 @@ class AdaptiveCameraEngine(
         cameraXEngine.shutdown()
     }
 }
+

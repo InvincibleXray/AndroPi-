@@ -76,3 +76,4 @@ class BatteryMonitor(private val context: Context) {
       )
   }
 }
+

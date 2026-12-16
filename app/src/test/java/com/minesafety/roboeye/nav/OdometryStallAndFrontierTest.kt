@@ -1,0 +1,196 @@
+package com.minesafety.roboeye.nav
+
+import com.minesafety.roboeye.core.model.MotionCommand
+import com.minesafety.roboeye.core.model.SafetyState
+import com.minesafety.roboeye.esp32.transport.MockTransport
+import com.minesafety.roboeye.localization.LocalPose
+import com.minesafety.roboeye.localization.TrackingQuality
+import com.minesafety.roboeye.mapping.LocalSpatialMap
+import com.minesafety.roboeye.mapping.MapCellState
+import com.minesafety.roboeye.nav.arbiter.ArbitratedCommand
+import com.minesafety.roboeye.nav.model.GoalValidator
+import com.minesafety.roboeye.nav.model.LocalGoal
+import com.minesafety.roboeye.nav.model.NavigationWorldModel
+import com.minesafety.roboeye.nav.state.NavigationState
+import com.minesafety.roboeye.nav.transport.RoverCommandSender
+import com.minesafety.roboeye.vision.GeometryTrustLevel
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * N1 — odometry stall guard (autonomous forward with a frozen pose must stop; manual unaffected).
+ * N2 — known-free subgoal creep (frontier pursuit) in the navigator.
+ */
+class OdometryStallAndFrontierTest {
+
+    private lateinit var mockTransport: MockTransport
+    private lateinit var sender: RoverCommandSender
+    private lateinit var map: LocalSpatialMap
+
+    @Before
+    fun setUp() = runBlocking {
+        mockTransport = MockTransport()
+        mockTransport.open()
+        sender = RoverCommandSender(mockTransport)
+        map = LocalSpatialMap(gridWidth = 24, gridHeight = 24, resolutionM = 0.25f)
+    }
+
+    private fun markFree(xs: IntRange, ys: IntRange) {
+        for (x in xs) for (y in ys) {
+            map.cells[x][y].state = MapCellState.FREE
+            map.cells[x][y].confidence = 0.95f
+        }
+    }
+
+    private fun world(nowMs: Long, xM: Float = 0.0f) = NavigationWorldModel(
+        pose = LocalPose(xM = xM, yM = 0.0f, yawDeg = 0.0f, trackingState = TrackingQuality.TRACKING),
+        spatialMap = map,
+        geometryTrust = GeometryTrustLevel.TRUSTED,
+        timestampMs = nowMs,
+    )
+
+    private fun safety(nowMs: Long) = SafetyState.NOMINAL.copy(evaluatedAtMs = nowMs, telemetryTimestampMs = nowMs)
+
+    private suspend fun AutonomousNavigator.tickAt(nowMs: Long, xM: Float = 0.0f): ArbitratedCommand =
+        tick(worldModel = world(nowMs, xM), safetyState = safety(nowMs), isTransportConnected = true, nowMs = nowMs)
+
+    // ------------------------------------------------------------------ N1
+
+    @Test
+    fun autonomousForwardWithFrozenPose_stopsWithOdometryStalled() = runBlocking {
+        markFree(10..22, 10..14)
+        val navigator = AutonomousNavigator(commandSender = sender)
+        val base = System.currentTimeMillis()
+        assertTrue(navigator.setGoal(LocalGoal(targetX = 2.0f, targetY = 0.0f), world(base)).isValid)
+
+        var last: ArbitratedCommand? = null
+        var stalledAtMs: Long? = null
+        for (k in 0..30) { // 3 s at 10 Hz, pose frozen at the origin
+            val now = base + k * 100L
+            last = navigator.tickAt(now)
+            if (k == 0) assertTrue("Precondition: autonomous forward command", last.command.linearVelocityMps > 0.05f)
+            if (stalledAtMs == null && navigator.stateMachine.snapshot.value.reason.contains(AutonomousNavigator.ODOMETRY_STALLED)) {
+                stalledAtMs = now - base
+            }
+        }
+
+        assertNotNull("Stall guard must trip within 3 s of frozen pose", stalledAtMs)
+        assertTrue("Must not trip before ~2.5 s (tripped at $stalledAtMs ms)", stalledAtMs!! > 2_400L)
+        assertEquals(NavigationState.LOCALIZATION_LOST, navigator.stateMachine.currentState)
+        assertNull("Goal must be cleared on stall", navigator.activeGoal.value)
+        assertEquals(0.0f, last!!.command.linearVelocityMps, 0.0f)
+        assertEquals(0.0f, last.command.angularVelocityRadS, 0.0f)
+        assertTrue("Last wire command must be a stop", sender.lastSentMotion?.isStopCommand == true)
+    }
+
+    @Test
+    fun autonomousForwardWithAdvancingPose_doesNotTripStallGuard() = runBlocking {
+        markFree(10..22, 10..14)
+        val navigator = AutonomousNavigator(commandSender = sender)
+        val base = System.currentTimeMillis()
+        assertTrue(navigator.setGoal(LocalGoal(targetX = 2.0f, targetY = 0.0f), world(base)).isValid)
+
+        for (k in 0..30) { // pose advances ~0.03 m per tick (measured progress)
+            navigator.tickAt(base + k * 100L, xM = k * 0.03f)
+        }
+        assertFalse(navigator.stateMachine.snapshot.value.reason.contains(AutonomousNavigator.ODOMETRY_STALLED))
+        assertNotNull("Goal must still be active", navigator.activeGoal.value)
+        val lastCmd = navigator.lastArbitratedCommand.value!!
+        assertTrue(
+            "Still driving forward: cmd=${lastCmd.command} state=${navigator.stateMachine.snapshot.value}",
+            lastCmd.command.linearVelocityMps > 0.05f,
+        )
+    }
+
+    @Test
+    fun manualTeleopWithFrozenPose_isNotAffectedByStallGuard() = runBlocking {
+        markFree(10..22, 10..14)
+        val navigator = AutonomousNavigator(commandSender = sender)
+        val base = System.currentTimeMillis()
+        // Even with an autonomous goal present, the arbiter selects manual teleop.
+        assertTrue(navigator.setGoal(LocalGoal(targetX = 2.0f, targetY = 0.0f), world(base)).isValid)
+        navigator.setManualCommand(MotionCommand(linearVelocityMps = 0.25f, source = "OPERATOR_MANUAL"))
+
+        var last: ArbitratedCommand? = null
+        for (k in 0..40) { // 4 s, pose frozen
+            last = navigator.tickAt(base + k * 100L)
+        }
+        assertFalse(navigator.stateMachine.snapshot.value.reason.contains(AutonomousNavigator.ODOMETRY_STALLED))
+        assertEquals(0.25f, last!!.command.linearVelocityMps, 1e-6f)
+        assertEquals(0.25f, sender.lastSentMotion!!.linearMps, 1e-6f)
+        assertNotNull(navigator.activeGoal.value)
+    }
+
+    // ------------------------------------------------------------------ N2
+
+    /** FREE pocket gx 12..15, UNCERTAIN band gx 16..17, FREE island gx 18..20 with the goal (gx 19). */
+    private fun buildGoalBehindUnknownBand() {
+        markFree(12..15, 10..14)
+        markFree(18..20, 10..14)
+    }
+
+    @Test
+    fun goalBehindUncertainBand_creepsToNearestKnownFreeCell() = runBlocking {
+        buildGoalBehindUnknownBand()
+        val navigator = AutonomousNavigator(commandSender = sender)
+        val base = System.currentTimeMillis()
+        val goal = LocalGoal(targetX = 1.75f, targetY = 0.0f) // cell (19, 12): FREE
+
+        assertTrue(navigator.setGoal(goal, world(base)).isValid)
+        val path = navigator.activePath.value
+        assertNotNull(path)
+        assertTrue("Path must be partial (frontier)", path!!.isPartial)
+        assertEquals("Path must end at nearest reachable FREE cell", 15, path.waypoints.last().gridX)
+        assertEquals(12, path.waypoints.last().gridY)
+        path.waypoints.forEach { wp ->
+            assertEquals("Waypoint (${wp.gridX},${wp.gridY}) must be known FREE", MapCellState.FREE, map.cells[wp.gridX][wp.gridY].state)
+        }
+
+        val cmd = navigator.tickAt(base).command
+        assertTrue("Creep must move forward", cmd.linearVelocityMps > 0.0f)
+        assertTrue(
+            "Creep speed ${cmd.linearVelocityMps} must be <= ${AutonomousNavigator.FRONTIER_CREEP_SPEED_MPS}",
+            cmd.linearVelocityMps <= AutonomousNavigator.FRONTIER_CREEP_SPEED_MPS + 1e-6f,
+        )
+
+        // Map grows: the band becomes known FREE -> next tick re-plans a full (non-partial) path.
+        markFree(16..17, 10..14)
+        navigator.tickAt(base + 100L)
+        assertFalse("Full path expected once the gap is known free", navigator.activePath.value!!.isPartial)
+    }
+
+    @Test
+    fun noKnownFreeProgressPossible_holdsStopWithWaitingForPerception() = runBlocking {
+        // Only the rover cell and the goal cell are known FREE; everything between is UNCERTAIN.
+        markFree(12..12, 12..12)
+        markFree(18..18, 12..12)
+        val navigator = AutonomousNavigator(commandSender = sender)
+        val base = System.currentTimeMillis()
+
+        assertTrue(navigator.setGoal(LocalGoal(targetX = 1.5f, targetY = 0.0f), world(base)).isValid)
+        assertNull(navigator.activePath.value)
+
+        val cmd = navigator.tickAt(base).command
+        assertEquals(0.0f, cmd.linearVelocityMps, 0.0f)
+        assertEquals(0.0f, cmd.angularVelocityRadS, 0.0f)
+        assertEquals(NavigationState.STOPPING, navigator.stateMachine.currentState)
+        assertTrue(navigator.stateMachine.snapshot.value.reason.contains(AutonomousNavigator.WAITING_FOR_PERCEPTION))
+        assertNotNull("Goal stays active so it can be re-planned as perception grows", navigator.activeGoal.value)
+    }
+
+    @Test
+    fun occupiedGoal_isStillRejected() {
+        buildGoalBehindUnknownBand()
+        map.cells[19][12].state = MapCellState.OCCUPIED
+        val wm = world(System.currentTimeMillis())
+        val goal = LocalGoal(targetX = 1.75f, targetY = 0.0f)
+        assertFalse(GoalValidator.validate(goal, wm).isValid)
+        assertFalse(AutonomousNavigator(commandSender = sender).setGoal(goal, wm).isValid)
+    }
+}

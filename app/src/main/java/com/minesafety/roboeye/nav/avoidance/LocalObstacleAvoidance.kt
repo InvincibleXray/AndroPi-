@@ -89,3 +89,4 @@ class LocalObstacleAvoidance(
         return AvoidanceAction.Clear
     }
 }
+

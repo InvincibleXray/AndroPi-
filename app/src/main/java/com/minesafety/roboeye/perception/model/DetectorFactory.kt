@@ -5,7 +5,6 @@ import android.util.Log
 import com.minesafety.roboeye.perception.ObjectDetector
 import com.minesafety.roboeye.perception.SsdMobileNetDetector
 import com.minesafety.roboeye.perception.Yolo26Detector
-import com.minesafety.roboeye.perception.YoloDetector
 
 sealed interface DetectorCreationResult {
     val requestedModelId: DetectorModelId
@@ -40,6 +39,7 @@ object DetectorFactory {
     fun createDetector(
         modelId: DetectorModelId,
         context: Context,
+        preferredBackend: com.minesafety.roboeye.hardware.InferenceBackend = com.minesafety.roboeye.hardware.InferenceBackend.GPU,
     ): DetectorCreationResult {
         detectorProvider?.invoke(modelId, context)?.let { customDetector ->
             return if (customDetector.isLoaded) {
@@ -56,32 +56,9 @@ object DetectorFactory {
         val metadata = ModelRegistry.getMetadata(modelId)
 
         return when (modelId) {
-            DetectorModelId.YOLO11N -> {
-                try {
-                    val yolo = YoloDetector(context)
-                    if (yolo.isLoaded) {
-                        DetectorCreationResult.Success(yolo, modelId)
-                    } else {
-                        Log.w(TAG, "YOLO11n model asset missing or failed to initialize. NO cross-model fallback will be activated.")
-                        DetectorCreationResult.Unavailable(
-                            requestedModelId = modelId,
-                            message = "YOLO11n model asset missing or failed to initialize. AI perception unavailable.",
-                            status = ModelReadinessStatus.ERROR,
-                        )
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Exception initializing YOLO11n: ${e.message}. NO cross-model fallback will be activated.")
-                    DetectorCreationResult.Unavailable(
-                        requestedModelId = modelId,
-                        message = "YOLO11n initialization failed: ${e.message}. AI perception unavailable.",
-                        status = ModelReadinessStatus.ERROR,
-                    )
-                }
-            }
-
             DetectorModelId.YOLO26N -> {
                 try {
-                    val yolo26 = Yolo26Detector(context)
+                    val yolo26 = Yolo26Detector(context, preferredBackend = preferredBackend)
                     if (yolo26.isLoaded) {
                         DetectorCreationResult.Success(yolo26, modelId)
                     } else {
@@ -134,3 +111,4 @@ object DetectorFactory {
         }
     }
 }
+

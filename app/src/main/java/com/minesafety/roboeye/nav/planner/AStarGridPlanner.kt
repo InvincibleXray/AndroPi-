@@ -25,6 +25,12 @@ data class PlannedPath(
     val waypoints: List<Waypoint>,
     val totalLengthM: Float,
     val generatedAtMs: Long = System.currentTimeMillis(),
+    /**
+     * True when this path does NOT end at the goal but at the known-FREE cell nearest to it
+     * (frontier pursuit, see [AStarGridPlanner.planFrontierSubgoal]). The navigator caps speed
+     * to a creep speed and re-plans every tick while following a partial path.
+     */
+    val isPartial: Boolean = false,
 ) {
     val isEmpty: Boolean get() = waypoints.isEmpty()
     val size: Int get() = waypoints.size
@@ -110,68 +116,7 @@ class AStarGridPlanner(
             )
         }
 
-        // Search state
-        val openList = PriorityQueue<Node>()
-        val closedList = BooleanArray(map.gridWidth * map.gridHeight)
-        val gCosts = FloatArray(map.gridWidth * map.gridHeight) { Float.MAX_VALUE }
-
-        fun idx(x: Int, y: Int): Int = y * map.gridWidth + x
-
-        val h0 = heuristic(startGx, startGy, goalGx, goalGy)
-        val startNode = Node(startGx, startGy, 0.0f, h0)
-        openList.add(startNode)
-        gCosts[idx(startGx, startGy)] = 0.0f
-
-        var iterations = 0
-        var goalNode: Node? = null
-
-        // 8-connected neighbor offsets
-        val dx = intArrayOf(0, 0, 1, -1, 1, 1, -1, -1)
-        val dy = intArrayOf(1, -1, 0, 0, 1, -1, 1, -1)
-        val moveCosts = floatArrayOf(1.0f, 1.0f, 1.0f, 1.0f, 1.4142f, 1.4142f, 1.4142f, 1.4142f)
-
-        while (openList.isNotEmpty() && iterations < maxIterations) {
-            iterations++
-            val current = openList.poll() ?: break
-
-            if (current.gx == goalGx && current.gy == goalGy) {
-                goalNode = current
-                break
-            }
-
-            val curIdx = idx(current.gx, current.gy)
-            if (closedList[curIdx]) continue
-            closedList[curIdx] = true
-
-            for (i in 0 until 8) {
-                val nx = current.gx + dx[i]
-                val ny = current.gy + dy[i]
-
-                if (nx !in 0 until map.gridWidth || ny !in 0 until map.gridHeight) continue
-                val nIdx = idx(nx, ny)
-                if (closedList[nIdx]) continue
-
-                // Check collision (inflated obstacle or unknown)
-                // Exception: allow start node position itself
-                if (inflatedBlocked[nx][ny] && !(nx == startGx && ny == startGy)) continue
-
-                // Corner cutting prevention for diagonal moves
-                if (i >= 4) {
-                    if (inflatedBlocked[current.gx + dx[i]][current.gy] ||
-                        inflatedBlocked[current.gx][current.gy + dy[i]]
-                    ) {
-                        continue
-                    }
-                }
-
-                val tentativeG = current.gCost + moveCosts[i]
-                if (tentativeG < gCosts[nIdx]) {
-                    gCosts[nIdx] = tentativeG
-                    val fCost = tentativeG + heuristic(nx, ny, goalGx, goalGy)
-                    openList.add(Node(nx, ny, tentativeG, fCost, current))
-                }
-            }
-        }
+        val (goalNode, iterations) = aStarSearch(map, inflatedBlocked, startGx, startGy, goalGx, goalGy, maxIterations)
 
         val elapsed = System.currentTimeMillis() - startTime
         if (goalNode == null) {
@@ -205,10 +150,198 @@ class AStarGridPlanner(
     }
 
     /**
+     * Frontier pursuit ("known-free subgoal creep").
+     *
+     * Use only after [planPath] failed. Returns a PARTIAL path (isPartial = true) that ends at
+     * the reachable known-FREE cell closest to [goal], when — and only when — the goal is
+     * unreachable merely because UNCERTAIN cells lie in between:
+     *
+     * 1. Goal cell outside the map or inside an (inflated) OCCUPIED cell -> Failure.
+     * 2. Classification check: an A* on a grid where only inflated OCCUPIED cells block must
+     *    reach the goal. This optimistic grid is used ONLY to decide "blocked by unknown vs.
+     *    blocked by obstacles"; it is never returned or driven. If it fails the goal is walled
+     *    off by obstacles -> Failure (no pointless creeping).
+     * 3. BFS over the strict grid (UNCERTAIN blocked + footprint inflation, exactly as
+     *    [planPath]) from the rover cell; the reached cell nearest to the goal is the subgoal.
+     *    UNCERTAIN is never traversed.
+     * 4. If the subgoal is not at least one cell closer to the goal than the rover cell ->
+     *    Failure("WAITING_FOR_PERCEPTION ...").
+     */
+    fun planFrontierSubgoal(worldModel: NavigationWorldModel, goal: LocalGoal): PlanningResult {
+        val startTime = System.currentTimeMillis()
+        val map = worldModel.spatialMap
+        val w = map.gridWidth
+        val h = map.gridHeight
+
+        val startGx = ((worldModel.pose.xM / map.resolutionM) + w / 2f).toInt().coerceIn(0, w - 1)
+        val startGy = ((worldModel.pose.yM / map.resolutionM) + h / 2f).toInt().coerceIn(0, h - 1)
+        val goalGx = ((goal.targetX / map.resolutionM) + w / 2f).toInt()
+        val goalGy = ((goal.targetY / map.resolutionM) + h / 2f).toInt()
+
+        if (goalGx !in 0 until w || goalGy !in 0 until h) {
+            return PlanningResult.Failure("Goal ($goalGx, $goalGy) outside map bounds")
+        }
+        if (map.cells[goalGx][goalGy].state == MapCellState.OCCUPIED) {
+            return PlanningResult.Failure("Goal lies within an occupied obstacle cell")
+        }
+
+        // 2. Obstacle-only classification grid (analysis only, never driven).
+        val obstacleOnly = buildInflatedCollisionGrid(worldModel, uncertainIsBlocked = false)
+        if (obstacleOnly[goalGx][goalGy]) {
+            return PlanningResult.Failure("Goal is inside an obstacle or safety-inflated footprint buffer")
+        }
+        val (optimisticGoal, _) = aStarSearch(map, obstacleOnly, startGx, startGy, goalGx, goalGy, w * h * 4)
+        if (optimisticGoal == null) {
+            return PlanningResult.Failure("Goal is walled off by obstacles (not only by unknown space)")
+        }
+
+        // 3. BFS over strictly known-free, footprint-safe cells.
+        val strict = buildInflatedCollisionGrid(worldModel)
+        val parent = IntArray(w * h) { -1 }
+        val visited = BooleanArray(w * h)
+        fun idx(x: Int, y: Int) = y * w + x
+        val queue = ArrayDeque<Int>()
+        visited[idx(startGx, startGy)] = true
+        queue.addLast(idx(startGx, startGy))
+
+        var bestIdx = idx(startGx, startGy)
+        var bestDist = hypot((startGx - goalGx).toDouble(), (startGy - goalGy).toDouble())
+        val startDist = bestDist
+        var expanded = 0
+
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            expanded++
+            val cx = cur % w
+            val cy = cur / w
+            for (i in 0 until 8) {
+                val nx = cx + NEIGHBOR_DX[i]
+                val ny = cy + NEIGHBOR_DY[i]
+                if (nx !in 0 until w || ny !in 0 until h) continue
+                val nIdx = idx(nx, ny)
+                if (visited[nIdx]) continue
+                if (strict[nx][ny]) continue
+                // Strict known-FREE only (belt and braces on top of the blocked grid).
+                if (map.cells[nx][ny].state != MapCellState.FREE) continue
+                // Corner cutting prevention for diagonal moves
+                if (i >= 4 && (strict[cx + NEIGHBOR_DX[i]][cy] || strict[cx][cy + NEIGHBOR_DY[i]])) continue
+                visited[nIdx] = true
+                parent[nIdx] = cur
+                queue.addLast(nIdx)
+                val d = hypot((nx - goalGx).toDouble(), (ny - goalGy).toDouble())
+                // BFS order => on equal distance the first (shortest-hop) cell wins.
+                if (d < bestDist - 1e-6) {
+                    bestDist = d
+                    bestIdx = nIdx
+                }
+            }
+        }
+
+        val elapsed = System.currentTimeMillis() - startTime
+        // 4. Require real progress (>= 1 cell closer to the goal than the rover cell).
+        if (bestIdx == idx(startGx, startGy) || startDist - bestDist < 1.0) {
+            return PlanningResult.Failure(
+                "WAITING_FOR_PERCEPTION: no reachable known-FREE cell closer to the goal",
+                expandedNodes = expanded,
+                planningTimeMs = elapsed,
+            )
+        }
+
+        val raw = mutableListOf<Waypoint>()
+        var c = bestIdx
+        while (c != -1) {
+            val gx = c % w
+            val gy = c / w
+            raw.add(Waypoint((gx - w / 2f) * map.resolutionM, (gy - h / 2f) * map.resolutionM, gx, gy))
+            c = parent[c]
+        }
+        raw.reverse()
+        val smoothed = smoothPath(raw, strict, map)
+        return PlanningResult.Success(
+            path = PlannedPath(smoothed, calculatePathLength(smoothed), System.currentTimeMillis(), isPartial = true),
+            expandedNodes = expanded,
+            planningTimeMs = elapsed,
+        )
+    }
+
+    /** Bounded 8-connected A* over [blocked]; returns (goal node or null, iterations used). */
+    private fun aStarSearch(
+        map: LocalSpatialMap,
+        blocked: Array<BooleanArray>,
+        startGx: Int,
+        startGy: Int,
+        goalGx: Int,
+        goalGy: Int,
+        iterationBudget: Int,
+    ): Pair<Node?, Int> {
+        // Search state
+        val openList = PriorityQueue<Node>()
+        val closedList = BooleanArray(map.gridWidth * map.gridHeight)
+        val gCosts = FloatArray(map.gridWidth * map.gridHeight) { Float.MAX_VALUE }
+
+        fun idx(x: Int, y: Int): Int = y * map.gridWidth + x
+
+        val h0 = heuristic(startGx, startGy, goalGx, goalGy)
+        val startNode = Node(startGx, startGy, 0.0f, h0)
+        openList.add(startNode)
+        gCosts[idx(startGx, startGy)] = 0.0f
+
+        var iterations = 0
+        var goalNode: Node? = null
+
+        while (openList.isNotEmpty() && iterations < iterationBudget) {
+            iterations++
+            val current = openList.poll() ?: break
+
+            if (current.gx == goalGx && current.gy == goalGy) {
+                goalNode = current
+                break
+            }
+
+            val curIdx = idx(current.gx, current.gy)
+            if (closedList[curIdx]) continue
+            closedList[curIdx] = true
+
+            for (i in 0 until 8) {
+                val nx = current.gx + NEIGHBOR_DX[i]
+                val ny = current.gy + NEIGHBOR_DY[i]
+
+                if (nx !in 0 until map.gridWidth || ny !in 0 until map.gridHeight) continue
+                val nIdx = idx(nx, ny)
+                if (closedList[nIdx]) continue
+
+                // Check collision (inflated obstacle or unknown)
+                // Exception: allow start node position itself
+                if (blocked[nx][ny] && !(nx == startGx && ny == startGy)) continue
+
+                // Corner cutting prevention for diagonal moves
+                if (i >= 4) {
+                    if (blocked[current.gx + NEIGHBOR_DX[i]][current.gy] ||
+                        blocked[current.gx][current.gy + NEIGHBOR_DY[i]]
+                    ) {
+                        continue
+                    }
+                }
+
+                val tentativeG = current.gCost + MOVE_COSTS[i]
+                if (tentativeG < gCosts[nIdx]) {
+                    gCosts[nIdx] = tentativeG
+                    val fCost = tentativeG + heuristic(nx, ny, goalGx, goalGy)
+                    openList.add(Node(nx, ny, tentativeG, fCost, current))
+                }
+            }
+        }
+        return goalNode to iterations
+    }
+
+    /**
      * Builds footprint-inflated collision grid where blocked = true if cell is OCCUPIED
      * or within [worldModel.inflationRadiusM] of an obstacle, or is UNCERTAIN ("UNKNOWN IS NOT SAFE").
      */
-    fun buildInflatedCollisionGrid(worldModel: NavigationWorldModel): Array<BooleanArray> {
+    fun buildInflatedCollisionGrid(
+        worldModel: NavigationWorldModel,
+        uncertainIsBlocked: Boolean = true,
+    ): Array<BooleanArray> {
         val map = worldModel.spatialMap
         val blocked = Array(map.gridWidth) { BooleanArray(map.gridHeight) }
         val inflationCells = (worldModel.inflationRadiusM / map.resolutionM).toInt().coerceAtLeast(1)
@@ -230,7 +363,7 @@ class AStarGridPlanner(
                             }
                         }
                     }
-                } else if (cell.state == MapCellState.UNCERTAIN) {
+                } else if (uncertainIsBlocked && cell.state == MapCellState.UNCERTAIN) {
                     // UNKNOWN IS NOT SAFE: unknown cells are blocked
                     blocked[gx][gy] = true
                 }
@@ -294,6 +427,13 @@ class AStarGridPlanner(
         return true
     }
 
+    private companion object {
+        // 8-connected neighbor offsets (first 4 axial, last 4 diagonal)
+        val NEIGHBOR_DX = intArrayOf(0, 0, 1, -1, 1, 1, -1, -1)
+        val NEIGHBOR_DY = intArrayOf(1, -1, 0, 0, 1, -1, 1, -1)
+        val MOVE_COSTS = floatArrayOf(1.0f, 1.0f, 1.0f, 1.0f, 1.4142f, 1.4142f, 1.4142f, 1.4142f)
+    }
+
     private fun heuristic(x1: Int, y1: Int, x2: Int, y2: Int): Float {
         // Euclidean distance with tie-breaker factor
         return hypot((x1 - x2).toDouble(), (y1 - y2).toDouble()).toFloat() * 1.001f
@@ -310,3 +450,4 @@ class AStarGridPlanner(
         return total
     }
 }
+

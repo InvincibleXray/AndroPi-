@@ -35,6 +35,10 @@ data class PerceptionFrameResult(
     val frameWidth: Int,
     val frameHeight: Int,
     val timings: PerceptionStageTimings? = null,
+    val preprocessMs: Long = 0L,
+    val hardwareInferenceMs: Long = 0L,
+    val postprocessMs: Long = 0L,
+    val endToEndMs: Long = inferenceTimeMs,
 )
 
 /**
@@ -43,3 +47,4 @@ data class PerceptionFrameResult(
 interface PerceptionEngine {
     fun processFrame(image: ImageProxy, sensitivity: Float): PerceptionFrameResult
 }
+

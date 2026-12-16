@@ -5,14 +5,23 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.minesafety.roboeye.RoboEyeApp
 import com.minesafety.roboeye.core.CameraResolution
+import com.minesafety.roboeye.core.LogEntry
+import com.minesafety.roboeye.core.LogLevel
 import com.minesafety.roboeye.core.NodeSettings
 import com.minesafety.roboeye.core.RoboEyeService
+import com.minesafety.roboeye.core.model.MotionCommand
+import com.minesafety.roboeye.robot.mode.RobotMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class RoboEyeTab(val label: String) {
   ROVER_BRAIN("Rover Brain"),
@@ -53,6 +62,9 @@ class RoboEyeViewModel(app: Application) : AndroidViewModel(app) {
   val lastArbitratedCommand = controller.navigator.lastArbitratedCommand
   val lastSafetyVerdict = controller.navigator.lastSafetyVerdict
 
+  // Optional rover sensors (firmware auto-detect) + phone IMU
+  val sensorPanel = controller.sensorRegistry.state
+
   private val _tab = MutableStateFlow(RoboEyeTab.ROVER_BRAIN)
   val tab: StateFlow<RoboEyeTab> = _tab.asStateFlow()
 
@@ -85,6 +97,46 @@ class RoboEyeViewModel(app: Application) : AndroidViewModel(app) {
 
   private val _now = MutableStateFlow(System.currentTimeMillis())
   val now: StateFlow<Long> = _now.asStateFlow()
+
+  // Phase 7 Robot Mode State Flow
+  private val _roverMode = MutableStateFlow(RobotMode.MANUAL)
+  val roverMode: StateFlow<RobotMode> = _roverMode.asStateFlow()
+
+  // Phase 7 Log Filtering State Flows
+  private val _logFilterLevel = MutableStateFlow<LogLevel?>(null)
+  val logFilterLevel: StateFlow<LogLevel?> = _logFilterLevel.asStateFlow()
+
+  private val _logFilterTag = MutableStateFlow<String?>(null)
+  val logFilterTag: StateFlow<String?> = _logFilterTag.asStateFlow()
+
+  private val _suppressHttpErrors = MutableStateFlow(false)
+  val suppressHttpErrors: StateFlow<Boolean> = _suppressHttpErrors.asStateFlow()
+
+  private val _logSearchQuery = MutableStateFlow("")
+  val logSearchQuery: StateFlow<String> = _logSearchQuery.asStateFlow()
+
+  val filteredLogs: StateFlow<List<LogEntry>> = combine(
+    log,
+    _logFilterLevel,
+    _logFilterTag,
+    _suppressHttpErrors,
+    _logSearchQuery,
+  ) { list, level, tag, suppressHttp, query ->
+    list.filter { entry ->
+      val matchesLevel = level == null || entry.level == level
+      val matchesTag = tag == null || entry.tag.equals(tag, ignoreCase = true)
+      val notSuppressed = !suppressHttp || !(
+        entry.tag.contains("HTTP", ignoreCase = true) ||
+        entry.tag.contains("UPLINK", ignoreCase = true) ||
+        entry.message.contains("Failed to connect", ignoreCase = true) ||
+        entry.message.contains("10.144.146.199", ignoreCase = true)
+      )
+      val matchesQuery = query.isBlank() ||
+        entry.message.contains(query, ignoreCase = true) ||
+        entry.tag.contains(query, ignoreCase = true)
+      matchesLevel && matchesTag && notSuppressed && matchesQuery
+    }
+  }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
   init {
     viewModelScope.launch {
@@ -137,7 +189,7 @@ class RoboEyeViewModel(app: Application) : AndroidViewModel(app) {
 
   fun resetLocalizationAndMap() {
     controller.localizer.resetOrigin()
-    controller.spatialMapper.spatialMap.clear()
+    controller.spatialMapper.clear()
     controller.navigator.clearGoal()
     _message.value = "Localization origin and local map reset"
   }
@@ -146,7 +198,7 @@ class RoboEyeViewModel(app: Application) : AndroidViewModel(app) {
     val goal = com.minesafety.roboeye.nav.model.LocalGoal(xM, yM)
     val wm = com.minesafety.roboeye.nav.model.NavigationWorldModel(
       pose = localPose.value,
-      spatialMap = spatialMap,
+      spatialMap = spatialMap.snapshot(), // consistent copy (camera thread writes the live map)
       mapSummary = mapState.value,
       geometryTrust = controller.status.value.geometricVisionResult?.geometryTrust ?: com.minesafety.roboeye.vision.GeometryTrustLevel.UNTRUSTED,
       motionState = controller.status.value.geometricVisionResult?.motionState ?: com.minesafety.roboeye.vision.MotionState.UNKNOWN,
@@ -155,6 +207,7 @@ class RoboEyeViewModel(app: Application) : AndroidViewModel(app) {
       visualConfidence = controller.status.value.geometricVisionResult?.motionConfidence ?: 0f,
     )
     val res = controller.navigator.setGoal(goal, wm)
+    android.util.Log.i("AUTONAV", "setLocalGoal(x=${"%.2f".format(xM)}, y=${"%.2f".format(yM)}): valid=${res.isValid}, reason=${res.reason}")
     if (res.isValid) {
       _message.value = "Local goal set to (${"%.1f".format(xM)}m, ${"%.1f".format(yM)}m)"
     } else {
@@ -170,6 +223,16 @@ class RoboEyeViewModel(app: Application) : AndroidViewModel(app) {
   fun triggerEmergencyStop() {
     controller.navigator.triggerEmergencyStop("Operator E-Stop button pressed")
     _message.value = "EMERGENCY STOP TRIGGERED"
+  }
+
+  fun setRoverSensorEnabled(sensorId: String, on: Boolean) {
+    controller.setRoverSensorEnabled(sensorId, on)
+    _message.value = "Sensor $sensorId -> ${if (on) "ON" else "OFF"} (waiting for rover confirmation)"
+  }
+
+  fun rescanRoverSensors() {
+    controller.rescanRoverSensors()
+    _message.value = "Re-scanning rover sensors…"
   }
 
   fun clearEmergencyStop() {
@@ -286,6 +349,144 @@ class RoboEyeViewModel(app: Application) : AndroidViewModel(app) {
     controller.onPermissionsChanged()
   }
 
+  fun setRoverMode(mode: RobotMode) {
+    if (_roverMode.value == mode) return
+    val prevMode = _roverMode.value
+    _roverMode.value = mode
+    if (prevMode == RobotMode.AUTONOMOUS_NAVIGATION) {
+      controller.navigator.clearGoal()
+    }
+    if (prevMode == RobotMode.MANUAL && mode != RobotMode.MANUAL) {
+      // Mode selection leaves Manual teleoperation; don't retain its STOP in the
+      // higher-priority manual slot where it would mask future autonomous output.
+      controller.navigator.clearManualCommandForModeSwitch()
+    }
+    _message.value = "Switched to ${mode.label}"
+  }
+
+  fun sendManualCommand(linearMps: Float, angularRadS: Float) {
+    val cmd = MotionCommand(
+      linearVelocityMps = linearMps,
+      angularVelocityRadS = angularRadS,
+      source = "OPERATOR_MANUAL",
+    )
+    controller.navigator.setManualCommand(cmd)
+  }
+
+  fun stopManualCommand() {
+    controller.navigator.setManualCommand(
+      MotionCommand.STOP.copy(source = "OPERATOR_MANUAL_STOP")
+    )
+  }
+
+  fun setLogFilterLevel(level: LogLevel?) {
+    _logFilterLevel.value = level
+  }
+
+  fun setLogFilterTag(tag: String?) {
+    _logFilterTag.value = tag
+  }
+
+  fun toggleSuppressHttpErrors() {
+    _suppressHttpErrors.value = !_suppressHttpErrors.value
+  }
+
+  fun setLogSearchQuery(query: String) {
+    _logSearchQuery.value = query
+  }
+
+  fun clearLogFilters() {
+    _logFilterLevel.value = null
+    _logFilterTag.value = null
+    _suppressHttpErrors.value = false
+    _logSearchQuery.value = ""
+  }
+
+  fun updateSetting(transform: (NodeSettings) -> NodeSettings) {
+    viewModelScope.launch {
+      controller.updateSettings(transform)
+      _message.value = "Settings updated"
+    }
+  }
+
+  /** Camera geometry currently used by distance estimation (settings + auto HFOV). */
+  fun currentCameraGeometry(): com.minesafety.roboeye.core.model.CameraGeometry =
+    controller.currentCameraGeometry()
+
+  /**
+   * Saves the rover/camera geometry settings. Saving a camera height marks it calibrated
+   * (the operator has entered a measured value), which clears the "not calibrated" warning.
+   */
+  fun saveRoverGeometry(
+    cameraHeightM: Float,
+    cameraMountPitchDeg: Float,
+    hfovOverrideDeg: Float,
+    vfovOverrideDeg: Float,
+    trackWidthM: Float,
+    pivotMinPwm: Int,
+    profile: com.minesafety.roboeye.core.config.PerformanceProfile,
+  ) {
+    viewModelScope.launch {
+      controller.updateSettings {
+        it.copy(
+          cameraHeightM = NodeSettings.sanitizeCameraHeightM(cameraHeightM),
+          cameraHeightCalibrated = true,
+          cameraMountPitchDeg = NodeSettings.sanitizeMountPitchDeg(cameraMountPitchDeg),
+          cameraHfovOverrideDeg = NodeSettings.sanitizeFovOverrideDeg(hfovOverrideDeg),
+          cameraVfovOverrideDeg = NodeSettings.sanitizeFovOverrideDeg(vfovOverrideDeg),
+          trackWidthM = NodeSettings.sanitizeTrackWidthM(trackWidthM),
+          pivotMinPwm = NodeSettings.sanitizePivotMinPwm(pivotMinPwm),
+          performanceProfile = profile,
+        )
+      }
+      _message.value = "Rover geometry saved (camera height marked calibrated)"
+    }
+  }
+
+  /**
+   * F7: writes the Logbook (all tags incl. MOTION / WIFI) plus a settings header to
+   * `cache/logs/robo_brain_log_<time>.txt` and opens the Android share sheet via FileProvider.
+   * The main test phone has no working ADB, so this is the way to get logs off the device.
+   */
+  fun exportLogs() {
+    val app = getApplication<Application>()
+    viewModelScope.launch {
+      val result = runCatching {
+        val now = System.currentTimeMillis()
+        val text = controller.buildLogExport(now)
+        val file = withContext(Dispatchers.IO) {
+          val dir = java.io.File(app.cacheDir, LOG_EXPORT_DIR).apply { mkdirs() }
+          // Keep only the newest few exports so the cache does not grow without bound.
+          dir.listFiles()
+            ?.filter { it.name.startsWith(LOG_EXPORT_PREFIX) }
+            ?.sortedByDescending { it.lastModified() }
+            ?.drop(MAX_KEPT_LOG_EXPORTS - 1)
+            ?.forEach { it.delete() }
+          val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date(now))
+          java.io.File(dir, "$LOG_EXPORT_PREFIX$stamp.txt").apply { writeText(text, Charsets.UTF_8) }
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+          type = "text/plain"
+          putExtra(android.content.Intent.EXTRA_STREAM, uri)
+          putExtra(android.content.Intent.EXTRA_SUBJECT, file.name)
+          clipData = android.content.ClipData.newRawUri(file.name, uri)
+          addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = android.content.Intent.createChooser(send, "Share Robo Brain logs").apply {
+          addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+          addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        app.startActivity(chooser)
+        file
+      }
+      _message.value = result.fold(
+        onSuccess = { "Log file ready: ${it.name}" },
+        onFailure = { "Log export failed: ${it.message ?: it.javaClass.simpleName}" },
+      )
+    }
+  }
+
   fun maybeAutoStart() {
     if (autoStartChecked) return
     autoStartChecked = true
@@ -295,5 +496,11 @@ class RoboEyeViewModel(app: Application) : AndroidViewModel(app) {
         startNode()
       }
     }
+  }
+
+  private companion object {
+    const val LOG_EXPORT_DIR = "logs"
+    const val LOG_EXPORT_PREFIX = "robo_brain_log_"
+    const val MAX_KEPT_LOG_EXPORTS = 5
   }
 }

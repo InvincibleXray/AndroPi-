@@ -163,4 +163,37 @@ class MotionControlAndKinematicsTest {
         assertEquals(0.0f, intent.angularVelocityRadS, 0.001f)
         assertEquals("GOAL_REACHED", intent.source)
     }
+
+    // --- F4. TRACK WIDTH SINGLE SOURCE ---
+    @Test
+    fun testDefaultTrackWidth_MatchesFirmwareDefault() {
+        // Firmware ROVER_TRACK_WIDTH_M = 0.20 m does the DRIVE wheel split (overridable via CONFIG);
+        // the app default must not silently disagree with it (was 0.35 m). Physical value still unmeasured.
+        assertEquals(0.20f, DifferentialDriveController().trackWidthM, 1e-6f)
+    }
+
+    // --- Regression: pure pursuit must never chase a waypoint already passed ---
+    @Test
+    fun testLookahead_ignoresWaypointsBehindRoverOnStalePath() {
+        // Path planned from the origin; rover has since driven 0.9 m along it without a re-plan.
+        val path = PlannedPath(
+            waypoints = (0..8).map { Waypoint(it * 0.25f, 0.0f) },
+            totalLengthM = 2.0f,
+        )
+        val pose = LocalPose(xM = 0.9f, yM = 0.0f, yawDeg = 0.0f, trackingState = TrackingQuality.TRACKING)
+        val intent = controller.computeMotion(path, pose, LocalGoal(targetX = 2.0f, targetY = 0.0f))
+        // Before the fix the start waypoint (0,0) — 0.9 m BEHIND — was selected → turn in place.
+        assertTrue("Must keep driving forward, got $intent", intent.linearVelocityMps > 0.05f)
+        assertEquals(0.0f, intent.angularVelocityRadS, 0.05f)
+    }
+
+    @Test
+    fun testLookahead_sparseTwoWaypointPath_keepsDrivingForward() {
+        // Planner output simplified to start/end only; rover already 0.33 m past the start.
+        val path = PlannedPath(waypoints = listOf(Waypoint(0.0f, 0.0f), Waypoint(2.0f, 0.0f)), totalLengthM = 2.0f)
+        val pose = LocalPose(xM = 0.33f, yM = 0.0f, yawDeg = 0.0f, trackingState = TrackingQuality.TRACKING)
+        val intent = controller.computeMotion(path, pose, LocalGoal(targetX = 2.0f, targetY = 0.0f))
+        assertTrue("Must keep driving forward, got $intent", intent.linearVelocityMps > 0.05f)
+        assertEquals(0.0f, intent.angularVelocityRadS, 0.05f)
+    }
 }

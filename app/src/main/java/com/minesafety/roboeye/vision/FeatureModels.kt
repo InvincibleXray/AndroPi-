@@ -9,3 +9,4 @@ data class FeaturePoint(
     val response: Float = 0.0f,
     val id: Long = -1L,
 )
+

@@ -77,3 +77,4 @@ class LucasKanadeOpticalFlowTest {
         assertFalse("Flat patch should be marked invalid", flow[0].isValid)
     }
 }
+

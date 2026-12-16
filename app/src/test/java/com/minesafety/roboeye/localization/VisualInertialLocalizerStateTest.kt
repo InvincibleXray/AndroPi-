@@ -2,6 +2,8 @@ package com.minesafety.roboeye.localization
 
 import com.minesafety.roboeye.core.ImuReading
 import com.minesafety.roboeye.core.model.CameraFrame
+import com.minesafety.roboeye.core.model.CameraGeometry
+import com.minesafety.roboeye.core.model.CommandedMotion
 import com.minesafety.roboeye.mapping.Keyframe
 import com.minesafety.roboeye.vision.FlowVector
 import com.minesafety.roboeye.vision.GeometryTrustLevel
@@ -14,6 +16,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.nio.ByteBuffer
+import kotlin.math.atan
+import kotlin.math.tan
 
 class VisualInertialLocalizerStateTest {
 
@@ -195,4 +199,77 @@ class VisualInertialLocalizerStateTest {
         assertTrue(lastResult?.localPose != null)
         assertTrue(lastResult?.mapState != null)
     }
+
+    // ---------------------------------------------------------------------------------------
+    // F10 / F2 wiring through the localizer
+    // ---------------------------------------------------------------------------------------
+
+    private val calibratedGeometry = CameraGeometry(
+        heightM = 0.15f,
+        mountPitchDeg = 20.0f,
+        hfovDeg = 68.0f,
+        vfovDeg = 52.0f,
+        isCalibrated = true,
+    )
+
+    /** Floor-point flow (upright image, y down) for a forward camera step of [stepM]. */
+    private fun floorFlow(stepM: Float, width: Int = 640, height: Int = 360): List<FlowVector> {
+        val fy = calibratedGeometry.focalPxY(height).toDouble()
+        val cy = height / 2.0
+        val pitch = Math.toRadians(calibratedGeometry.mountPitchDeg.toDouble())
+        val h = calibratedGeometry.heightM.toDouble()
+        fun rowOf(forwardM: Double): Float = (cy + fy * tan(atan(h / forwardM) - pitch)).toFloat()
+        return (0 until 15).map { i ->
+            val z = 0.40 + 0.05 * i
+            val x = 100f + 30f * i
+            FlowVector(prevX = x, prevY = rowOf(z), currX = x, currY = rowOf(z - stepM), confidence = 0.9f)
+        }
+    }
+
+    @Test
+    fun calibratedGeometry_forwardFloorFlow_advancesPoseAndExposesMeasuredSpeed() {
+        val inliers = floorFlow(stepM = 0.03f)
+        val pose = localizer.update(
+            ransacResult = RansacResult(inliers, 0, 0f, 2f, 1.0f, 18),
+            foe = makeFoe(320f, 180f, 0.8f, true),
+            compensatedFlow = makeComp(inliers, 1.0f, false),
+            motionState = MotionState.FORWARD_TRANSLATION,
+            geometryTrust = GeometryTrustLevel.TRUSTED,
+            imageWidth = 640,
+            imageHeight = 360,
+            dtSec = 0.1f,
+            timestampNs = 1000L,
+            imuReading = null,
+            isFreshImu = false,
+            cameraGeometry = calibratedGeometry,
+            commandedMotion = CommandedMotion(0.3f, 0.0f, false, sentAtMs = 950L),
+            nowMs = 1_000L,
+        )
+        assertEquals(0.03f, pose.xM, 0.03f * 0.15f)
+        val speed = localizer.lastMeasuredForwardSpeedMps
+        assertTrue("Measured speed must be exposed", speed != null)
+        assertEquals(0.30f, speed!!, 0.30f * 0.15f)
+    }
+
+    @Test
+    fun noGeometry_forwardState_poseDoesNotAdvanceAndSpeedUnknown() {
+        val inliers = floorFlow(stepM = 0.03f)
+        val pose = localizer.update(
+            ransacResult = RansacResult(inliers, 0, 0f, 2f, 1.0f, 18),
+            foe = makeFoe(320f, 180f, 0.8f, true),
+            compensatedFlow = makeComp(inliers, 1.0f, false),
+            motionState = MotionState.FORWARD_TRANSLATION,
+            geometryTrust = GeometryTrustLevel.TRUSTED,
+            imageWidth = 640,
+            imageHeight = 360,
+            dtSec = 0.1f,
+            timestampNs = 1000L,
+            imuReading = null,
+            isFreshImu = false,
+        )
+        // No geometry → translation not measured → no nominal crawl integrated.
+        assertEquals(0.0f, pose.xM, 0.0f)
+        assertEquals(null, localizer.lastMeasuredForwardSpeedMps)
+    }
 }
+

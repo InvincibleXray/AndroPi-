@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * Guarantees zero NaN or Infinite values through strict numeric sanitization.
  */
 class BenchmarkMetrics(
-    initialModelId: DetectorModelId = DetectorModelId.YOLO11N
+    initialModelId: DetectorModelId = DetectorModelId.YOLO26N
 ) {
     private val lock = Any()
 
@@ -207,3 +207,4 @@ class BenchmarkMetrics(
         return sanitize(sorted[index].toFloat())
     }
 }
+

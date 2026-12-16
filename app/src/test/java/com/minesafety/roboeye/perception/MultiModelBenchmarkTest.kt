@@ -5,6 +5,7 @@ import android.content.res.AssetManager
 import androidx.camera.core.ImageProxy
 import com.minesafety.roboeye.core.ImuReading
 import com.minesafety.roboeye.core.NodeSettings
+import com.minesafety.roboeye.core.NodeStatus
 import com.minesafety.roboeye.core.NormalizedRect
 import com.minesafety.roboeye.core.PerceptionObjectType
 import com.minesafety.roboeye.core.RawDetectedObject
@@ -67,47 +68,55 @@ class MultiModelBenchmarkTest {
     }
 
     // =========================================================================
+    // =========================================================================
     // (A) DetectorModelId enum values and properties
     // =========================================================================
     @Test
     fun testA_detectorModelId_valuesAndProperties() {
         val entries = DetectorModelId.entries
-        assertEquals(3, entries.size)
-        assertTrue(entries.contains(DetectorModelId.YOLO11N))
+        assertEquals(2, entries.size)
         assertTrue(entries.contains(DetectorModelId.YOLO26N))
         assertTrue(entries.contains(DetectorModelId.SSD_MOBILENET))
-
-        assertEquals("yolo11n", DetectorModelId.YOLO11N.id)
-        assertEquals("YOLO11n", DetectorModelId.YOLO11N.displayName)
-        assertEquals("models/yolo_detector.tflite", DetectorModelId.YOLO11N.assetFileName)
-        assertTrue(DetectorModelId.YOLO11N.isAssetBundled)
+        assertFalse(entries.any { it.name == "YOLO11N" })
 
         assertEquals("yolo26n", DetectorModelId.YOLO26N.id)
         assertEquals("YOLO26n", DetectorModelId.YOLO26N.displayName)
         assertEquals("models/yolo26n_detector.tflite", DetectorModelId.YOLO26N.assetFileName)
-        assertFalse(DetectorModelId.YOLO26N.isAssetBundled)
+        assertTrue(DetectorModelId.YOLO26N.isAssetBundled)
 
         assertEquals("ssd_mobilenet_v1", DetectorModelId.SSD_MOBILENET.id)
         assertEquals("SSD MobileNet V1 (INT8)", DetectorModelId.SSD_MOBILENET.displayName)
         assertTrue(DetectorModelId.SSD_MOBILENET.isAssetBundled)
 
         // fromId mappings
-        assertEquals(DetectorModelId.YOLO11N, DetectorModelId.fromId("yolo11n"))
-        assertEquals(DetectorModelId.YOLO11N, DetectorModelId.fromId("YOLO11N"))
         assertEquals(DetectorModelId.YOLO26N, DetectorModelId.fromId("yolo26n"))
         assertEquals(DetectorModelId.YOLO26N, DetectorModelId.fromId("YOLO26N"))
         assertEquals(DetectorModelId.SSD_MOBILENET, DetectorModelId.fromId("ssd_mobilenet_v1"))
-        assertEquals(DetectorModelId.YOLO11N, DetectorModelId.fromId("unknown_model"))
-        assertEquals(DetectorModelId.YOLO11N, DetectorModelId.fromId(null))
+        assertEquals(DetectorModelId.YOLO26N, DetectorModelId.fromId("yolo11n"))
+        assertEquals(DetectorModelId.YOLO26N, DetectorModelId.fromId("unknown_model"))
+        assertEquals(DetectorModelId.YOLO26N, DetectorModelId.fromId(null))
     }
 
     // =========================================================================
-    // (B) DetectorMetadata for YOLO11n matches known specification
+    // (B) YOLO11n is retired and absent from ModelRegistry
     // =========================================================================
     @Test
-    fun testB_detectorMetadata_yolo11n_matchesKnownSpecification() {
-        val metadata = ModelRegistry.getMetadata(DetectorModelId.YOLO11N)
-        assertEquals(DetectorModelId.YOLO11N, metadata.modelId)
+    fun testB_yolo11n_isRetiredAndAbsentFromRegistry() {
+        val allModels = ModelRegistry.getAllModels()
+        assertEquals(2, allModels.size)
+        assertFalse("YOLO11 must not be in ModelRegistry", allModels.any { it.family == "YOLO11" || it.name.contains("YOLO11") })
+        val ids = allModels.map { it.modelId }.toSet()
+        assertTrue(ids.contains(DetectorModelId.YOLO26N))
+        assertTrue(ids.contains(DetectorModelId.SSD_MOBILENET))
+    }
+
+    // =========================================================================
+    // (C) DetectorMetadata for YOLO26n matches verified bundled asset contract
+    // =========================================================================
+    @Test
+    fun testC_detectorMetadata_yolo26n_matchesVerifiedBundledAssetContract() {
+        val metadata = ModelRegistry.getMetadata(DetectorModelId.YOLO26N)
+        assertEquals(DetectorModelId.YOLO26N, metadata.modelId)
         assertEquals(ModelReadinessStatus.READY, metadata.readinessStatus)
         assertTrue(metadata.isAvailable)
         assertEquals(640, metadata.inputWidth)
@@ -115,26 +124,7 @@ class MultiModelBenchmarkTest {
         assertEquals(3, metadata.inputChannels)
         assertEquals("Float32 RGB [0.0, 1.0]", metadata.inputTensorType)
         assertEquals("[1, 84, 8400] Float32 (cx, cy, w, h + 80 COCO classes)", metadata.outputFormat)
-        assertEquals("models/yolo_detector.tflite", metadata.assetFileName)
-    }
-
-    // =========================================================================
-    // (C) DetectorMetadata for YOLO26n reports PENDING_ASSET and zero tensor shapes
-    // =========================================================================
-    @Test
-    fun testC_detectorMetadata_yolo26n_reportsPendingAssetAndZeroTensorShapes() {
-        val metadata = ModelRegistry.getMetadata(DetectorModelId.YOLO26N)
-        assertEquals(DetectorModelId.YOLO26N, metadata.modelId)
-        assertEquals(ModelReadinessStatus.PENDING_ASSET, metadata.readinessStatus)
-        assertFalse(metadata.isAvailable)
-        // Hard constraint: Do NOT invent tensor shapes
-        assertEquals(0, metadata.inputWidth)
-        assertEquals(0, metadata.inputHeight)
-        assertEquals(0, metadata.inputChannels)
-        assertEquals("PENDING_ASSET_SPECIFICATION", metadata.inputTensorType)
-        assertEquals("PENDING_ASSET_SPECIFICATION", metadata.outputFormat)
         assertEquals("models/yolo26n_detector.tflite", metadata.assetFileName)
-        assertTrue(metadata.notes.contains("BLOCKED"))
     }
 
     // =========================================================================
@@ -143,23 +133,25 @@ class MultiModelBenchmarkTest {
     @Test
     fun testD_modelRegistry_returnsAllRegisteredModels() {
         val allModels = ModelRegistry.getAllModels()
-        assertEquals(3, allModels.size)
+        assertEquals(2, allModels.size)
         val ids = allModels.map { it.modelId }.toSet()
-        assertTrue(ids.contains(DetectorModelId.YOLO11N))
         assertTrue(ids.contains(DetectorModelId.YOLO26N))
         assertTrue(ids.contains(DetectorModelId.SSD_MOBILENET))
     }
 
     // =========================================================================
-    // (E) ModelRegistry correctly identifies YOLO11n as bundled and YOLO26n as missing
+    // (E) ModelRegistry identifies all models as bundled and ready
     // =========================================================================
     @Test
-    fun testE_modelRegistry_identifiesBundledAndMissingAssets() {
-        val yolo11 = ModelRegistry.getMetadata(DetectorModelId.YOLO11N)
+    fun testE_modelRegistry_identifiesBundledAndReadyAssets() {
         val yolo26 = ModelRegistry.getMetadata(DetectorModelId.YOLO26N)
+        val ssd = ModelRegistry.getMetadata(DetectorModelId.SSD_MOBILENET)
 
-        assertTrue(yolo11.modelId.isAssetBundled)
-        assertFalse(yolo26.modelId.isAssetBundled)
+        assertTrue(yolo26.modelId.isAssetBundled)
+        assertEquals(ModelReadinessStatus.READY, yolo26.readinessStatus)
+
+        assertTrue(ssd.modelId.isAssetBundled)
+        assertEquals(ModelReadinessStatus.READY, ssd.readinessStatus)
     }
 
     // =========================================================================
@@ -197,16 +189,16 @@ class MultiModelBenchmarkTest {
     private class MockTestContext : android.content.ContextWrapper(null)
 
     // =========================================================================
-    // (G) DetectorFactory creates YoloDetector or Unavailable when YOLO11N requested
+    // (G) DetectorFactory creates YOLO26n or Unavailable when YOLO26N requested
     // =========================================================================
     @Test
-    fun testG_detectorFactory_createsYoloDetectorOrUnavailable_whenYOLO11NRequested() {
+    fun testG_detectorFactory_createsYolo26DetectorOrUnavailable_whenYOLO26NRequested() {
         val mockContext = MockTestContext()
-        val result = DetectorFactory.createDetector(DetectorModelId.YOLO11N, mockContext)
+        val result = DetectorFactory.createDetector(DetectorModelId.YOLO26N, mockContext)
         assertNotNull(result)
-        assertEquals(DetectorModelId.YOLO11N, result.requestedModelId)
+        assertEquals(DetectorModelId.YOLO26N, result.requestedModelId)
         if (result is DetectorCreationResult.Success) {
-            assertEquals(DetectorModelId.YOLO11N, result.activeModelId)
+            assertEquals(DetectorModelId.YOLO26N, result.activeModelId)
             assertNotNull(result.detector)
         } else {
             assertTrue(result is DetectorCreationResult.Unavailable)
@@ -219,11 +211,11 @@ class MultiModelBenchmarkTest {
     // (H) DetectorFactory fails gracefully and does NOT activate SSD when asset missing
     // =========================================================================
     @Test
-    fun testH_detectorFactory_doesNotActivateSsd_whenYolo11nAssetMissing() {
+    fun testH_detectorFactory_doesNotActivateSsd_whenYolo26nAssetMissing() {
         val mockContext = MockTestContext()
-        val result = DetectorFactory.createDetector(DetectorModelId.YOLO11N, mockContext)
+        val result = DetectorFactory.createDetector(DetectorModelId.YOLO26N, mockContext)
         assertTrue(result is DetectorCreationResult.Unavailable)
-        assertEquals(DetectorModelId.YOLO11N, result.requestedModelId)
+        assertEquals(DetectorModelId.YOLO26N, result.requestedModelId)
         // Hard constraint: Must NEVER activate SSD fallback
         assertNull(result.activeModelId)
         assertNull(result.detector)
@@ -279,7 +271,7 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testK_benchmarkMetrics_recordsInferenceLatency_computesAverageCorrectly() {
-        val metrics = BenchmarkMetrics(DetectorModelId.YOLO11N)
+        val metrics = BenchmarkMetrics(DetectorModelId.YOLO26N)
         metrics.recordSuccess(10L)
         metrics.recordSuccess(20L)
         metrics.recordSuccess(30L)
@@ -297,7 +289,7 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testL_benchmarkMetrics_computesP50AndP95PercentilesAccurately() {
-        val metrics = BenchmarkMetrics(DetectorModelId.YOLO11N)
+        val metrics = BenchmarkMetrics(DetectorModelId.YOLO26N)
         for (i in 1..100) {
             metrics.recordSuccess(i.toLong())
         }
@@ -314,7 +306,7 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testM_benchmarkMetrics_tracksMinAndMaxLatency() {
-        val metrics = BenchmarkMetrics(DetectorModelId.YOLO11N)
+        val metrics = BenchmarkMetrics(DetectorModelId.YOLO26N)
         metrics.recordSuccess(45L)
         metrics.recordSuccess(12L)
         metrics.recordSuccess(88L)
@@ -330,7 +322,7 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testN_benchmarkMetrics_separatesDetectorThroughputFromProductionRate() {
-        val metrics = BenchmarkMetrics(DetectorModelId.YOLO11N)
+        val metrics = BenchmarkMetrics(DetectorModelId.YOLO26N)
 
         // Latency 50ms means theoretical throughput = 1000 / 50 = 20.0 FPS
         // Production timestamps spaced 1000ms apart means actual production rate = 1.0 Hz
@@ -360,7 +352,7 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testP_benchmarkMetrics_handlesZeroSamplesSafely_noDivideByZero() {
-        val metrics = BenchmarkMetrics(DetectorModelId.YOLO11N)
+        val metrics = BenchmarkMetrics(DetectorModelId.YOLO26N)
         val snap = metrics.snapshot()
 
         assertEquals(0L, snap.totalInferences)
@@ -382,7 +374,7 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testQ_benchmarkMetrics_recordsSkippedFramesCorrectly() {
-        val metrics = BenchmarkMetrics(DetectorModelId.YOLO11N)
+        val metrics = BenchmarkMetrics(DetectorModelId.YOLO26N)
         metrics.recordSkippedFrame()
         metrics.recordSkippedFrame()
         metrics.recordSkippedFrame()
@@ -396,7 +388,7 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testR_benchmarkMetrics_recordsFailedInferencesCorrectly() {
-        val metrics = BenchmarkMetrics(DetectorModelId.YOLO11N)
+        val metrics = BenchmarkMetrics(DetectorModelId.YOLO26N)
         metrics.recordSuccess(25L)
         metrics.recordFailure()
         metrics.recordFailure()
@@ -412,7 +404,7 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testS_benchmarkMetrics_resetForModelSwitch_clearsPreviousModelMetrics() {
-        val metrics = BenchmarkMetrics(DetectorModelId.YOLO11N)
+        val metrics = BenchmarkMetrics(DetectorModelId.YOLO26N)
         metrics.recordSuccess(30L)
         metrics.recordSuccess(40L)
         metrics.recordSkippedFrame()
@@ -437,7 +429,7 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testT_benchmarkMetrics_snapshotProducesImmutableConsistentState() {
-        val metrics = BenchmarkMetrics(DetectorModelId.YOLO11N)
+        val metrics = BenchmarkMetrics(DetectorModelId.YOLO26N)
         metrics.recordSuccess(20L)
         val snap1 = metrics.snapshot()
 
@@ -598,16 +590,16 @@ class MultiModelBenchmarkTest {
     @Test
     fun testY_settingsStore_persistsAndRestoresSelectedDetectorModel() {
         val defaultSettings = NodeSettings()
-        assertEquals(DetectorModelId.YOLO11N, defaultSettings.selectedDetectorModel)
+        assertEquals(DetectorModelId.YOLO26N, defaultSettings.selectedDetectorModel)
 
-        val customSettings = defaultSettings.copy(selectedDetectorModel = DetectorModelId.YOLO26N)
-        assertEquals(DetectorModelId.YOLO26N, customSettings.selectedDetectorModel)
+        val customSettings = defaultSettings.copy(selectedDetectorModel = DetectorModelId.SSD_MOBILENET)
+        assertEquals(DetectorModelId.SSD_MOBILENET, customSettings.selectedDetectorModel)
 
         // Verify serialization ID
         val serializedId = customSettings.selectedDetectorModel.id
-        assertEquals("yolo26n", serializedId)
+        assertEquals("ssd_mobilenet_v1", serializedId)
         val restored = DetectorModelId.fromId(serializedId)
-        assertEquals(DetectorModelId.YOLO26N, restored)
+        assertEquals(DetectorModelId.SSD_MOBILENET, restored)
     }
 
     // =========================================================================
@@ -615,12 +607,12 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testZ_fullPipelineExecution_producesNonNullBenchmarkSnapshot() {
-        val metrics = BenchmarkMetrics(DetectorModelId.YOLO11N)
+        val metrics = BenchmarkMetrics(DetectorModelId.YOLO26N)
         metrics.recordInitialization(
             durationMs = 150L,
             isFallback = false,
-            activeModel = DetectorModelId.YOLO11N,
-            name = "YOLO11n",
+            activeModel = DetectorModelId.YOLO26N,
+            name = "YOLO26n",
         )
 
         // Record 5 successful perception passes
@@ -631,8 +623,8 @@ class MultiModelBenchmarkTest {
 
         val snap = metrics.snapshot()
         assertNotNull(snap)
-        assertEquals(DetectorModelId.YOLO11N, snap.requestedModelId)
-        assertEquals(DetectorModelId.YOLO11N, snap.activeModelId)
+        assertEquals(DetectorModelId.YOLO26N, snap.requestedModelId)
+        assertEquals(DetectorModelId.YOLO26N, snap.activeModelId)
         assertFalse(snap.isFallbackActive)
         assertEquals(5L, snap.successfulInferences)
         assertEquals(1L, snap.skippedFrames)
@@ -643,18 +635,18 @@ class MultiModelBenchmarkTest {
     }
 
     // =========================================================================
-    // Phase 6D Fix - Scenario 1: YOLO11n initialization failure -> does NOT activate SSD
+    // Phase 6D Fix - Scenario 1: YOLO26n initialization failure -> does NOT activate SSD
     // =========================================================================
     @Test
-    fun testFix_scenario1_yolo11nFailure_doesNotActivateSsd() {
+    fun testFix_scenario1_yolo26nFailure_doesNotActivateSsd() {
         val mockContext = MockTestContext()
-        val result = DetectorFactory.createDetector(DetectorModelId.YOLO11N, mockContext)
+        val result = DetectorFactory.createDetector(DetectorModelId.YOLO26N, mockContext)
         // Failure without assets
         assertTrue(result is DetectorCreationResult.Unavailable)
-        assertEquals(DetectorModelId.YOLO11N, result.requestedModelId)
-        assertNull("activeModelId must be null upon YOLO11n failure", result.activeModelId)
-        assertNull("detector must be null upon YOLO11n failure", result.detector)
-        assertFalse("Must NEVER activate SSD upon YOLO11n failure", result.activeModelId == DetectorModelId.SSD_MOBILENET)
+        assertEquals(DetectorModelId.YOLO26N, result.requestedModelId)
+        assertNull("activeModelId must be null upon YOLO26n failure", result.activeModelId)
+        assertNull("detector must be null upon YOLO26n failure", result.detector)
+        assertFalse("Must NEVER activate SSD upon YOLO26n failure", result.activeModelId == DetectorModelId.SSD_MOBILENET)
     }
 
     // =========================================================================
@@ -671,7 +663,6 @@ class MultiModelBenchmarkTest {
         val unavailable = result as DetectorCreationResult.Unavailable
         assertEquals(ModelReadinessStatus.PENDING_ASSET, unavailable.status)
         assertFalse("Must NEVER activate SSD when YOLO26n requested", result.activeModelId == DetectorModelId.SSD_MOBILENET)
-        assertFalse("Must NEVER activate YOLO11n when YOLO26n requested", result.activeModelId == DetectorModelId.YOLO11N)
     }
 
     // =========================================================================
@@ -705,9 +696,9 @@ class MultiModelBenchmarkTest {
     @Test
     fun testFix_scenario4_identityConsistency_wheneverDetectorRuns() {
         val mockContext = MockTestContext()
-        for (modelId in listOf(DetectorModelId.YOLO11N, DetectorModelId.SSD_MOBILENET)) {
+        for (modelId in listOf(DetectorModelId.YOLO26N, DetectorModelId.SSD_MOBILENET)) {
             val fakeDetector = FakeObjectDetector(
-                detectorType = if (modelId == DetectorModelId.YOLO11N) DetectorType.YOLO else DetectorType.SSD_MOBILENET,
+                detectorType = if (modelId == DetectorModelId.YOLO26N) DetectorType.YOLO else DetectorType.SSD_MOBILENET,
                 modelName = modelId.displayName,
                 isLoaded = true,
             )
@@ -728,7 +719,7 @@ class MultiModelBenchmarkTest {
     }
 
     // =========================================================================
-    // Phase 6D Fix - Scenario 5: SSD failure -> does NOT activate YOLO11n or YOLO26n
+    // Phase 6D Fix - Scenario 5: SSD failure -> does NOT activate YOLO26n
     // =========================================================================
     @Test
     fun testFix_scenario5_ssdFailure_doesNotActivateYolo() {
@@ -747,7 +738,6 @@ class MultiModelBenchmarkTest {
             assertEquals(DetectorModelId.SSD_MOBILENET, result.requestedModelId)
             assertNull("activeModelId must be null upon SSD failure", result.activeModelId)
             assertNull("detector must be null upon SSD failure", result.detector)
-            assertFalse("Must NEVER activate YOLO11n upon SSD failure", result.activeModelId == DetectorModelId.YOLO11N)
             assertFalse("Must NEVER activate YOLO26n upon SSD failure", result.activeModelId == DetectorModelId.YOLO26N)
         } finally {
             DetectorFactory.detectorProvider = null
@@ -916,39 +906,37 @@ class MultiModelBenchmarkTest {
         }
     }
 
-    // Req 8: YOLO26n init failure -> active = null, no SSD, no YOLO11n
+    // Req 8: YOLO26n init failure -> active = null, no SSD
     @Test
     fun test6E1_req08_yolo26nInitFailure_noCrossModelFallback() {
         val result = DetectorFactory.createDetector(DetectorModelId.YOLO26N, MockTestContext())
         assertTrue(result is DetectorCreationResult.Unavailable)
         assertNull(result.activeModelId)
         assertFalse(result.activeModelId == DetectorModelId.SSD_MOBILENET)
-        assertFalse(result.activeModelId == DetectorModelId.YOLO11N)
     }
 
-    // Req 9: YOLO11n selected: YOLO26n not invoked
+    // Req 9: YOLO26n selected: SSD not invoked
     @Test
-    fun test6E1_req09_yolo11nSelectedDoesNotInvokeYolo26n() {
+    fun test6E1_req09_yolo26nSelectedDoesNotInvokeSsd() {
         var yolo26Invoked = false
-        var yolo11Invoked = false
+        var ssdInvoked = false
         try {
             DetectorFactory.detectorProvider = { modelId, _ ->
                 when (modelId) {
-                    DetectorModelId.YOLO11N -> {
-                        yolo11Invoked = true
-                        FakeObjectDetector(modelName = "YOLO11n")
+                    DetectorModelId.SSD_MOBILENET -> {
+                        ssdInvoked = true
+                        FakeObjectDetector(detectorType = DetectorType.SSD_MOBILENET, modelName = "SSD")
                     }
                     DetectorModelId.YOLO26N -> {
                         yolo26Invoked = true
                         FakeObjectDetector(modelName = "YOLO26n")
                     }
-                    else -> null
                 }
             }
-            val result = DetectorFactory.createDetector(DetectorModelId.YOLO11N, MockTestContext())
+            val result = DetectorFactory.createDetector(DetectorModelId.YOLO26N, MockTestContext())
             assertTrue(result is DetectorCreationResult.Success)
-            assertTrue(yolo11Invoked)
-            assertFalse(yolo26Invoked)
+            assertTrue(yolo26Invoked)
+            assertFalse(ssdInvoked)
         } finally {
             DetectorFactory.detectorProvider = null
         }
@@ -1249,7 +1237,6 @@ class MultiModelBenchmarkTest {
         assertTrue(result is DetectorCreationResult.Unavailable)
         assertNull(result.activeModelId)
         assertFalse(result.activeModelId == DetectorModelId.SSD_MOBILENET)
-        assertFalse(result.activeModelId == DetectorModelId.YOLO11N)
     }
 
     // Req 24: No duplicate inference worker
@@ -1325,24 +1312,25 @@ class MultiModelBenchmarkTest {
     fun test6E1_req27_modelMetadataOutputValidation() {
         val meta = ModelRegistry.getMetadata(DetectorModelId.YOLO26N)
         assertEquals(DetectorModelId.YOLO26N, meta.modelId)
-        assertEquals(ModelReadinessStatus.PENDING_ASSET, meta.readinessStatus)
-        assertEquals(0, meta.inputWidth)
-        assertEquals(0, meta.inputHeight)
-        assertEquals("PENDING_ASSET_SPECIFICATION", meta.inputTensorType)
-        assertEquals("PENDING_ASSET_SPECIFICATION", meta.outputFormat)
+        assertEquals(ModelReadinessStatus.READY, meta.readinessStatus)
+        assertEquals(640, meta.inputWidth)
+        assertEquals(640, meta.inputHeight)
+        assertEquals(3, meta.inputChannels)
+        assertEquals("Float32 RGB [0.0, 1.0]", meta.inputTensorType)
+        assertEquals("[1, 84, 8400] Float32 (cx, cy, w, h + 80 COCO classes)", meta.outputFormat)
     }
 
-    // Req 28: YOLO11n remains functional
+    // Req 28: YOLO26n remains primary functional detector
     @Test
-    fun test6E1_req28_yolo11nRemainsFunctional() {
-        val fakeYolo11 = FakeObjectDetector(detectorType = DetectorType.YOLO, modelName = "YOLO11n", isLoaded = true)
+    fun test6E1_req28_yolo26nRemainsPrimaryFunctional() {
+        val fakeYolo26 = FakeObjectDetector(detectorType = DetectorType.YOLO, modelName = "YOLO26n", isLoaded = true)
         try {
             DetectorFactory.detectorProvider = { modelId, _ ->
-                if (modelId == DetectorModelId.YOLO11N) fakeYolo11 else null
+                if (modelId == DetectorModelId.YOLO26N) fakeYolo26 else null
             }
-            val result = DetectorFactory.createDetector(DetectorModelId.YOLO11N, MockTestContext())
+            val result = DetectorFactory.createDetector(DetectorModelId.YOLO26N, MockTestContext())
             assertTrue(result is DetectorCreationResult.Success)
-            assertEquals(DetectorModelId.YOLO11N, result.activeModelId)
+            assertEquals(DetectorModelId.YOLO26N, result.activeModelId)
         } finally {
             DetectorFactory.detectorProvider = null
         }
@@ -1363,5 +1351,53 @@ class MultiModelBenchmarkTest {
             DetectorFactory.detectorProvider = null
         }
     }
+
+    // =========================================================================
+    // Phase 10B: Comprehensive Detector Cleanup & YOLO11n Retirement Verification
+    // =========================================================================
+    @Test
+    fun testPhase10B_yolo26nIsPrimary_ssdIsFallback_yolo11nCompletelyAbsent() {
+        // 1. YOLO26n is a valid production detector
+        val yolo26Meta = ModelRegistry.getMetadata(DetectorModelId.YOLO26N)
+        assertEquals(DetectorModelId.YOLO26N, yolo26Meta.modelId)
+        assertEquals(ModelReadinessStatus.READY, yolo26Meta.readinessStatus)
+
+        // 2. SSD MobileNet is a valid production fallback
+        val ssdMeta = ModelRegistry.getMetadata(DetectorModelId.SSD_MOBILENET)
+        assertEquals(DetectorModelId.SSD_MOBILENET, ssdMeta.modelId)
+        assertEquals(ModelReadinessStatus.READY, ssdMeta.readinessStatus)
+
+        // 3. YOLO11n is NOT present in the production model registry
+        val allModels = ModelRegistry.getAllModels()
+        assertEquals(2, allModels.size)
+        assertFalse(allModels.any { it.name.contains("YOLO11", ignoreCase = true) || it.family.contains("YOLO11", ignoreCase = true) })
+        assertFalse(DetectorModelId.entries.any { it.name == "YOLO11N" })
+
+        // 4. Default detector = YOLO26n
+        assertEquals(DetectorModelId.YOLO26N, DetectorModelId.fromId(null))
+        assertEquals(DetectorModelId.YOLO26N, DetectorModelId.fromId("unknown"))
+        assertEquals(DetectorModelId.YOLO26N, DetectorModelId.fromId("yolo11n")) // Legacy migrated to default
+        assertEquals(DetectorModelId.YOLO26N, NodeSettings().selectedDetectorModel)
+        assertEquals(DetectorModelId.YOLO26N, NodeStatus().selectedModelId)
+
+        // 5. Detector factory does not return YOLO11n
+        val fakeYolo26 = FakeObjectDetector(detectorType = DetectorType.YOLO, modelName = "YOLO26n", isLoaded = true)
+        val fakeSsd = FakeObjectDetector(detectorType = DetectorType.SSD_MOBILENET, modelName = "SSD MobileNet V1", isLoaded = true)
+        try {
+            DetectorFactory.detectorProvider = { modelId, _ ->
+                when (modelId) {
+                    DetectorModelId.YOLO26N -> fakeYolo26
+                    DetectorModelId.SSD_MOBILENET -> fakeSsd
+                }
+            }
+            val res26 = DetectorFactory.createDetector(DetectorModelId.YOLO26N, MockTestContext())
+            assertEquals(DetectorModelId.YOLO26N, res26.activeModelId)
+            val resSsd = DetectorFactory.createDetector(DetectorModelId.SSD_MOBILENET, MockTestContext())
+            assertEquals(DetectorModelId.SSD_MOBILENET, resSsd.activeModelId)
+        } finally {
+            DetectorFactory.detectorProvider = null
+        }
+    }
 }
+
 

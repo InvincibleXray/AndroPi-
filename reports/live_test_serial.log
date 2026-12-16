@@ -1,0 +1,22 @@
+[12:32:42.032] [MOTOR_DIAG] parse_ok command=STOP value=0.000
+[12:32:42.091] [MOTOR_DIAG] dispatch=STOP target=(0,0) stby=1
+[12:32:42.092] [MOTOR_DIAG] wifi_frame_result=accepted usb_priority=0
+[12:32:43.034] [MOTOR_DIAG] parse_ok command=STOP value=0.000
+[12:32:43.037] [MOTOR_DIAG] dispatch=STOP target=(0,0) stby=1
+[12:32:43.041] [MOTOR_DIAG] wifi_frame_result=accepted usb_priority=0
+[12:32:44.035] [MOTOR_DIAG] parse_ok command=STOP value=0.000
+[12:32:44.039] [MOTOR_DIAG] dispatch=STOP target=(0,0) stby=1
+[12:32:44.043] [MOTOR_DIAG] wifi_frame_result=accepted usb_priority=0
+[12:32:45.048] [MOTOR_DIAG] parse_ok command=STOP value=0.000
+[12:32:45.052] [MOTOR_DIAG] dispatch=STOP target=(0,0) stby=1
+[12:32:45.056] [MOTOR_DIAG] wifi_frame_result=accepted usb_priority=0
+[12:32:46.063] [MOTOR_DIAG] parse_ok command=STOP value=0.000
+[12:32:46.066] [MOTOR_DIAG] dispatch=STOP target=(0,0) stby=1
+[12:32:46.070] [MOTOR_DIAG] wifi_frame_result=accepted usb_priority=0
+[12:32:47.080] [MOTOR_DIAG] parse_ok command=STOP value=0.000
+[12:32:47.084] [MOTOR_DIAG] dispatch=STOP target=(0,0) stby=1
+[12:32:47.088] [MOTOR_DIAG] wifi_frame_result=accepted usb_priority=0
+[12:32:48.129] [MOTOR_DIAG] parse_ok command=STOP value=0.000
+[12:32:48.133] [MOTOR_DIAG] dispatch=STOP target=(0,0) stby=1
+[12:32:48.138] [MOTOR_DIAG] wifi_frame_result=accepted usb_priority=0
+

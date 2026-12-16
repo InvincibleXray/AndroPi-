@@ -57,6 +57,13 @@ enum class AccelerationVerificationStatus(val label: String) {
     UNKNOWN("UNKNOWN"),
     AVAILABLE_BUT_NOT_VERIFIED_FOR_MODEL("AVAILABLE (UNVERIFIED FOR MODEL)"),
     VERIFIED_FOR_MODEL("VERIFIED FOR MODEL"),
+    GPU_UNAVAILABLE("GPU UNAVAILABLE"),
+    GPU_INITIALIZATION_FAILED("GPU INITIALIZATION FAILED"),
+    GPU_VERIFICATION_FAILED("GPU VERIFICATION FAILED"),
+    GPU_DELEGATE_ATTACHED("GPU DELEGATE ATTACHED"),
+    GPU_ACTIVE("GPU ACTIVE"),
+    CPU_XNNPACK_ACTIVE("CPU XNNPACK ACTIVE"),
+    CPU_FALLBACK_ACTIVE("CPU FALLBACK ACTIVE"),
 }
 
 /**
@@ -91,6 +98,11 @@ data class InferenceExecutionReport(
     val activeModelName: String = "SSD MobileNet V1 INT8 (Quantized UINT8)",
     val preferredModelName: String = "YOLO (TFLite Neural Detector)",
     val runtimePath: String? = null,
+    val delegateName: String? = null,
+    val preprocessMs: Long = 0L,
+    val hardwareInferenceMs: Long = 0L,
+    val postprocessMs: Long = 0L,
+    val endToEndMs: Long = 0L,
 )
 
 /**
@@ -185,3 +197,4 @@ data class HardwareCapabilities(
     val inferenceReport: InferenceExecutionReport = InferenceExecutionReport(),
     val discoveryTimestampMs: Long = System.currentTimeMillis(),
 )
+

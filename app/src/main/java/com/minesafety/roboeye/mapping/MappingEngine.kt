@@ -14,3 +14,4 @@ interface MappingEngine {
     /** Integrates a fused world observation into the occupancy grid. */
     fun updateMap(world: FusedWorldState)
 }
+

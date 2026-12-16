@@ -287,3 +287,4 @@ internal fun isTerminalIngestError(reason: String): Boolean {
 
 /** Substrings of `ws.py`'s auth rejection ("unauthorized — operator token required"). */
 private val TERMINAL_ERROR_MARKERS = listOf("unauthorized", "operator token", "forbidden")
+

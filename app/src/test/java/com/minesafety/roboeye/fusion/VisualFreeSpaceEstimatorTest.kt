@@ -132,3 +132,4 @@ class VisualFreeSpaceEstimatorTest {
         assertFalse("Clear ahead must be false when visual tracking is lost", result.isClearAhead)
     }
 }
+

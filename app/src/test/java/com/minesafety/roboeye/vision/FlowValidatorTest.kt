@@ -54,3 +54,4 @@ class FlowValidatorTest {
         assertTrue("Normal vectors should survive", res.validVectors.size >= 9)
     }
 }
+

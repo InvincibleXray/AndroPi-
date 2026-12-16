@@ -48,3 +48,4 @@ class BridgeCodecTest {
         assertTrue(encoded.contains("0.75"))
     }
 }
+

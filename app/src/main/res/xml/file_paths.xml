@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider paths for exported diagnostic logs (RoboEyeViewModel.exportLogs). -->
+<paths>
+    <cache-path
+        name="logs"
+        path="logs/" />
+</paths>

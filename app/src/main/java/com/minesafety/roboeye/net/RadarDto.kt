@@ -96,3 +96,4 @@ data class HealthInfoDto(
     val version: String? = null,
     val mode: String? = null,
 )
+

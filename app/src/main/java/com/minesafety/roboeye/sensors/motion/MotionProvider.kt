@@ -12,3 +12,4 @@ data class MotionState(
  * Interface for phone motion and vibration detection providers.
  */
 interface MotionProvider : SensorProvider<MotionState>
+

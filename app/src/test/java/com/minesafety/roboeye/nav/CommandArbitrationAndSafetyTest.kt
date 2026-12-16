@@ -216,3 +216,4 @@ class CommandArbitrationAndSafetyTest {
         assertEquals(0.20f, verdict.safeCommand.linearVelocityMps, 0.001f)
     }
 }
+

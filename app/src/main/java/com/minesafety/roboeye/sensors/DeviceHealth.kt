@@ -92,3 +92,4 @@ class DeviceHealth(private val context: Context) {
     return "NOT_SUPPORTED"
   }
 }
+

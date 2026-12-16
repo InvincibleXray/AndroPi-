@@ -32,3 +32,4 @@ data class FreeSpaceObservation(
     val confidence: Float = 0.0f,
     val timestampMs: Long = System.currentTimeMillis(),
 )
+

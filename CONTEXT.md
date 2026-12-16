@@ -1,0 +1,108 @@
+# Robo Brain — Project Context (sabhi AI agents ke liye)
+
+> Ye file **stable context** hai: project kya hai, kya decide ho chuka hai, kaunse rules kabhi nahi tootenge.
+> Abhi kya chal raha hai aur agla kaam kya hai → [`HANDOFF.md`](HANDOFF.md) padho.
+> Ye file Claude Code, Antigravity, Codex — sabke liye hai. Kaam shuru karne se pehle dono files poori padho.
+
+**Last updated:** 2026-12-14 (Claude Code) — **Decision: V1-first. V2 parked.**
+
+---
+
+## 1. Project kya hai
+
+Ek **vision-based autonomous ground robot**:
+- **Dimaag:** Android phone. Camera + phone IMU + AI models phone par chalte hain.
+- **Muscles:** ESP32 + TB6612FNG motor driver + 2 DC motor (differential drive).
+- **Goal:** Robot sirf phone ke camera + IMU se khud chale — obstacle se bache, goal tak jaaye, aage chalke follow kare aur map banaye.
+- **Hardware rule:** Abhi koi naya sensor nahi (no ultrasonic, ToF, encoder, LiDAR). System inke **bina** kaam kare. Ye baad mein sirf accuracy badhane ke liye aayenge — dependency mat banao.
+
+## 2. Strategy: V1-first (2026-12-14 ka user decision)
+
+- **V1 hi active codebase hai.** Ye hardware par test ho chuka hai (manual drive zameen par, Wi-Fi link, ESP32 motor control). Isko **incremental fixes** se sudhaarna hai — big rewrite nahi.
+- **V2 parked hai.** `reports/ROBO_BRAIN_V2_ARCHITECTURE.md` future direction ke liye reference hai, abhi implement nahi karna. Wajah: V2 ke kai hisse (ARCore, ultrawide, QNN) user ke available devices par verify nahi ho sakte.
+- **Har V1 fix V2 ki direction mein ho**, taaki kaam do baar na karna pade. Example: `DRIVE{v,ω}` protocol, camera params Settings mein, log export.
+- **Backward compatibility:** Firmware naye aur purane dono commands samjhe, taaki jo abhi chal raha hai wo na toote.
+
+## 3. Folder map
+
+**GitHub (2026-12-16 se):** repo `InvincibleXray/AndroPi-` (**public**), remote `origin`, branch **`main`** GitHub ko track karta hai. Android project ab repo root par hai (pehle `Robo Brain Restored/` subfolder tha). **Local branches `master` aur `v1-fixes` kabhi push mat karna** — unki history mein Wi-Fi password hai. Wi-Fi credentials sirf `esp32_controller/firmware/secrets.h` (gitignored) mein. Naya APK release: `vX.Y.Z` tag push → GitHub Actions.
+
+| Path | Kya hai | Status |
+|---|---|---|
+| `app/` + root Gradle files | **V1 Android app** (Kotlin, Compose, package `com.minesafety.roboeye`) | **ACTIVE — yahi code badalna hai** |
+| `esp32_controller/firmware/` | **V1 ESP32 firmware** (Wi-Fi password `secrets.h` mein, gitignored) | **ACTIVE — firmware changes yahan** |
+| `README.md`, `.github/workflows/android-release.yml` | GitHub README + `v*` tag par APK release banane wala workflow | GitHub |
+| `releases/v1-fixes-1/app-debug.apk` | V1 fixes ka APK (2026-12-15, gitignored) | Purana |
+| `releases/p0-p1-sensors-1/app-debug.apk` | P0 + P1 ka latest APK (2026-12-16, gitignored) — firmware 1.2 ke saath chalao | Install ke liye |
+| `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md` | V1 ka bug/design analysis (file:line ke saath) | **V1 fixes ka source** |
+| `reports/V1_FIX_REPORT_2026-12-15.md` | V1 fixes ki report | V1 fixes detail |
+| `reports/ENGINE_CORE_REVIEW_2026-12-16.md` | Engine core architecture review (C1–C9) + sensor design | Design |
+| `reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md` | P0 core fixes + P1 sensor auto-detect report | Latest status |
+| `reports/ROBO_BRAIN_V2_ARCHITECTURE.md` | V2 design | Parked — sirf reference |
+| `reports/phase_3*.md` | V1 ke purane diagnostic reports | History |
+
+**Cleanup (2026-12-16, user ke kehne par):** purani copies aur docs Recycle Bin mein bheje gaye: root `esp32_controller/` (firmware backup), `ROVER Brain APP/`, `AndroPi--main/`, `.code-review-graph/`, `releases/v1-baseline/` APK, `ROBO_BRAIN_MASTER_CONTEXT.md`, `RECOVERY_MANIFEST.md`, `ROBO_BRAIN_CHAT_HISTORY.md`, `ROBO_BRAIN_FILE_AUDIT.txt`, aur `Robo Brain Restored/` ke `prompt.txt`, `phase6e1_prompt.txt`, `yolo26n.pt` + build caches. Inme se jo git mein the wo commit `6e40b65` (tag `v1-baseline`) mein abhi bhi hain. Wapas chahiye to `git checkout v1-baseline -- "<path>"` chalao, ya Recycle Bin se restore karo.
+
+## 4. Hardware aur devices
+
+**ESP32 firmware (`config.h` — ye sahi source hai):**
+- Left motor: PWM=GPIO19, IN1=18, IN2=13 · Right motor: PWM=GPIO23, IN1=21, IN2=22 · STBY=GPIO25
+- PWM: 20 kHz, 8-bit (0–255), deadband min 45
+- Wi-Fi: ESP32 **STA mode**, phone hotspot SSID `Mi11x` se judta hai; TCP NDJSON server port **8080**. USB serial 115200 baud bhi supported.
+- Watchdog: 1500 ms. Telemetry 10 Hz.
+- Physically verified (Phase 3D.2): manual PWM Slow 64 / Normal 128 / Fast 255, forward/reverse/stop sahi.
+- Physically verified (Phase 3E.2): autonomous command se wheels ghoome (PWM 89) — **sirf bench par, pahiye hawa mein. Zameen par autonomous drive kabhi test nahi hua.**
+- Optional sensors (firmware 1.2, protocol 1.2): **runtime auto-detect + app se ON/OFF** (`sensors/sensor_hub.cpp`, NVS mein save, default OFF). HC-SR04 TRIG 27 / ECHO 26 (divider), VL53L0X ToF I2C 0x29, MPU6050 I2C 0x68 (SDA 32 / SCL 33), encoders 34/35/36/39 (external pull-ups). Absent/OFF sensor telemetry mein field nahi bhejta (no fake values). Purane `ENABLE_*` compile flags hata diye (2026-12-16).
+
+**Phones:**
+| Device | Role | Notes |
+|---|---|---|
+| **Mi 11X** (Snapdragon 870) | Robot par final runs | **USB ADB kaam nahi karta.** APK file copy karke install hota hai. Wireless debugging (Android 11+) try nahi hua. Camera2 supported (user ne bataya). |
+| **Redmi Note 7 Pro** (Snapdragon 675) | Daily dev/testing | Kamzor processor. Camera2 supported (user ne bataya). |
+| Redmi 6A | Low-end reference | V1 pehle isi par validate hua tha |
+
+**Physically naapna baaki (unknown):**
+- Track width: firmware 0.20 m vs app 0.35 m — kaunsa sahi, unknown.
+- Phone camera ki floor se height aur tilt (V1 mein galat 0.95 m hardcoded).
+- PWM → asli speed mapping.
+
+**Dev laptop:** Intel i3 3rd gen — **bahut slow.** Full Gradle build kam se kam karo.
+
+## 5. V1 ki known problems (fix list HANDOFF mein)
+
+Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
+- Stationary bootstrap unknown space ko 1.8 m tak FREE maan leta hai (**safety hole**).
+- ZUPT bug: constant speed par seedha chalte hue pose rukta hai.
+- Camera height 0.95 m / FOV 68° hardcoded; track width mismatch.
+- (v, ω) → discrete MOVE_FORWARD / TURN_LEFT mein toot jaata hai; pivot PWM 45 zameen par kam.
+- YOLO detections navigation/safety tak nahi pahunchte.
+- Koi metric depth nahi (TTC sirf chalte waqt kaam karta hai).
+- `RoboEyeController.kt` god object (refactor sirf zaroorat par, chhote steps mein).
+
+## 6. Non-negotiable safety rules (kabhi mat todna)
+
+1. **Emergency STOP sab kuch override karta hai** — phone par bhi, ESP32 par bhi.
+2. **Unknown space = not safe.** Koi shortcut jo unknown ko FREE maane, forbidden.
+3. **Predicted motion ≠ measured motion.** Bheji gayi motor command ko kabhi measured displacement mat maano.
+4. **AI kabhi safety gate bypass nahi karega.** Har motion command Arbiter + `NavigationSafetyGate` se guzarti hai.
+5. **Stale data, tracking loss, invalid perception, link failure → STOP.**
+6. **ESP32 watchdog hamesha ON.** Valid command na aaye to motors stop.
+7. **Autonomous ground runs tabhi jab HANDOFF ke physical gates pass ho.** Tab tak autonomous sirf bench par (pahiye hawa mein) ya bahut dheemi speed par haath ready rakhkar.
+8. **Manual PWM mapping 64/128/255 (Phase 3D.1) preserve karo** jab tak user na bole.
+
+## 7. Working rules for agents
+
+- **Kabhi fabricated result mat likho.** Test run nahi kiya to likho "run nahi kiya". "Unit-tested", "build-tested", "physically tested" alag-alag likho. Hardware ya model performance bina naape claim mat karo.
+- **Badlaav se pehle git baseline** (HANDOFF Step 0). Har fix alag commit mein.
+- **Chhote, focused changes.** Ek fix = ek concern. Big refactor ya naye modules bina user ki permission ke nahi.
+- **Laptop slow hai:**
+  - Sirf related test class chalao (repo root se): `./gradlew testDebugUnitTest --tests "*PoseComplementaryFilterTest*"`
+  - Poora `testDebugUnitTest` aur `assembleDebug` sirf checkpoint par.
+  - Robolectric, emulator, instrumented tests avoid karo.
+- **Existing tests delete mat karo.** Behaviour jaan-boojhkar badla ho (jaise safety fix) to test ki expectation update karo aur commit message mein wajah likho.
+- **Firmware backward compatible rakho** — V1 ke purane commands chalte rahein.
+- **Language:** docs aur user ko replies **Hinglish (Roman script)** mein. Code, identifiers, commit messages English mein.
+- **Har session ke end par `HANDOFF.md` update karo** (template wahan hai).
+- **Secrets:** Wi-Fi password `esp32_controller/firmware/secrets.h` (gitignored) mein hai — docs, logs, commit messages ya GitHub par kabhi copy mat karo.
+- **Bade files commit mat karo:** `RoboBrain_Migration_Package.zip`, `*.pt`, `build/`, `.gradle/`, `.kotlin/`, APKs.
+- Section 2 ya 6 se takraane wala change → pehle user se poochho.

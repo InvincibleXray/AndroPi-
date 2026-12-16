@@ -16,3 +16,4 @@ data class FoeResult(
 interface FoeEstimator {
     fun estimateFoe(flow: OpticalFlowResult): FoeResult
 }
+

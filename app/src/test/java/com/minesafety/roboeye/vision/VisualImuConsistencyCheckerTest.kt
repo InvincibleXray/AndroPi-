@@ -88,3 +88,4 @@ class VisualImuConsistencyCheckerTest {
         assertEquals(VisualImuConsistency.INSUFFICIENT_DATA, result.state)
     }
 }
+

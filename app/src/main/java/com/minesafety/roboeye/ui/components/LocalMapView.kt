@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -87,6 +88,9 @@ fun LocalMapView(
     onToggleCenter: () -> Unit = {},
     onCycleZoom: () -> Unit = {},
     onResetRequest: () -> Unit = {},
+    onSetGoal: ((Float, Float) -> Unit)? = null,
+    showPip: Boolean = false,
+    onTogglePip: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selectedCellInfo by remember { mutableStateOf<String?>(null) }
@@ -101,7 +105,7 @@ fun LocalMapView(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(spatialMap, localPose, centerOnRover, zoom, semanticObjects) {
+                .pointerInput(spatialMap, localPose, centerOnRover, zoom, semanticObjects, onSetGoal) {
                     detectTapGestures { tapOffset ->
                         val canvasW = size.width.toFloat()
                         val canvasH = size.height.toFloat()
@@ -117,33 +121,38 @@ fun LocalMapView(
                         val tapYM = centerYM - (dxPx / scalePxPerM)
                         val tapXM = centerXM - (dyPx / scalePxPerM)
 
-                        // Check if tapped near a semantic object
-                        val tappedObj = semanticObjects.firstOrNull { obj ->
-                            val objMapX = obj.mapXM
-                            val objMapY = obj.mapYM
-                            if (objMapX != null && objMapY != null && obj.distanceCertainty != DistanceCertainty.UNKNOWN) {
-                                hypot((objMapX - tapXM).toDouble(), (objMapY - tapYM).toDouble()).toFloat() < 0.4f
-                            } else false
-                        }
-
-                        if (tappedObj != null) {
-                            val dStr = if (tappedObj.roverDistanceM != null && tappedObj.distanceCertainty == DistanceCertainty.ESTIMATED_PRIOR) {
-                                String.format(Locale.US, "%.1fm", tappedObj.roverDistanceM)
-                            } else {
-                                "UNK"
-                            }
-                            selectedCellInfo = "TARGET #${tappedObj.trackId} [${tappedObj.label.uppercase(Locale.US)}] • dist=$dStr • threat=${(tappedObj.threatScore * 100).toInt()}%"
+                        if (onSetGoal != null) {
+                            onSetGoal(tapXM, tapYM)
+                            selectedCellInfo = "LOCAL GOAL DISPATCHED: (${String.format(Locale.US, "%+.1f", tapXM)}m, ${String.format(Locale.US, "%+.1f", tapYM)}m)"
                         } else {
-                            val gx = ((tapXM / spatialMap.resolutionM) + (spatialMap.gridWidth / 2)).toInt()
-                            val gy = ((tapYM / spatialMap.resolutionM) + (spatialMap.gridHeight / 2)).toInt()
+                            // Check if tapped near a semantic object
+                            val tappedObj = semanticObjects.firstOrNull { obj ->
+                                val objMapX = obj.mapXM
+                                val objMapY = obj.mapYM
+                                if (objMapX != null && objMapY != null && obj.distanceCertainty != DistanceCertainty.UNKNOWN) {
+                                    hypot((objMapX - tapXM).toDouble(), (objMapY - tapYM).toDouble()).toFloat() < 0.4f
+                                } else false
+                            }
 
-                            if (gx in 0 until spatialMap.gridWidth && gy in 0 until spatialMap.gridHeight) {
-                                val cell = spatialMap.cells[gx][gy]
-                                val stateName = cell.state.name
-                                val confInt = (cell.confidence * 100).toInt()
-                                selectedCellInfo = "CELL [$gx,$gy] ${String.format(Locale.US, "X:%+.2fm Y:%+.2fm", cell.mapXM, cell.mapYM)} • $stateName ($confInt%)"
+                            if (tappedObj != null) {
+                                val dStr = if (tappedObj.roverDistanceM != null && tappedObj.distanceCertainty == DistanceCertainty.ESTIMATED_PRIOR) {
+                                    String.format(Locale.US, "%.1fm", tappedObj.roverDistanceM)
+                                } else {
+                                    "UNK"
+                                }
+                                selectedCellInfo = "TARGET #${tappedObj.trackId} [${tappedObj.label.uppercase(Locale.US)}] • dist=$dStr • threat=${(tappedObj.threatScore * 100).toInt()}%"
                             } else {
-                                selectedCellInfo = null
+                                val gx = ((tapXM / spatialMap.resolutionM) + (spatialMap.gridWidth / 2)).toInt()
+                                val gy = ((tapYM / spatialMap.resolutionM) + (spatialMap.gridHeight / 2)).toInt()
+
+                                if (gx in 0 until spatialMap.gridWidth && gy in 0 until spatialMap.gridHeight) {
+                                    val cell = spatialMap.cells[gx][gy]
+                                    val stateName = cell.state.name
+                                    val confInt = (cell.confidence * 100).toInt()
+                                    selectedCellInfo = "CELL [$gx,$gy] ${String.format(Locale.US, "X:%+.2fm Y:%+.2fm", cell.mapXM, cell.mapYM)} • $stateName ($confInt%)"
+                                } else {
+                                    selectedCellInfo = null
+                                }
                             }
                         }
                     }
@@ -400,104 +409,126 @@ fun LocalMapView(
             }
         }
 
-        // Top-Left: Tactical Map Status Overlay
+        // Top Header: Status Bar & Viewport Controls (Unified Row)
         Row(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF0F172A).copy(alpha = 0.85f))
-                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            // Left: Map info pill
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "LOCAL MAP 6.0×6.0m (0.25m)",
-                    color = RadarCyan,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFF0F172A).copy(alpha = 0.85f))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "MAP 6.0×6.0m",
+                        color = RadarCyan,
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFF0F172A).copy(alpha = 0.85f))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "KF:${keyframes.size} LM:${landmarks.size}",
+                        color = TextMuted,
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
             }
 
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF0F172A).copy(alpha = 0.85f))
-                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
+            // Right: Viewport & PiP action buttons
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "KF: ${keyframes.size} | LM: ${landmarks.size}",
-                    color = TextMuted,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                )
-            }
-        }
+                // Viewport Center Toggle
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFF1E293B).copy(alpha = 0.9f))
+                        .border(1.dp, if (centerOnRover) RadarCyan else Color(0xFF334155), RoundedCornerShape(4.dp))
+                        .clickable { onToggleCenter() }
+                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = if (centerOnRover) "CTR:ROV" else "CTR:ORG",
+                        color = if (centerOnRover) TextPrimary else TextMuted,
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
 
-        // Top-Right: Map Viewport Action Controls
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Viewport Center Toggle
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF1E293B).copy(alpha = 0.9f))
-                    .border(1.dp, if (centerOnRover) RadarCyan else Color(0xFF334155), RoundedCornerShape(4.dp))
-                    .clickable { onToggleCenter() }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = if (centerOnRover) "CENTER: ROVER" else "CENTER: ORIGIN",
-                    color = if (centerOnRover) TextPrimary else TextMuted,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+                // Zoom Cycle
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFF1E293B).copy(alpha = 0.9f))
+                        .clickable { onCycleZoom() }
+                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "${String.format(Locale.US, "%.1f", zoom)}x",
+                        color = TextPrimary,
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
 
-            // Zoom Cycle
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF1E293B).copy(alpha = 0.9f))
-                    .clickable { onCycleZoom() }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "${String.format(Locale.US, "%.1f", zoom)}x",
-                    color = TextPrimary,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+                // Camera PiP Toggle
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (showPip) RadarCyan.copy(alpha = 0.25f) else Color(0xFF1E293B).copy(alpha = 0.9f))
+                        .border(1.dp, if (showPip) RadarCyan else Color(0xFF334155), RoundedCornerShape(4.dp))
+                        .clickable { onTogglePip() }
+                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = if (showPip) "CAM:ON" else "CAM:PiP",
+                        color = if (showPip) RadarCyan else TextMuted,
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
 
-            // Reset Map & Origin Request Button
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF7F1D1D).copy(alpha = 0.8f))
-                    .clickable { onResetRequest() }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "RESET MAP",
-                    color = Color.White,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                )
+                // Reset Map & Origin Request Button
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFF7F1D1D).copy(alpha = 0.8f))
+                        .clickable { onResetRequest() }
+                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "RESET",
+                        color = Color.White,
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
 
@@ -532,6 +563,8 @@ fun LocalMapView(
             LegendItem(label = "ROVER", color = MapRoverColor)
             LegendItem(label = "OCC", color = MapOccupiedColor)
             LegendItem(label = "FREE", color = MapFreeColor)
+            LegendItem(label = "GOAL", color = RadarCyan)
+            LegendItem(label = "PATH", color = Color(0xFF00E5FF))
             LegendItem(label = "LM", color = MapLandmarkColor)
             LegendItem(label = "OBJ", color = Color(0xFFE040FB))
         }
@@ -556,3 +589,4 @@ private fun LegendItem(label: String, color: Color) {
         )
     }
 }
+

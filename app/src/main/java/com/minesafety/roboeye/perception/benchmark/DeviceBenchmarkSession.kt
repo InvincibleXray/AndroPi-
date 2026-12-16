@@ -26,8 +26,8 @@ class DeviceBenchmarkSession(
 
     private var runId: String = ""
     private var startTimestampMs: Long = 0L
-    private var modelId: DetectorModelId = DetectorModelId.YOLO11N
-    private var selectedModelId: DetectorModelId = DetectorModelId.YOLO11N
+    private var modelId: DetectorModelId = DetectorModelId.YOLO26N
+    private var selectedModelId: DetectorModelId = DetectorModelId.YOLO26N
     private var activeModelId: DetectorModelId? = null
     private var status: BenchmarkStatus = BenchmarkStatus.IDLE
     private var failureReason: String? = null
@@ -209,12 +209,24 @@ class DeviceBenchmarkSession(
         }
     }
 
+    fun updateObservedCameraFps(fps: Float) {
+        synchronized(lock) {
+            if (fps > 0f) {
+                observedCameraFps = sanitize(fps)
+            }
+        }
+    }
+
     fun onInferenceSuccess(
         latencyMs: Long,
         detectedObjectsCount: Int,
         context: Context? = null,
+        currentObservedCameraFps: Float? = null,
     ): DeviceBenchmarkReport {
         synchronized(lock) {
+            if (currentObservedCameraFps != null && currentObservedCameraFps > 0f) {
+                observedCameraFps = sanitize(currentObservedCameraFps)
+            }
             val now = timeProvider()
             val validLatency = latencyMs.coerceAtLeast(0L)
             lastLatencyMs = validLatency
@@ -423,3 +435,4 @@ class DeviceBenchmarkSession(
         return sanitize(sorted[index].toFloat())
     }
 }
+

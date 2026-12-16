@@ -182,3 +182,4 @@ data class RadarSystemState(
     val inferenceLatencyMs: Long = 0L,
     val roadGeometry: RoadGeometryState = RoadGeometryState(),
 )
+

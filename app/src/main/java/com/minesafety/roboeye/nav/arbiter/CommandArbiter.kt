@@ -113,9 +113,12 @@ class CommandArbiter {
 
         // Manual teleop command if provided by operator
         if (manualCommand != null && manualCommand.source.contains("MANUAL", ignoreCase = true)) {
-            val clampedLinear = if (safetyState.level == SafetyLevel.CAUTION) {
-                manualCommand.linearVelocityMps.coerceIn(-safetyState.speedLimitMps, safetyState.speedLimitMps)
-            } else manualCommand.linearVelocityMps
+            // Directional proximity (forwardBlocked / forward cap) applies to manual too.
+            val clampedLinear = safetyState.limitForward(
+                if (safetyState.level == SafetyLevel.CAUTION) {
+                    manualCommand.linearVelocityMps.coerceIn(-safetyState.speedLimitMps, safetyState.speedLimitMps)
+                } else manualCommand.linearVelocityMps
+            )
 
             return ArbitratedCommand(
                 command = manualCommand.copy(
@@ -144,9 +147,11 @@ class CommandArbiter {
 
         // 7. AUTONOMOUS MOTION
         if (autonomousCommand != null) {
-            val clampedLinear = if (safetyState.level == SafetyLevel.CAUTION) {
-                autonomousCommand.linearVelocityMps.coerceIn(-safetyState.speedLimitMps, safetyState.speedLimitMps)
-            } else autonomousCommand.linearVelocityMps
+            val clampedLinear = safetyState.limitForward(
+                if (safetyState.level == SafetyLevel.CAUTION) {
+                    autonomousCommand.linearVelocityMps.coerceIn(-safetyState.speedLimitMps, safetyState.speedLimitMps)
+                } else autonomousCommand.linearVelocityMps
+            )
 
             return ArbitratedCommand(
                 command = autonomousCommand.copy(
@@ -168,3 +173,4 @@ class CommandArbiter {
         )
     }
 }
+

@@ -1,10 +1,12 @@
 package com.minesafety.roboeye.nav.safety
 
+import com.minesafety.roboeye.core.PerceptionObjectType
 import com.minesafety.roboeye.core.model.MotionCommand
 import com.minesafety.roboeye.core.model.SafetyLevel
 import com.minesafety.roboeye.core.model.SafetyState
 import com.minesafety.roboeye.localization.TrackingQuality
 import com.minesafety.roboeye.nav.model.NavigationWorldModel
+import com.minesafety.roboeye.nav.model.WorldObject
 import com.minesafety.roboeye.vision.GeometryTrustLevel
 
 enum class SafetyGateAction {
@@ -22,11 +24,57 @@ data class SafetyGateVerdict(
 )
 
 /**
+ * Tunables for the semantic (YOLO) forward-corridor check in [NavigationSafetyGate].
+ *
+ * Dynamic stop distance: `d_stop = base (+ person extra) + v·t_react + v²/(2·a_brake)`.
+ * Inside d_stop → forward motion stopped; inside 2·d_stop → forward speed clamped.
+ * All distances are monocular ESTIMATES; the margins are deliberately generous.
+ */
+data class SemanticSafetyPolicy(
+    val baseStopDistanceM: Float = 0.30f,
+    val reactionTimeS: Float = 0.5f,
+    val brakeDecelMps2: Float = 0.5f,
+    val personExtraStopM: Float = 0.30f,
+    /** Lateral margin added to half the rover width for ordinary objects. */
+    val objectCorridorMarginM: Float = 0.15f,
+    /** Lateral margin added to half the rover width for persons. */
+    val personCorridorMarginM: Float = 0.30f,
+    /** Cap on the (estimated) object half-width used to widen the hit test. */
+    val maxObjectHalfWidthM: Float = 0.50f,
+    /** Objects older than this are ignored. */
+    val maxObjectAgeMs: Long = 1_000L,
+    /** Floor for the slow-band speed so the rover can still creep up to d_stop. */
+    val minSlowSpeedMps: Float = 0.05f,
+    /** Objects with unknown distance within this bearing (deg) of straight ahead slow the rover. */
+    val unknownDistanceBearingDeg: Float = 20f,
+    val unknownDistanceSpeedMps: Float = 0.10f,
+) {
+    fun stopDistanceM(speedMps: Float, isPerson: Boolean): Float {
+        val v = speedMps.coerceAtLeast(0f)
+        return baseStopDistanceM + (if (isPerson) personExtraStopM else 0f) +
+            v * reactionTimeS + v * v / (2f * brakeDecelMps2)
+    }
+
+    /** Largest speed v with `2·d_stop(v) <= distanceM` (0 if none). */
+    fun maxSpeedForSlowBandMps(distanceM: Float, isPerson: Boolean): Float {
+        val base = baseStopDistanceM + (if (isPerson) personExtraStopM else 0f)
+        val c = distanceM / 2f - base
+        if (c <= 0f) return 0f
+        val k = 1f / (2f * brakeDecelMps2)
+        val t = reactionTimeS
+        val v = (-t + kotlin.math.sqrt(t * t + 4f * k * c)) / (2f * k)
+        return if (v.isFinite()) v.coerceAtLeast(0f) else 0f
+    }
+}
+
+/**
  * Deterministic safety gatekeeper independent from AI, planners, and UI.
  *
  * Ensures all safety invariants are strictly upheld before any command reaches the motor transport.
  */
-class NavigationSafetyGate {
+class NavigationSafetyGate(
+    val policy: SemanticSafetyPolicy = SemanticSafetyPolicy(),
+) {
 
     fun vetCommand(
         proposed: MotionCommand,
@@ -104,26 +152,134 @@ class NavigationSafetyGate {
             )
         }
 
-        // 6. Caution Zone: Clamp Forward Velocity
+        // 6. Caution Zone: Clamp Linear Velocity (both directions)
+        var safeLinear = proposed.linearVelocityMps
+        var action = SafetyGateAction.ALLOW
+        val gateReasons = mutableListOf<String>()
         if (safetyState.level == SafetyLevel.CAUTION) {
-            val clampedLinear = proposed.linearVelocityMps.coerceIn(-safetyState.speedLimitMps, safetyState.speedLimitMps)
-            return SafetyGateVerdict(
-                safeCommand = proposed.copy(
-                    linearVelocityMps = clampedLinear,
-                    timestampNs = nowMs * 1_000_000L,
-                ),
-                action = SafetyGateAction.SLOW,
-                reasons = safetyState.reasons,
-                timestampMs = nowMs,
-            )
+            safeLinear = safeLinear.coerceIn(-safetyState.speedLimitMps, safetyState.speedLimitMps)
+            action = SafetyGateAction.SLOW
+            gateReasons.addAll(safetyState.reasons)
         }
 
-        // 7. Nominal Clear
+        // 6b. Directional proximity (range sensors): block / cap FORWARD motion only.
+        //     Reverse and turn-in-place stay allowed so the rover can back away from a wall.
+        val directional = safetyState.limitForward(safeLinear)
+        if (directional != safeLinear) {
+            safeLinear = directional
+            action = if (directional == 0f) SafetyGateAction.STOP else SafetyGateAction.SLOW
+            if (gateReasons.isEmpty()) gateReasons.addAll(safetyState.reasons)
+        } else if (safetyState.forwardBlocked && safeLinear == 0f) {
+            // The arbiter already zeroed forward motion upstream: still report it as a forward
+            // STOP (same meaning as the semantic STOP below: v = 0, turn-in-place kept).
+            action = SafetyGateAction.STOP
+        }
+
+        // 7. Semantic (YOLO) objects in the forward corridor. Can only reduce forward speed:
+        //    never increases speed, never touches reverse / turn-in-place, never clears an e-stop.
+        if (safeLinear > 0f) {
+            val semantic = assessSemanticObjects(safeLinear, worldModel, nowMs)
+            if (semantic.stopForward) {
+                safeLinear = 0f
+                action = SafetyGateAction.STOP
+                gateReasons.addAll(semantic.reasons)
+            } else if (semantic.speedLimitMps != null && semantic.speedLimitMps < safeLinear) {
+                safeLinear = semantic.speedLimitMps.coerceAtLeast(0f)
+                if (action == SafetyGateAction.ALLOW) action = SafetyGateAction.SLOW
+                gateReasons.addAll(semantic.reasons)
+            }
+        }
+
+        // 8. Nominal clear / clamped result
         return SafetyGateVerdict(
-            safeCommand = proposed.copy(timestampNs = nowMs * 1_000_000L),
-            action = SafetyGateAction.ALLOW,
-            reasons = emptyList(),
+            safeCommand = proposed.copy(
+                linearVelocityMps = safeLinear,
+                timestampNs = nowMs * 1_000_000L,
+            ),
+            action = action,
+            reasons = gateReasons,
             timestampMs = nowMs,
         )
     }
+
+    /** Result of the semantic corridor check for a forward command. */
+    data class SemanticAssessment(
+        val stopForward: Boolean,
+        /** Max allowed forward speed, or null when no semantic object limits it. */
+        val speedLimitMps: Float?,
+        val reasons: List<String>,
+    )
+
+    /**
+     * Checks fresh semantic objects (projected YOLO tracks) against the rover's forward
+     * corridor for a forward speed [forwardMps] (> 0).
+     *
+     * Frames: [WorldObject.roverXM]/[WorldObject.roverYM] are body-frame coordinates
+     * (+X forward, +Y left, metres from the camera) measured at detection time
+     * ([WorldObject.timestampMs]). The map-frame fields are derived each tick from the
+     * *current* pose (see ObjectWorldProjection), so transforming them back adds no
+     * information; instead the body-frame forward distance is shrunk by
+     * `forwardMps × age` as a conservative allowance for motion since detection.
+     * This uses the proposed command only to make the check stricter, never as
+     * measured displacement.
+     */
+    fun assessSemanticObjects(
+        forwardMps: Float,
+        worldModel: NavigationWorldModel,
+        nowMs: Long,
+    ): SemanticAssessment {
+        if (forwardMps <= 0f || worldModel.semanticObjects.isEmpty()) {
+            return SemanticAssessment(stopForward = false, speedLimitMps = null, reasons = emptyList())
+        }
+        var stop = false
+        var limit: Float? = null
+        val reasons = mutableListOf<String>()
+        val roverHalfWidth = (worldModel.roverWidthM.takeIf { it.isFinite() && it > 0f } ?: 0.35f) / 2f
+
+        for (obj in worldModel.semanticObjects) {
+            val ageMs = (nowMs - obj.timestampMs).coerceAtLeast(0L) // future stamp => treat as fresh
+            if (ageMs > policy.maxObjectAgeMs) continue // stale: ignored (cannot make motion less safe)
+
+            val isPerson = isPerson(obj)
+            val x = obj.roverXM
+            val y = obj.roverYM
+            if (x == null || y == null || !x.isFinite() || !y.isFinite()) {
+                // Unknown distance: unknown is never safe. If roughly ahead, slow down.
+                if (kotlin.math.abs(obj.roverBearingDeg) <= policy.unknownDistanceBearingDeg) {
+                    limit = minOf(limit ?: Float.MAX_VALUE, policy.unknownDistanceSpeedMps)
+                    reasons.add("Semantic ${obj.label}#${obj.trackId} ahead with unknown distance: slow")
+                }
+                continue
+            }
+
+            val corridorHalfWidth = roverHalfWidth +
+                (if (isPerson) policy.personCorridorMarginM else policy.objectCorridorMarginM)
+            val objHalfWidth = ((obj.widthM ?: 0f) / 2f).let { if (it.isFinite()) it else 0f }
+                .coerceIn(0f, policy.maxObjectHalfWidthM)
+            val lateralGap = kotlin.math.abs(y) - objHalfWidth
+            if (lateralGap > corridorHalfWidth) continue // outside the forward corridor
+
+            val forwardM = x - forwardMps * (ageMs / 1000f)
+            val dStop = policy.stopDistanceM(forwardMps, isPerson)
+            if (forwardM <= dStop) {
+                stop = true
+                reasons.add(
+                    "Semantic ${obj.label}#${obj.trackId} in corridor at ${"%.2f".format(forwardM)} m " +
+                        "<= stop distance ${"%.2f".format(dStop)} m: forward motion stopped"
+                )
+            } else if (forwardM <= 2f * dStop) {
+                val allowed = maxOf(policy.minSlowSpeedMps, policy.maxSpeedForSlowBandMps(forwardM, isPerson))
+                limit = minOf(limit ?: Float.MAX_VALUE, allowed)
+                reasons.add(
+                    "Semantic ${obj.label}#${obj.trackId} in corridor at ${"%.2f".format(forwardM)} m " +
+                        "<= ${"%.2f".format(2f * dStop)} m: slow to ${"%.2f".format(allowed)} m/s"
+                )
+            }
+        }
+        return SemanticAssessment(stopForward = stop, speedLimitMps = limit, reasons = reasons)
+    }
+
+    private fun isPerson(obj: WorldObject): Boolean =
+        obj.objectType == PerceptionObjectType.PERSON || obj.label.contains("person", ignoreCase = true)
 }
+

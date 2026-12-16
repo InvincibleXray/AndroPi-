@@ -2,12 +2,16 @@ package com.minesafety.roboeye.vision
 
 import com.minesafety.roboeye.core.ImuReading
 import com.minesafety.roboeye.core.model.CameraFrame
+import com.minesafety.roboeye.core.model.CameraGeometry
+import com.minesafety.roboeye.core.model.CommandedMotion
 import com.minesafety.roboeye.core.model.FreeSpaceObservation
 import com.minesafety.roboeye.core.model.ObstacleObservation
 import com.minesafety.roboeye.fusion.CorridorSector
 import com.minesafety.roboeye.fusion.FreeSpaceClearance
 import com.minesafety.roboeye.fusion.GeometricFreeSpaceEstimator
 import com.minesafety.roboeye.fusion.VisualFreeSpaceEvidence
+import com.minesafety.roboeye.localization.GroundPlaneOdometry
+import com.minesafety.roboeye.perception.DistanceEstimator
 import kotlin.math.abs
 
 /**
@@ -54,6 +58,29 @@ class GeometricVisionPipeline(
 
     /** Callback for detailed geometric and visual-inertial diagnostics. */
     var onGeometricResult: ((GeometricVisionResult) -> Unit)? = null
+
+    /**
+     * Supplies the operator-configured camera mount geometry. Null provider / null value =
+     * geometry unknown → no metric ground-plane odometry → no measured speed → no free-space
+     * clearance beyond the stationary creep zone.
+     */
+    var cameraGeometryProvider: (() -> CameraGeometry?)? = null
+
+    /**
+     * Supplies the last command actually sent to the ESP32 (after the safety gate). Used only as
+     * context for the localizer's zero-velocity update; never integrated as displacement.
+     * [CommandedMotion.sentAtMs] must use System.currentTimeMillis().
+     */
+    var commandedMotionProvider: (() -> CommandedMotion?)? = null
+
+    /**
+     * Forward speed (m/s) measured by ground-plane odometry on the last processed frame, or null
+     * when it could not be measured (unknown geometry, uncalibrated height, too few floor points,
+     * conflicting sensors, tracking lost, invalid frame timestamps).
+     */
+    @Volatile
+    var lastMeasuredForwardSpeedMps: Float? = null
+        private set
 
     @Synchronized
     override fun processFrame(frame: CameraFrame): VisionOutput {
@@ -126,6 +153,14 @@ class GeometricVisionPipeline(
         val inlierVectors = ransacResult.inliers
 
         // Step 4: Elapsed time calculation
+        // Real (unclamped) frame interval, only when both frames carry valid timestamps.
+        // Used for measured speed; the clamped/defaulted dtSec below is NOT a measurement.
+        val measuredDtSec: Float? = if (prev.timestampNs > 0 && frame.timestampNs > prev.timestampNs) {
+            (frame.timestampNs - prev.timestampNs) / 1_000_000_000.0f
+        } else null
+        val cameraGeometry = cameraGeometryProvider?.invoke()
+        val commandedMotion = commandedMotionProvider?.invoke()
+
         val dtSec = if (prev.timestampNs > 0 && frame.timestampNs > prev.timestampNs) {
             ((frame.timestampNs - prev.timestampNs) / 1_000_000_000.0f).coerceIn(0.02f, 0.5f)
         } else {
@@ -193,43 +228,138 @@ class GeometricVisionPipeline(
             imageHeight = frame.height,
         )
 
-        // Step 10: Formulate VisualFreeSpaceEvidence and evaluate traversable corridors
-        fun computeSectorClearanceM(risk: SectorRisk, minTtc: Float?): Float = when (risk) {
-            SectorRisk.SAFE -> 3.8f
-            SectorRisk.CAUTION -> ((minTtc ?: 4.0f) * 0.5f).coerceIn(1.8f, 3.8f)
-            SectorRisk.WARNING -> ((minTtc ?: 2.0f) * 0.5f).coerceIn(0.8f, 1.8f)
-            SectorRisk.CRITICAL -> ((minTtc ?: 1.0f) * 0.5f).coerceIn(0.2f, 0.8f)
+        // Step 10: Assess Scene Geometry Reliability
+        val geometryTrust = geometryAssessor.assess(
+            consistency = consistency.state,
+            motionState = motionEstimate.motionState,
+            inlierCount = inlierVectors.size,
+            yawRateDps = motionEstimate.rotationalVelocityDps,
+            pitchDeg = imuReading?.pitchDeg ?: 0.0f,
+            rollDeg = imuReading?.rollDeg ?: 0.0f,
+        )
+
+        // Step 10b: Measured forward speed from ground-plane odometry (same frame, no lag).
+        // Only with an operator-CALIBRATED camera height: with a guessed height the metric
+        // scale (and therefore any clearance derived from it) would be a guess.
+        val measuredForwardSpeedMps: Float? = run {
+            val geometry = cameraGeometry ?: return@run null
+            val dt = measuredDtSec ?: return@run null
+            if (!geometry.isCalibrated) return@run null
+            if (dt < MIN_MEASURED_DT_SEC || dt > MAX_MEASURED_DT_SEC) return@run null
+            if (motionEstimate.motionState == MotionState.VISUAL_TRACKING_LOST ||
+                motionEstimate.motionState == MotionState.UNKNOWN ||
+                consistency.state == VisualImuConsistency.CONFLICTING ||
+                geometryTrust.trustLevel == GeometryTrustLevel.UNTRUSTED
+            ) return@run null
+            val odometry = GroundPlaneOdometry.estimate(
+                vectors = motionVectors,
+                geometry = geometry,
+                // Same pitch rule as DistanceEstimator: with an un-levelled IMU the IMU pitch is
+                // absolute and already contains the mount tilt (avoid double counting).
+                imuPitchDeg = if (isFreshImu) {
+                    DistanceEstimator.effectiveCameraPitchDeg(geometry.mountPitchDeg, imuReading) - geometry.mountPitchDeg
+                } else null,
+                imageWidth = frame.width,
+                imageHeight = frame.height,
+                dtSec = dt,
+                isRotationCompensated = isFreshImu,
+            ) ?: return@run null
+            if (odometry.confidence < MIN_SPEED_MEASUREMENT_CONFIDENCE) return@run null
+            odometry.forwardDisplacementM / dt
         }
+        lastMeasuredForwardSpeedMps = measuredForwardSpeedMps
+
+        // Step 11: Formulate VisualFreeSpaceEvidence and evaluate traversable corridors.
+        // Clearance policy (see [SectorClearancePolicy]):
+        // - stationary bootstrap: creep zone only (<= 0.5 m), never "features seen => clear far";
+        // - moving: clearance = TTC bound x MEASURED forward speed (<= 4 m); no speed => no clearance;
+        // - hazards (WARNING/CRITICAL / short TTC) are still marked OCCUPIED, never farther than before.
+        val leftBound = frame.width * 0.33f
+        val rightBound = frame.width * 0.67f
+        val sectorLeftFeatures = inlierVectors.count { it.currX < leftBound }
+        val sectorCenterFeatures = inlierVectors.count { it.currX in leftBound..rightBound }
+        val sectorRightFeatures = inlierVectors.count { it.currX > rightBound }
+
+        val isStationaryBootstrap = motionEstimate.motionState == MotionState.STATIONARY &&
+            inlierVectors.size >= 12 &&
+            consistency.state != VisualImuConsistency.CONFLICTING &&
+            geometryTrust.trustLevel != GeometryTrustLevel.UNTRUSTED
+
+        val stationaryBaseConf = if (isStationaryBootstrap) {
+            (motionEstimate.confidence * (inlierVectors.size / 40.0f).coerceIn(0.6f, 1.0f)).coerceIn(0.0f, 0.90f)
+        } else 0.0f
+        val movingConf = (foe.confidence * motionEstimate.confidence).coerceIn(0f, 1f)
+        val safeTtcSec = ttcEstimator.cautionTtcSec
+
+        val leftDecision = SectorClearancePolicy.decide(
+            sectorTtc = ttc.left,
+            sectorInlierCount = sectorLeftFeatures,
+            isStationaryBootstrap = isStationaryBootstrap,
+            stationaryConfidence = (stationaryBaseConf * 0.85f).coerceIn(0f, 1f),
+            movingConfidence = movingConf,
+            measuredForwardSpeedMps = measuredForwardSpeedMps,
+            safeTtcThresholdSec = safeTtcSec,
+        )
+        val centerDecision = SectorClearancePolicy.decide(
+            sectorTtc = ttc.center,
+            sectorInlierCount = sectorCenterFeatures,
+            isStationaryBootstrap = isStationaryBootstrap,
+            stationaryConfidence = stationaryBaseConf,
+            movingConfidence = movingConf,
+            measuredForwardSpeedMps = measuredForwardSpeedMps,
+            safeTtcThresholdSec = safeTtcSec,
+        )
+        val rightDecision = SectorClearancePolicy.decide(
+            sectorTtc = ttc.right,
+            sectorInlierCount = sectorRightFeatures,
+            isStationaryBootstrap = isStationaryBootstrap,
+            stationaryConfidence = (stationaryBaseConf * 0.85f).coerceIn(0f, 1f),
+            movingConfidence = movingConf,
+            measuredForwardSpeedMps = measuredForwardSpeedMps,
+            safeTtcThresholdSec = safeTtcSec,
+        )
+        val leftConf = leftDecision.confidence
+        val leftClearance = leftDecision.clearanceM
+        val leftFeatCount = leftDecision.featureCount
+        val centerConf = centerDecision.confidence
+        val centerClearance = centerDecision.clearanceM
+        val centerFeatCount = centerDecision.featureCount
+        val rightConf = rightDecision.confidence
+        val rightClearance = rightDecision.clearanceM
+        val rightFeatCount = rightDecision.featureCount
 
         val evLeft = VisualFreeSpaceEvidence(
             sector = CorridorSector.LEFT,
-            confidence = (foe.confidence * motionEstimate.confidence).coerceIn(0f, 1f),
+            confidence = leftConf,
             isFresh = true,
-            clearanceDistanceM = computeSectorClearanceM(ttc.left.risk, ttc.left.minTtcSec),
+            clearanceDistanceM = leftClearance,
             risk = ttc.left.risk,
-            featureCount = ttc.left.featureCount,
+            featureCount = leftFeatCount,
             isDivergent = foe.isDivergent,
             minTtcSec = ttc.left.minTtcSec,
+            hazardRangeMeasured = measuredForwardSpeedMps != null,
         )
         val evCenter = VisualFreeSpaceEvidence(
             sector = CorridorSector.CENTER,
-            confidence = (foe.confidence * motionEstimate.confidence).coerceIn(0f, 1f),
+            confidence = centerConf,
             isFresh = true,
-            clearanceDistanceM = computeSectorClearanceM(ttc.center.risk, ttc.center.minTtcSec),
+            clearanceDistanceM = centerClearance,
             risk = ttc.center.risk,
-            featureCount = ttc.center.featureCount,
+            featureCount = centerFeatCount,
             isDivergent = foe.isDivergent,
             minTtcSec = ttc.center.minTtcSec,
+            hazardRangeMeasured = measuredForwardSpeedMps != null,
         )
         val evRight = VisualFreeSpaceEvidence(
             sector = CorridorSector.RIGHT,
-            confidence = (foe.confidence * motionEstimate.confidence).coerceIn(0f, 1f),
+            confidence = rightConf,
             isFresh = true,
-            clearanceDistanceM = computeSectorClearanceM(ttc.right.risk, ttc.right.minTtcSec),
+            clearanceDistanceM = rightClearance,
             risk = ttc.right.risk,
-            featureCount = ttc.right.featureCount,
+            featureCount = rightFeatCount,
             isDivergent = foe.isDivergent,
             minTtcSec = ttc.right.minTtcSec,
+            hazardRangeMeasured = measuredForwardSpeedMps != null,
         )
 
         val fusedFreeSpace = freeSpaceEstimator.estimateFromVision(
@@ -240,21 +370,11 @@ class GeometricVisionPipeline(
             cameraPitchDeg = imuReading?.pitchDeg ?: 0.0f,
         )
 
-        // Step 11: Update Local Visual Occupancy Grid
+        // Step 12: Update Local Visual Occupancy Grid
         val occupancySummary = occupancyGrid.update(
             evidenceList = listOf(evLeft, evCenter, evRight),
             motionState = motionEstimate.motionState,
             yawRateDps = motionEstimate.rotationalVelocityDps,
-        )
-
-        // Step 12: Assess Scene Geometry Reliability
-        val geometryTrust = geometryAssessor.assess(
-            consistency = consistency.state,
-            motionState = motionEstimate.motionState,
-            inlierCount = inlierVectors.size,
-            yawRateDps = motionEstimate.rotationalVelocityDps,
-            pitchDeg = imuReading?.pitchDeg ?: 0.0f,
-            rollDeg = imuReading?.rollDeg ?: 0.0f,
         )
 
         // Step 13: Maintain surviving points for next frame tracking
@@ -285,6 +405,9 @@ class GeometricVisionPipeline(
             isFreshImu = isFreshImu,
             frame = frame,
             keyframes = spatialMapper?.spatialMap?.storedKeyframes ?: emptyList(),
+            cameraGeometry = cameraGeometry,
+            commandedMotion = commandedMotion,
+            nowMs = System.currentTimeMillis(),
         )
 
         val mapState = if (localPose != null && spatialMapper != null) {
@@ -336,7 +459,15 @@ class GeometricVisionPipeline(
                 "RIGHT" -> 25.0f
                 else -> 0.0f
             }
-            val approxDistance = (ttc.minTtcSec ?: 1.0f) * 0.5f
+            // Legacy placement assumes 0.5 m/s; with a measured speed the obstacle is placed at
+            // min(legacy, TTC x measured speed) so it is never reported farther than before.
+            val legacyApproxDistance = (ttc.minTtcSec ?: 1.0f) * 0.5f
+            val measuredApproxDistance = measuredForwardSpeedMps
+                ?.takeIf { it >= SectorClearancePolicy.MIN_MEASURED_SPEED_MPS }
+                ?.let { v -> ttc.minTtcSec?.let { it * v } }
+            val approxDistance = if (measuredApproxDistance != null) {
+                minOf(legacyApproxDistance, measuredApproxDistance)
+            } else legacyApproxDistance
 
             obstacles.add(
                 ObstacleObservation(
@@ -377,7 +508,120 @@ class GeometricVisionPipeline(
     fun reset() {
         previousFrame = null
         previousPoints = emptyList()
+        lastMeasuredForwardSpeedMps = null
         motionEstimator.reset()
         occupancyGrid.reset()
     }
+
+    private companion object {
+        const val MIN_MEASURED_DT_SEC = 0.01f
+        const val MAX_MEASURED_DT_SEC = 0.5f
+        const val MIN_SPEED_MEASUREMENT_CONFIDENCE = 0.3f
+    }
 }
+
+/**
+ * Per-sector free-space decision fed to [LocalVisualOccupancyGrid] and the free-space estimator.
+ */
+data class SectorClearanceDecision(
+    val confidence: Float,
+    val clearanceM: Float,
+    val featureCount: Int,
+)
+
+/**
+ * Converts per-sector TTC + motion context into a clearance distance without inventing range.
+ *
+ * Monocular optical flow gives no range while stationary and only time-to-collision while moving.
+ * Range = TTC x forward speed, and the speed must be MEASURED (ground-plane odometry), never the
+ * commanded or an assumed speed.
+ *
+ * - Stationary bootstrap: features in a sector do NOT mean the sector is clear (a textured wall
+ *   0.4 m ahead also has features). Only a small creep zone ([CREEP_ZONE_M]) may be marked, i.e.
+ *   only the nearest occupancy ring (0.2 m .. 0.7 m) becomes FREE.
+ * - Moving, no hazard: clearance = min(safe TTC threshold, sector min TTC) x measured speed,
+ *   capped at [MAX_MEASURED_CLEARANCE_M]. A sector whose features never reach the safe TTC
+ *   threshold has nothing closer than (threshold x speed). No measured speed → confidence 0 and
+ *   clearance 0, i.e. cells stay UNCERTAIN (unknown space is not safe).
+ * - Hazard (WARNING/CRITICAL or min TTC <= [HAZARD_TTC_SEC]): still reported so the grid marks
+ *   OCCUPIED; placement is the legacy band or nearer (TTC x measured speed), never farther.
+ */
+object SectorClearancePolicy {
+    /** Max clearance that a stationary bootstrap may claim. */
+    const val CREEP_ZONE_M = 0.5f
+    /** Max clearance derived from TTC x measured speed (outer edge of the local grid). */
+    const val MAX_MEASURED_CLEARANCE_M = 4.0f
+    /** Same hazard TTC limit used by LocalVisualOccupancyGrid / GeometricFreeSpaceEstimator. */
+    const val HAZARD_TTC_SEC = 2.5f
+    /** Inliers needed in a sector before it may be called clear. */
+    const val MIN_SECTOR_FEATURES = 4
+    /** Below this measured forward speed no TTC-based range is meaningful. */
+    const val MIN_MEASURED_SPEED_MPS = 0.03f
+    /** Speed implicitly assumed by the legacy hazard placement (kept only for hazard marking). */
+    private const val LEGACY_HAZARD_PLACEMENT_SPEED_MPS = 0.5f
+
+    fun isHazard(risk: SectorRisk, minTtcSec: Float?): Boolean =
+        risk == SectorRisk.CRITICAL || risk == SectorRisk.WARNING ||
+            (minTtcSec != null && minTtcSec <= HAZARD_TTC_SEC)
+
+    /**
+     * Where to place a hazard (the grid marks the ring containing this distance OCCUPIED).
+     * Legacy bands are kept for CRITICAL/WARNING; SAFE/CAUTION sectors flagged only by a short
+     * min TTC used to be placed at 1.8..3.8 m — they now use the WARNING band (nearer, never
+     * farther). With a measured speed the placement is min(legacy, TTC x speed).
+     */
+    fun hazardClearanceM(risk: SectorRisk, minTtcSec: Float?, measuredForwardSpeedMps: Float?): Float {
+        val legacy = when (risk) {
+            SectorRisk.CRITICAL -> ((minTtcSec ?: 1.0f) * LEGACY_HAZARD_PLACEMENT_SPEED_MPS).coerceIn(0.2f, 0.8f)
+            SectorRisk.WARNING -> ((minTtcSec ?: 2.0f) * LEGACY_HAZARD_PLACEMENT_SPEED_MPS).coerceIn(0.8f, 1.8f)
+            SectorRisk.CAUTION, SectorRisk.SAFE ->
+                ((minTtcSec ?: 2.0f) * LEGACY_HAZARD_PLACEMENT_SPEED_MPS).coerceIn(0.8f, 1.8f)
+        }
+        val v = measuredForwardSpeedMps
+        if (v == null || !v.isFinite() || v < MIN_MEASURED_SPEED_MPS || minTtcSec == null) return legacy
+        val measured = (minTtcSec * v).coerceAtLeast(0.2f)
+        return minOf(legacy, measured)
+    }
+
+    fun decide(
+        sectorTtc: SectorTtc,
+        sectorInlierCount: Int,
+        isStationaryBootstrap: Boolean,
+        stationaryConfidence: Float,
+        movingConfidence: Float,
+        measuredForwardSpeedMps: Float?,
+        safeTtcThresholdSec: Float,
+    ): SectorClearanceDecision {
+        val hazard = isHazard(sectorTtc.risk, sectorTtc.minTtcSec)
+
+        if (isStationaryBootstrap) {
+            val conf = if (sectorInlierCount >= MIN_SECTOR_FEATURES) stationaryConfidence.coerceIn(0f, 1f) else 0.0f
+            val featureCount = maxOf(sectorTtc.featureCount, sectorInlierCount)
+            val clearance = if (hazard) {
+                minOf(1.8f, hazardClearanceM(sectorTtc.risk, sectorTtc.minTtcSec, measuredForwardSpeedMps))
+            } else {
+                CREEP_ZONE_M
+            }
+            return SectorClearanceDecision(conf, clearance, featureCount)
+        }
+
+        val conf = movingConfidence.coerceIn(0f, 1f)
+        if (hazard) {
+            return SectorClearanceDecision(
+                confidence = conf,
+                clearanceM = hazardClearanceM(sectorTtc.risk, sectorTtc.minTtcSec, measuredForwardSpeedMps),
+                featureCount = sectorTtc.featureCount,
+            )
+        }
+
+        val v = measuredForwardSpeedMps
+        if (v == null || !v.isFinite() || v < MIN_MEASURED_SPEED_MPS || sectorInlierCount < MIN_SECTOR_FEATURES) {
+            // Range unknown → do not claim any free space (cells stay UNCERTAIN).
+            return SectorClearanceDecision(confidence = 0.0f, clearanceM = 0.0f, featureCount = sectorTtc.featureCount)
+        }
+        val ttcBoundSec = minOf(safeTtcThresholdSec, sectorTtc.minTtcSec ?: safeTtcThresholdSec)
+        val clearance = (ttcBoundSec * v).coerceIn(0.0f, MAX_MEASURED_CLEARANCE_M)
+        return SectorClearanceDecision(conf, clearance, sectorTtc.featureCount)
+    }
+}
+

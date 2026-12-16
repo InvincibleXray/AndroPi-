@@ -126,3 +126,4 @@ object Camera2CapabilityHelper {
         else -> "UNKNOWN ($level)"
     }
 }
+

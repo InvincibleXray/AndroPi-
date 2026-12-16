@@ -187,3 +187,4 @@ class UprightFrameConverter(private val target: Int) {
         if (!bitmap.isRecycled) bitmap.recycle()
     }
 }
+

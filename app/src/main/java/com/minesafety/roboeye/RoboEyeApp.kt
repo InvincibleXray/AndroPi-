@@ -16,3 +16,4 @@ class RoboEyeApp : Application() {
       (context.applicationContext as RoboEyeApp).controller
   }
 }
+

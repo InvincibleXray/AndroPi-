@@ -53,18 +53,26 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import com.minesafety.roboeye.bridge.LinkStatus
 import com.minesafety.roboeye.core.CameraResolution
 import com.minesafety.roboeye.core.MirrorLevel
 import com.minesafety.roboeye.core.SocketState
 import com.minesafety.roboeye.perception.model.DetectorModelId
+import com.minesafety.roboeye.robot.mode.RobotMode
 import com.minesafety.roboeye.ui.components.AutonomousNavigationCard
 import com.minesafety.roboeye.ui.components.CameraPreviewView
 import com.minesafety.roboeye.ui.components.FreeSpaceCard
 import com.minesafety.roboeye.ui.components.LocalizationCard
 import com.minesafety.roboeye.ui.components.LocalMapView
+import com.minesafety.roboeye.ui.components.ManualTeleopCard
 import com.minesafety.roboeye.ui.components.MotionCard
+import com.minesafety.roboeye.ui.components.PerceptionStatusCard
+import com.minesafety.roboeye.ui.components.RoverModeSelectorCard
 import com.minesafety.roboeye.ui.components.RoverStatusBar
+import com.minesafety.roboeye.ui.components.RoverStatusSummaryCard
+import com.minesafety.roboeye.ui.components.SafetyHudCard
 import com.minesafety.roboeye.ui.components.VisualInertialMotionView
 import com.minesafety.roboeye.ui.theme.BackgroundDark
 import com.minesafety.roboeye.ui.theme.CardBackground
@@ -87,6 +95,7 @@ fun RoboEyeScreen(viewModel: RoboEyeViewModel) {
   val isTorch by viewModel.isTorchEnabled.collectAsState()
   val selectedTargetId by viewModel.selectedTargetId.collectAsState()
   val message by viewModel.message.collectAsState()
+  val roverMode by viewModel.roverMode.collectAsState()
 
   var showResetDialog by remember { mutableStateOf(false) }
   val snackbarHostState = remember { SnackbarHostState() }
@@ -111,6 +120,7 @@ fun RoboEyeScreen(viewModel: RoboEyeViewModel) {
       // 1. Unified Landscape Top Bar
       TopBar(
         status = status,
+        roverMode = roverMode,
         onStart = { viewModel.startNode() },
         onStop = { viewModel.stopNode() },
         onResetRequest = { showResetDialog = true },
@@ -141,7 +151,14 @@ fun RoboEyeScreen(viewModel: RoboEyeViewModel) {
             )
           }
           RoboEyeTab.TELEMETRY -> {
-            TelemetryView(status = status, onCalibrate = { viewModel.calibrateLevel() })
+            val sensorPanel by viewModel.sensorPanel.collectAsState()
+            TelemetryView(
+              status = status,
+              onCalibrate = { viewModel.calibrateLevel() },
+              sensorPanel = sensorPanel,
+              onToggleSensor = { id, on -> viewModel.setRoverSensorEnabled(id, on) },
+              onRescanSensors = { viewModel.rescanRoverSensors() },
+            )
           }
           RoboEyeTab.SETTINGS -> {
             SettingsView(viewModel = viewModel)
@@ -204,6 +221,7 @@ fun RoboEyeScreen(viewModel: RoboEyeViewModel) {
 @Composable
 private fun TopBar(
   status: com.minesafety.roboeye.core.NodeStatus,
+  roverMode: RobotMode,
   onStart: () -> Unit,
   onStop: () -> Unit,
   onResetRequest: () -> Unit,
@@ -212,14 +230,14 @@ private fun TopBar(
     modifier = Modifier
       .fillMaxWidth()
       .background(Color(0xFF0F172A))
-      .padding(horizontal = 12.dp, vertical = 6.dp),
+      .padding(horizontal = 10.dp, vertical = 5.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Box(
         modifier = Modifier
-          .size(10.dp)
+          .size(9.dp)
           .clip(CircleShape)
           .background(
             when {
@@ -230,28 +248,29 @@ private fun TopBar(
             }
           )
       )
-      Spacer(modifier = Modifier.width(8.dp))
+      Spacer(modifier = Modifier.width(6.dp))
       Text(
         text = "ROVER BRAIN",
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
+        fontSize = 13.sp,
         color = RadarCyan,
       )
-      Spacer(modifier = Modifier.width(12.dp))
-      Badge(label = status.vehicleId, color = Color(0xFF334155))
+      Spacer(modifier = Modifier.width(8.dp))
+      Badge(label = status.vehicleId, color = Color(0xFF1E293B))
 
-      val (systemStatusLabel, systemStatusColor) = when {
-        status.mirror.isEStop || status.bridge.telemetry?.estop == true || status.mirror.level == MirrorLevel.LOCAL_ESTOP -> "E-STOP" to RadarRed
-        status.mirror.level == MirrorLevel.CAUTION -> "CAUTION" to Color(0xFFF59E0B)
-        status.running -> "ACTIVE" to RadarGreen
-        else -> "STANDBY" to Color(0xFF64748B)
-      }
+      // Current Operational Mode
+      val isAuto = roverMode == RobotMode.AUTONOMOUS_NAVIGATION
       Spacer(modifier = Modifier.width(6.dp))
-      Badge(label = systemStatusLabel, color = systemStatusColor.copy(alpha = 0.2f), textColor = systemStatusColor)
+      Badge(
+        label = if (isAuto) "AUTONOMOUS" else "MANUAL",
+        color = if (isAuto) RadarCyan.copy(alpha = 0.25f) else Color(0xFF334155),
+        textColor = if (isAuto) RadarCyan else TextPrimary,
+      )
 
+      // Connection Link State
       val (socketStatus, socketColor) = when {
-        status.backend.socket is SocketState.Connected -> "LIVE" to RadarGreen
+        status.backend.socket is SocketState.Connected -> "ONLINE" to RadarGreen
         status.backend.socket is SocketState.Connecting -> "CONNECTING" to Color(0xFFF59E0B)
         status.backend.isConnected -> "ONLINE" to RadarGreen
         !status.backend.loggedIn -> "STANDALONE" to Color(0xFF94A3B8)
@@ -259,6 +278,20 @@ private fun TopBar(
       }
       Spacer(modifier = Modifier.width(6.dp))
       Badge(label = socketStatus, color = socketColor.copy(alpha = 0.2f), textColor = socketColor)
+
+      // Safety Status State (with prominent red for ESTOP)
+      val (systemStatusLabel, systemStatusColor) = when {
+        status.mirror.isEStop || status.bridge.telemetry?.estop == true || status.mirror.level == MirrorLevel.LOCAL_ESTOP -> "E-STOP" to RadarRed
+        status.mirror.level == MirrorLevel.CAUTION -> "CAUTION" to Color(0xFFF59E0B)
+        status.running -> "SAFE" to RadarGreen
+        else -> "STANDBY" to Color(0xFF64748B)
+      }
+      Spacer(modifier = Modifier.width(6.dp))
+      Badge(
+        label = systemStatusLabel,
+        color = if (systemStatusLabel == "E-STOP") RadarRed else systemStatusColor.copy(alpha = 0.2f),
+        textColor = if (systemStatusLabel == "E-STOP") Color.White else systemStatusColor,
+      )
 
       if (status.camera.streamingFps > 0.1f) {
         Spacer(modifier = Modifier.width(6.dp))
@@ -360,6 +393,19 @@ private fun RoverBrainView(
   val navState by viewModel.navigationState.collectAsState()
   val lastCommand by viewModel.lastArbitratedCommand.collectAsState()
   val semanticObjects by viewModel.semanticObjects.collectAsState()
+  val roverMode by viewModel.roverMode.collectAsState()
+  val settings by viewModel.settings.collectAsState()
+
+  val showCameraPip by viewModel.showCameraPip.collectAsState()
+  val trackedObjects by viewModel.trackedObjects.collectAsState()
+  val showBoxes by viewModel.showBoundingBoxes.collectAsState()
+  val showGrid by viewModel.showGrid.collectAsState()
+  val isTorch by viewModel.isTorchEnabled.collectAsState()
+  val selectedTargetId by viewModel.selectedTargetId.collectAsState()
+
+  var showDetailedTelemetry by remember { mutableStateOf(false) }
+
+  val isEstop = false
 
   Column(
     modifier = Modifier
@@ -390,11 +436,47 @@ private fun RoverBrainView(
           semanticObjects = semanticObjects,
           centerOnRover = centerOnRover,
           zoom = zoom,
+          showPip = showCameraPip,
+          onTogglePip = { viewModel.toggleCameraPip() },
           onToggleCenter = { viewModel.toggleCenterOnRover() },
           onCycleZoom = { viewModel.cycleMapZoom() },
           onResetRequest = onResetRequest,
+          onSetGoal = if (roverMode == RobotMode.AUTONOMOUS_NAVIGATION) {
+            { x, y -> viewModel.setLocalGoal(x, y) }
+          } else null,
           modifier = Modifier.fillMaxSize(),
         )
+
+        // Floating Camera Preview PiP (top-right overlay inside map area)
+        if (showCameraPip) {
+          Box(
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .padding(top = 34.dp, end = 6.dp)
+              .size(width = 170.dp, height = 110.dp)
+              .clip(RoundedCornerShape(6.dp))
+              .border(1.dp, RadarCyan, RoundedCornerShape(6.dp))
+              .background(Color.Black)
+          ) {
+            CameraPreviewView(
+              cameraController = viewModel.camera,
+              trackedObjects = trackedObjects,
+              showBoundingBoxes = showBoxes,
+              showGrid = showGrid,
+              isTorchEnabled = isTorch,
+              isDetectionActive = status.phonePerceptionRunning,
+              selectedTargetId = selectedTargetId,
+              onToggleBoundingBoxes = { viewModel.toggleBoundingBoxes() },
+              onToggleGrid = { viewModel.toggleGrid() },
+              onToggleTorch = { viewModel.toggleTorch() },
+              onSelectTarget = { viewModel.selectTarget(it) },
+              fps = status.camera.streamingFps,
+              latencyMs = status.perceptionLatencyMs,
+              isCompact = true,
+              modifier = Modifier.fillMaxSize(),
+            )
+          }
+        }
       }
 
       // Right: Rover Operator Panels (takes 40% of landscape width)
@@ -405,38 +487,101 @@ private fun RoverBrainView(
           .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        // Localization Card (True tracking quality, position, scale)
-        LocalizationCard(localPose = localPose)
-
-        // Motion Card (Macroscopic motion state, sensor source, confidence)
-        MotionCard(
-          motionState = geoResult?.motionState ?: MotionState.UNKNOWN,
-          motionConfidence = geoResult?.motionConfidence ?: 0.0f,
-          isImuAvailable = status.imu.reading != null,
+        // 1. Dominant Safety HUD Banner at top of controls
+        SafetyHudCard(
+          status = status,
         )
 
-        // Free-Space Card (Phase 4 3-corridor clearance, recommended route, Unknown is NOT safe)
-        FreeSpaceCard(
-          freeSpace = geoResult?.freeSpace,
-          recommendedCorridor = geoResult?.recommendedCorridor ?: RecommendedCorridor.NONE_AVAILABLE,
+        if (!settings.cameraHeightCalibrated) {
+          CameraHeightNotCalibratedWarning()
+        }
+
+        // 2. High-Level Robot Mode Selector
+        RoverModeSelectorCard(
+          currentMode = roverMode,
+          onSelectMode = { viewModel.setRoverMode(it) },
         )
 
-        // Autonomous Navigation & Safety Control Card (Phase 6)
-        AutonomousNavigationCard(
-          navigationState = navState,
-          activeGoal = activeGoal,
-          activePath = activePath,
-          lastCommand = lastCommand,
-          onSetSampleGoal = {
-            val headingRad = Math.toRadians((localPose.yawDeg).toDouble()).toFloat()
-            val targetX = localPose.xM + 1.5f * kotlin.math.cos(headingRad)
-            val targetY = localPose.yM + 1.5f * kotlin.math.sin(headingRad)
-            viewModel.setLocalGoal(targetX, targetY)
-          },
-          onClearGoal = { viewModel.clearLocalGoal() },
-          onEmergencyStop = { viewModel.triggerEmergencyStop() },
-          onClearEmergencyStop = { viewModel.clearEmergencyStop() },
+        // 3. Conditional Mode Controls
+        if (roverMode == RobotMode.MANUAL) {
+          ManualTeleopCard(
+            lastCommand = lastCommand,
+            isEstop = isEstop,
+            onSendCommand = { v, w -> viewModel.sendManualCommand(v, w) },
+            onStop = { viewModel.stopManualCommand() },
+          )
+        } else if (roverMode == RobotMode.AUTONOMOUS_NAVIGATION) {
+          AutonomousNavigationCard(
+            navigationState = navState,
+            activeGoal = activeGoal,
+            activePath = activePath,
+            lastCommand = lastCommand,
+            onSetSampleGoal = {
+              val headingRad = Math.toRadians((localPose.yawDeg).toDouble()).toFloat()
+              val targetX = localPose.xM + 1.5f * kotlin.math.cos(headingRad)
+              val targetY = localPose.yM + 1.5f * kotlin.math.sin(headingRad)
+              viewModel.setLocalGoal(targetX, targetY)
+            },
+            onClearGoal = { viewModel.clearLocalGoal() },
+            onEmergencyStop = { viewModel.triggerEmergencyStop() },
+            onClearEmergencyStop = { viewModel.clearEmergencyStop() },
+          )
+        }
+
+        // 4. Consolidated Telemetry Summary
+        RoverStatusSummaryCard(
+          localPose = localPose,
+          status = status,
+          settings = settings,
         )
+
+        // 5. Collapsible Detailed Telemetry Breakdown
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color(0xFF1E293B))
+            .clickable { showDetailedTelemetry = !showDetailedTelemetry }
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = if (showDetailedTelemetry) "▲ COLLAPSE DETAILED TELEMETRY" else "▼ EXPAND DETAILED TELEMETRY",
+              color = RadarCyan,
+              fontSize = 9.sp,
+              fontWeight = FontWeight.Bold,
+              fontFamily = FontFamily.Monospace,
+            )
+          }
+        }
+
+        if (showDetailedTelemetry) {
+          // Perception & AI Status
+          PerceptionStatusCard(
+            status = status,
+            settings = settings,
+          )
+
+          // Free-Space Card (Phase 4 3-corridor clearance, recommended route)
+          FreeSpaceCard(
+            freeSpace = geoResult?.freeSpace,
+            recommendedCorridor = geoResult?.recommendedCorridor ?: RecommendedCorridor.NONE_AVAILABLE,
+          )
+
+          // Localization Card (True tracking quality, position, scale)
+          LocalizationCard(localPose = localPose)
+
+          // Motion Card (Macroscopic motion state, sensor source, confidence)
+          MotionCard(
+            motionState = geoResult?.motionState ?: MotionState.UNKNOWN,
+            motionConfidence = geoResult?.motionConfidence ?: 0.0f,
+            isImuAvailable = status.imu.reading != null,
+          )
+        }
       }
     }
 
@@ -509,6 +654,9 @@ private fun DiagnosticsView(
 private fun TelemetryView(
   status: com.minesafety.roboeye.core.NodeStatus,
   onCalibrate: () -> Unit,
+  sensorPanel: com.minesafety.roboeye.robot.sensors.SensorPanelState,
+  onToggleSensor: (String, Boolean) -> Unit,
+  onRescanSensors: () -> Unit,
 ) {
   Row(
     modifier = Modifier
@@ -522,6 +670,12 @@ private fun TelemetryView(
         .verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+      com.minesafety.roboeye.ui.components.RoverSensorsCard(
+        panel = sensorPanel,
+        onToggle = onToggleSensor,
+        onRescan = onRescanSensors,
+      )
+
       SectionTitle("PHONE SENSORS")
 
       InfoCard(title = "Battery") {
@@ -550,7 +704,7 @@ private fun TelemetryView(
       InfoCard(title = "GNSS Location") {
         val loc = status.location.reading
         Text("Lat/Lon: ${loc?.let { "${it.latitude}, ${it.longitude}" } ?: "Searching GPS..."}", color = TextPrimary)
-        Text("Ground Speed: ${loc?.speedMps?.let { "%.1f m/s".format(it) } ?: "0.0 m/s"}", color = TextMuted)
+        Text("Ground Speed: ${loc?.speedMps?.let { "%.1f m/s".format(it) } ?: "—"}", color = TextMuted)
       }
     }
 
@@ -562,22 +716,49 @@ private fun TelemetryView(
     ) {
       SectionTitle("ESP32 HARDWARE BRIDGE")
 
-      InfoCard(title = "USB-OTG Connection") {
+      InfoCard(title = "ESP32 Transport (${status.bridge.kind.name})") {
         val linkLabel = status.bridge.status.label
         val connected = status.bridge.status is LinkStatus.Connected
+        Text("Transport: ${status.bridge.kind.name}", color = if (connected) RadarCyan else TextMuted, fontWeight = FontWeight.SemiBold)
         Text("Status: $linkLabel", color = if (connected) RadarGreen else RadarRed, fontWeight = FontWeight.Bold)
         if (status.bridge.deviceName != null) {
-          Text("Device: ${status.bridge.deviceName}", color = TextMuted)
+          Text("Endpoint: ${status.bridge.deviceName}", color = TextPrimary, fontFamily = FontFamily.Monospace)
         }
       }
 
       InfoCard(title = "Chassis Telemetry") {
         val t = status.bridge.telemetry
-        Text("Front Ultrasonic: ${t?.ultrasonicFront?.let { "%.2f m".format(it) } ?: "N/A"}", color = TextPrimary)
-        Text("Left Ultrasonic: ${t?.ultrasonicLeft?.let { "%.2f m".format(it) } ?: "N/A"}", color = TextPrimary)
-        Text("Right Ultrasonic: ${t?.ultrasonicRight?.let { "%.2f m".format(it) } ?: "N/A"}", color = TextPrimary)
+        Text("ESP32 Uptime: ${t?.uptimeMs?.let { "${it / 1000} s (${it} ms)" } ?: "—"}", color = TextPrimary)
+        Text("Chassis IMU Pitch / Roll: ${t?.imuPitchDeg?.let { "%.1f°".format(it) } ?: "—"} / ${t?.imuRollDeg?.let { "%.1f°".format(it) } ?: "—"}", color = TextPrimary)
+        Text("Front Ultrasonic: ${t?.ultrasonicFront?.let { "%.2f m".format(it) } ?: "—"}", color = TextPrimary)
+        Text("Left Ultrasonic: ${t?.ultrasonicLeft?.let { "%.2f m".format(it) } ?: "—"}", color = TextPrimary)
+        Text("Right Ultrasonic: ${t?.ultrasonicRight?.let { "%.2f m".format(it) } ?: "—"}", color = TextPrimary)
         Text("IR Line Sensors: [L:${t?.irLeft ?: "—"}, C:${t?.irCenter ?: "—"}, R:${t?.irRight ?: "—"}]", color = TextMuted)
         Text("Hardware E-Stop: ${t?.estop ?: "OFF"}", color = if (t?.estop == true) RadarRed else RadarGreen)
+      }
+
+      InfoCard(title = "Future Sensors (Architecture)") {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text("Ultrasonic (HC-SR04):", color = TextPrimary)
+          Text("DISABLED", color = TextMuted, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text("ToF Laser Ranging:", color = TextPrimary)
+          Text("DISABLED", color = TextMuted, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text("Wheel Encoders:", color = TextPrimary)
+          Text("DISABLED", color = TextMuted, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
       }
 
       SectionTitle("SAFETY MIRROR")
@@ -608,6 +789,21 @@ private fun SettingsView(viewModel: RoboEyeViewModel) {
   var selectedModel by remember(settings.selectedDetectorModel) { mutableStateOf(settings.selectedDetectorModel) }
   val clipboardManager = LocalClipboardManager.current
   var copiedNotification by remember { mutableStateOf(false) }
+
+  // Phase 7 Hidden Settings State
+  var cameraRes by remember(settings.cameraResolution) { mutableStateOf(settings.cameraResolution) }
+  var cameraHz by remember(settings.cameraFrameHz) { mutableStateOf(settings.cameraFrameHz) }
+  var telemetryHz by remember(settings.telemetryHz) { mutableStateOf(settings.telemetryHz) }
+  var cameraQuality by remember(settings.cameraJpegQuality) { mutableStateOf(settings.cameraJpegQuality) }
+  var autoStart by remember(settings.autoStart) { mutableStateOf(settings.autoStart) }
+  var preferHttpFallback by remember(settings.preferHttpFallback) { mutableStateOf(settings.preferHttpFallback) }
+  var pitchOffset by remember(settings.pitchOffsetDeg) { mutableStateOf(settings.pitchOffsetDeg) }
+  var rollOffset by remember(settings.rollOffsetDeg) { mutableStateOf(settings.rollOffsetDeg) }
+  var radarPublishHz by remember(settings.radarPublishHz) { mutableStateOf(settings.radarPublishHz) }
+  var sensitivity by remember(settings.detectorSensitivity) { mutableStateOf(settings.detectorSensitivity) }
+  var visionFps by remember(settings.visionFps) { mutableStateOf(settings.visionFps) }
+  var maxFeatures by remember(settings.maxFeatureCount) { mutableStateOf(settings.maxFeatureCount) }
+  var showAdvanced by remember { mutableStateOf(false) }
 
   Column(
     modifier = Modifier
@@ -771,6 +967,10 @@ private fun SettingsView(viewModel: RoboEyeViewModel) {
       }
     }
 
+    SectionTitle("ROVER GEOMETRY & CAMERA MOUNT")
+
+    RoverGeometrySettingsCard(viewModel = viewModel, settings = settings)
+
     SectionTitle("PERCEPTION CONFIGURATION")
 
     Row(
@@ -827,62 +1027,33 @@ private fun SettingsView(viewModel: RoboEyeViewModel) {
           )
           Badge(
             label = when {
-              selectedModel == DetectorModelId.YOLO26N && yolo26Active -> "READY"
-              selectedModel == DetectorModelId.YOLO26N -> "PENDING ASSET / BLOCKED"
               status.phonePerceptionRunning -> "READY"
               else -> "STANDBY"
             },
-            color = when {
-              selectedModel == DetectorModelId.YOLO26N && !yolo26Active -> Color(0xFF7F1D1D)
-              else -> RadarGreen.copy(alpha = 0.2f)
-            },
-            textColor = when {
-              selectedModel == DetectorModelId.YOLO26N && !yolo26Active -> Color(0xFFF87171)
-              else -> RadarGreen
-            },
+            color = RadarGreen.copy(alpha = 0.2f),
+            textColor = RadarGreen,
           )
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           Button(
             onClick = {
-              selectedModel = DetectorModelId.YOLO11N
-              viewModel.selectDetectorModel(DetectorModelId.YOLO11N)
-            },
-            colors = ButtonDefaults.buttonColors(
-              containerColor = if (selectedModel == DetectorModelId.YOLO11N) RadarCyan else Color(0xFF1E293B)
-            ),
-            shape = RoundedCornerShape(4.dp),
-            modifier = Modifier.weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-          ) {
-            Text(
-              "YOLO11n",
-              fontFamily = FontFamily.Monospace,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.Bold,
-              color = if (selectedModel == DetectorModelId.YOLO11N) Color.Black else TextPrimary,
-            )
-          }
-
-          Button(
-            onClick = {
               selectedModel = DetectorModelId.YOLO26N
               viewModel.selectDetectorModel(DetectorModelId.YOLO26N)
             },
             colors = ButtonDefaults.buttonColors(
-              containerColor = if (selectedModel == DetectorModelId.YOLO26N) Color(0xFFB45309) else Color(0xFF1E293B)
+              containerColor = if (selectedModel == DetectorModelId.YOLO26N) RadarCyan else Color(0xFF1E293B)
             ),
             shape = RoundedCornerShape(4.dp),
             modifier = Modifier.weight(1f),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 6.dp),
           ) {
             Text(
-              if (yolo26Active) "YOLO26n" else "YOLO26n (Pending)",
+              "YOLO26n",
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               fontWeight = FontWeight.Bold,
-              color = if (selectedModel == DetectorModelId.YOLO26N) Color.White else TextPrimary,
+              color = if (selectedModel == DetectorModelId.YOLO26N) Color.Black else TextPrimary,
             )
           }
 
@@ -909,29 +1080,17 @@ private fun SettingsView(viewModel: RoboEyeViewModel) {
         }
 
         when (selectedModel) {
-          DetectorModelId.YOLO11N -> {
-            Text(
-              text = "YOLO11n: Standard on-device neural detector. Requires yolov11n_float32.tflite asset.",
-              fontFamily = FontFamily.Monospace,
-              fontSize = 10.sp,
-              color = TextMuted,
-            )
-          }
           DetectorModelId.YOLO26N -> {
             Text(
-              text = if (yolo26Active) {
-                "YOLO26n: Active on-device neural detector. Dual head verified, real-time inference operational."
-              } else {
-                "YOLO26n: Next-generation detector candidate. Model asset is pending delivery; perception is safely paused when selected (no cross-model fallback)."
-              },
+              text = "YOLO26n: Primary on-device neural detector. GPU preferred with transactional CPU/XNNPACK fallback.",
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
-              color = if (yolo26Active) RadarCyan else Color(0xFFFBBF24),
+              color = RadarCyan,
             )
           }
           DetectorModelId.SSD_MOBILENET -> {
             Text(
-              text = "SSD MobileNet V1: Baseline benchmark detector. Independent quantized model for comparative profiling.",
+              text = "SSD MobileNet V1: Fallback detector. CPU/XNNPACK execution.",
               fontFamily = FontFamily.Monospace,
               fontSize = 10.sp,
               color = TextMuted,
@@ -945,7 +1104,7 @@ private fun SettingsView(viewModel: RoboEyeViewModel) {
           report.benchmarkStatus == com.minesafety.roboeye.perception.benchmark.BenchmarkStatus.RUNNING_STEADY_STATE
         )
 
-        val isModelReadyForBenchmark = selectedModel != DetectorModelId.YOLO26N || yolo26Active
+        val isModelReadyForBenchmark = true
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Button(
@@ -1110,58 +1269,700 @@ private fun SettingsView(viewModel: RoboEyeViewModel) {
       )
     }
 
+    // Phase 7: Expandable Advanced / Engineering Settings Card (11 Parameters)
+    Card(
+      modifier = Modifier.fillMaxWidth(),
+      colors = CardDefaults.cardColors(containerColor = CardBackground),
+      shape = RoundedCornerShape(8.dp),
+      border = androidx.compose.foundation.BorderStroke(1.dp, if (showAdvanced) RadarCyan.copy(alpha = 0.6f) else Color(0xFF1E293B)),
+    ) {
+      Column(
+        modifier = Modifier.padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { showAdvanced = !showAdvanced },
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column {
+            Text(
+              text = "ADVANCED / ENGINEERING SETTINGS",
+              fontFamily = FontFamily.Monospace,
+              fontWeight = FontWeight.Bold,
+              fontSize = 11.sp,
+              color = RadarCyan,
+            )
+            Text(
+              text = if (showAdvanced) "12 internal subsystem parameters unlocked" else "Tap to configure 12 internal pipeline parameters",
+              fontSize = 10.sp,
+              color = TextMuted,
+            )
+          }
+          Badge(
+            label = if (showAdvanced) "▲ COLLAPSE" else "▼ EXPAND (12)",
+            color = if (showAdvanced) RadarCyan.copy(alpha = 0.2f) else Color(0xFF1E293B),
+            textColor = if (showAdvanced) RadarCyan else Color(0xFF94A3B8),
+          )
+        }
+
+        if (showAdvanced) {
+          Spacer(modifier = Modifier.height(4.dp))
+
+          // ─── SECTION 1: CAMERA & VIDEO STREAM (1-4) ───
+          Text("─── CAMERA & VIDEO STREAM (1-4) ───", color = RadarCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 2.dp))
+
+          // 1. Camera Resolution Presets
+          Text("1. Camera Resolution Preset", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            CameraResolution.entries.forEach { res ->
+              val isSel = cameraRes == res
+              Box(
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(4.dp))
+                  .background(if (isSel) RadarCyan else Color(0xFF1E293B))
+                  .border(1.dp, if (isSel) RadarCyan else Color(0xFF334155), RoundedCornerShape(4.dp))
+                  .clickable { cameraRes = res }
+                  .padding(vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = res.name,
+                  color = if (isSel) Color.Black else TextPrimary,
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Bold,
+                  fontFamily = FontFamily.Monospace,
+                )
+              }
+            }
+          }
+
+          // 2. Camera Frame Rate
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("2. Camera Frame Rate", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text("${cameraHz.toInt()} Hz", color = RadarCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+          }
+          Slider(
+            value = cameraHz,
+            onValueChange = { cameraHz = it },
+            valueRange = 1f..25f,
+            steps = 23,
+            colors = SliderDefaults.colors(thumbColor = RadarCyan, activeTrackColor = RadarCyan),
+          )
+
+          // 3. Telemetry Rate
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("3. Telemetry Publish Rate", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text("${String.format(java.util.Locale.US, "%.1f", telemetryHz)} Hz", color = RadarCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+          }
+          Slider(
+            value = telemetryHz,
+            onValueChange = { telemetryHz = it },
+            valueRange = 0.2f..10.0f,
+            colors = SliderDefaults.colors(thumbColor = RadarCyan, activeTrackColor = RadarCyan),
+          )
+
+          // 4. Camera JPEG Quality
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("4. Camera JPEG Compression", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text("$cameraQuality%", color = RadarCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+          }
+          Slider(
+            value = cameraQuality.toFloat(),
+            onValueChange = { cameraQuality = it.toInt() },
+            valueRange = 30f..95f,
+            steps = 12,
+            colors = SliderDefaults.colors(thumbColor = RadarCyan, activeTrackColor = RadarCyan),
+          )
+
+          // ─── SECTION 2: PLATFORM AUTOMATION & FALLBACK (5-6) ───
+          Text("─── PLATFORM AUTOMATION & FALLBACK (5-6) ───", color = RadarCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
+
+          // 5. Auto-Start on Launch
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("5. Auto-Start Service on Boot", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+              Text("Automatically activates camera and perception when app opens.", fontSize = 9.sp, color = TextMuted)
+            }
+            Switch(
+              checked = autoStart,
+              onCheckedChange = { autoStart = it },
+              colors = SwitchDefaults.colors(checkedThumbColor = RadarCyan),
+            )
+          }
+
+          // 6. Prefer HTTP Fallback
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("6. Prefer HTTP Fallback Over WebSocket", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+              Text("Forces HTTP POST telemetry and JPEG frame transmission.", fontSize = 9.sp, color = TextMuted)
+            }
+            Switch(
+              checked = preferHttpFallback,
+              onCheckedChange = { preferHttpFallback = it },
+              colors = SwitchDefaults.colors(checkedThumbColor = RadarCyan),
+            )
+          }
+
+          // ─── SECTION 3: SENSORS, VISION & SAFETY CALIBRATION (7-12) ───
+          Text("─── SENSORS, VISION & SAFETY CALIBRATION (7-12) ───", color = RadarCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
+
+          // 7. IMU Pitch Offset
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("7. IMU Pitch Offset", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+              Text("${String.format(java.util.Locale.US, "%+.1f°", pitchOffset)}", color = RadarCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+              Text("[ZERO]", color = Color(0xFFF59E0B), fontSize = 9.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.clickable { pitchOffset = 0f })
+            }
+          }
+          Slider(
+            value = pitchOffset,
+            onValueChange = { pitchOffset = it },
+            valueRange = -45f..45f,
+            colors = SliderDefaults.colors(thumbColor = RadarCyan, activeTrackColor = RadarCyan),
+          )
+
+          // 8. IMU Roll Offset
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("8. IMU Roll Offset", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+              Text("${String.format(java.util.Locale.US, "%+.1f°", rollOffset)}", color = RadarCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+              Text("[ZERO]", color = Color(0xFFF59E0B), fontSize = 9.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.clickable { rollOffset = 0f })
+            }
+          }
+          Slider(
+            value = rollOffset,
+            onValueChange = { rollOffset = it },
+            valueRange = -45f..45f,
+            colors = SliderDefaults.colors(thumbColor = RadarCyan, activeTrackColor = RadarCyan),
+          )
+
+          // 9. Radar Publish Rate
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("9. Radar Ingest Publish Rate", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text("${String.format(java.util.Locale.US, "%.1f", radarPublishHz)} Hz", color = RadarCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+          }
+          Slider(
+            value = radarPublishHz,
+            onValueChange = { radarPublishHz = it },
+            valueRange = 0.5f..10.0f,
+            colors = SliderDefaults.colors(thumbColor = RadarCyan, activeTrackColor = RadarCyan),
+          )
+
+          // 10. Detector Confidence Sensitivity
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("10. Detector Sensitivity Threshold", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text("${String.format(java.util.Locale.US, "%.2f", sensitivity)}", color = RadarCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+          }
+          Slider(
+            value = sensitivity,
+            onValueChange = { sensitivity = it },
+            valueRange = 0.10f..0.90f,
+            colors = SliderDefaults.colors(thumbColor = RadarCyan, activeTrackColor = RadarCyan),
+          )
+
+          // 11. Vision FPS Target & Max Features
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("11. Geometric Vision FPS Target", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text("${visionFps.toInt()} FPS", color = RadarCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+          }
+          Slider(
+            value = visionFps,
+            onValueChange = { visionFps = it },
+            valueRange = 1.0f..30.0f,
+            colors = SliderDefaults.colors(thumbColor = RadarCyan, activeTrackColor = RadarCyan),
+          )
+
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("12. FAST Corner Feature Target", color = TextPrimary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text("$maxFeatures features", color = RadarCyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+          }
+          Slider(
+            value = maxFeatures.toFloat(),
+            onValueChange = { maxFeatures = it.toInt() },
+            valueRange = 20f..500f,
+            colors = SliderDefaults.colors(thumbColor = RadarCyan, activeTrackColor = RadarCyan),
+          )
+
+          // Reset to Defaults Button
+          Button(
+            onClick = {
+              cameraRes = CameraResolution.VGA
+              cameraHz = 12.0f
+              telemetryHz = 2.0f
+              cameraQuality = 70
+              autoStart = false
+              preferHttpFallback = false
+              pitchOffset = 0f
+              rollOffset = 0f
+              radarPublishHz = 2.0f
+              sensitivity = 0.35f
+              visionFps = 10.0f
+              maxFeatures = 150
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
+            shape = RoundedCornerShape(4.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("RESET 12 PARAMETERS TO DEFAULTS", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color(0xFFFBBF24))
+          }
+        }
+      }
+    }
+
     Button(
       onClick = {
-        viewModel.updateSettings(
-          host = host,
-          port = port.toIntOrNull() ?: 8000,
-          vehicleId = vehicleId,
-          username = username,
-          password = password,
-          cameraRes = settings.cameraResolution,
-          cameraHz = settings.cameraFrameHz,
-          telemetryHz = settings.telemetryHz,
-          phonePerception = phonePerception,
-          useCamera2 = useCamera2,
-          selectedModel = selectedModel,
-        )
+        viewModel.updateSetting { current ->
+          current.copy(
+            backendHost = host.trim(),
+            backendPort = port.toIntOrNull() ?: 8000,
+            vehicleId = vehicleId.trim(),
+            username = username.trim(),
+            password = password,
+            cameraResolution = cameraRes,
+            cameraFrameHz = cameraHz,
+            telemetryHz = telemetryHz,
+            cameraJpegQuality = cameraQuality,
+            autoStart = autoStart,
+            preferHttpFallback = preferHttpFallback,
+            pitchOffsetDeg = pitchOffset,
+            rollOffsetDeg = rollOffset,
+            phonePerceptionEnabled = phonePerception,
+            radarPublishHz = radarPublishHz,
+            detectorSensitivity = sensitivity,
+            useCamera2 = useCamera2,
+            visionFps = visionFps,
+            maxFeatureCount = maxFeatures,
+            selectedDetectorModel = selectedModel,
+          )
+        }
       },
-      colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
+      colors = ButtonDefaults.buttonColors(containerColor = RadarCyan),
       shape = RoundedCornerShape(6.dp),
       modifier = Modifier.fillMaxWidth(),
     ) {
-      Text("SAVE SETTINGS", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = TextPrimary)
+      Text("SAVE ALL SETTINGS", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color.Black)
     }
   }
 }
 
 @Composable
 private fun LogsView(viewModel: RoboEyeViewModel) {
-  val log by viewModel.log.collectAsState()
+  val logs by viewModel.filteredLogs.collectAsState()
+  val allLogs by viewModel.log.collectAsState()
+  val droppedCount by viewModel.droppedLogCount.collectAsState()
+  val filterLevel by viewModel.logFilterLevel.collectAsState()
+  val filterTag by viewModel.logFilterTag.collectAsState()
+  val suppressHttp by viewModel.suppressHttpErrors.collectAsState()
+  val searchQuery by viewModel.logSearchQuery.collectAsState()
 
-  LazyColumn(
+  Column(
     modifier = Modifier
       .fillMaxSize()
       .padding(8.dp)
       .background(Color.Black)
       .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(4.dp))
       .padding(8.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    items(log) { entry ->
-      val color = when (entry.level) {
-        com.minesafety.roboeye.core.LogLevel.ERROR -> RadarRed
-        com.minesafety.roboeye.core.LogLevel.WARNING -> Color(0xFFFBBF24)
-        else -> TextPrimary
-      }
-      Text(
-        text = "[${entry.tag}] ${entry.message}",
-        fontFamily = FontFamily.Monospace,
-        fontSize = 10.sp,
-        color = color,
+    // 1. Level Filter Chips Row
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text("LEVEL:", color = TextMuted, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+      val levels = listOf<Pair<String, com.minesafety.roboeye.core.LogLevel?>>(
+        "ALL" to null,
+        "ERROR" to com.minesafety.roboeye.core.LogLevel.ERROR,
+        "WARN" to com.minesafety.roboeye.core.LogLevel.WARNING,
+        "INFO" to com.minesafety.roboeye.core.LogLevel.INFO,
       )
+      levels.forEach { (lbl, lvl) ->
+        val selected = filterLevel == lvl
+        val chipColor = when (lvl) {
+          com.minesafety.roboeye.core.LogLevel.ERROR -> RadarRed
+          com.minesafety.roboeye.core.LogLevel.WARNING -> Color(0xFFFBBF24)
+          com.minesafety.roboeye.core.LogLevel.INFO -> RadarCyan
+          null -> RadarCyan
+        }
+        Box(
+          modifier = Modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(if (selected) chipColor.copy(alpha = 0.25f) else Color(0xFF1E293B))
+            .border(1.dp, if (selected) chipColor else Color(0xFF334155), RoundedCornerShape(3.dp))
+            .clickable { viewModel.setLogFilterLevel(lvl) }
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = lbl,
+            color = if (selected) chipColor else TextMuted,
+            fontSize = 8.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            fontFamily = FontFamily.Monospace,
+          )
+        }
+      }
+    }
+
+    // 2. Tag Filter Chips Row
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text("TAG:", color = TextMuted, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+      val tags = listOf<String?> (null, "GEO", "AI", "ESP32", "SAFETY", "NAV", "CAMERA", "MOTION", "WIFI")
+      tags.forEach { tag ->
+        val selected = filterTag == tag
+        Box(
+          modifier = Modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(if (selected) RadarCyan.copy(alpha = 0.25f) else Color(0xFF1E293B))
+            .border(1.dp, if (selected) RadarCyan else Color(0xFF334155), RoundedCornerShape(3.dp))
+            .clickable { viewModel.setLogFilterTag(tag) }
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = tag ?: "ALL",
+            color = if (selected) RadarCyan else TextMuted,
+            fontSize = 8.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            fontFamily = FontFamily.Monospace,
+          )
+        }
+      }
+    }
+
+    // 3. Search & Suppress Row
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { viewModel.setLogSearchQuery(it) },
+        placeholder = { Text("Search logs...", fontSize = 9.sp, color = TextMuted) },
+        modifier = Modifier.weight(1f).height(42.dp),
+        colors = textFieldColors(),
+        singleLine = true,
+        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 9.sp, fontFamily = FontFamily.Monospace),
+      )
+
+      Box(
+        modifier = Modifier
+          .clip(RoundedCornerShape(4.dp))
+          .background(if (suppressHttp) Color(0xFF1E293B) else Color(0xFF0F172A))
+          .border(1.dp, if (suppressHttp) RadarCyan else Color(0xFF334155), RoundedCornerShape(4.dp))
+          .clickable { viewModel.toggleSuppressHttpErrors() }
+          .padding(horizontal = 6.dp, vertical = 6.dp),
+      ) {
+        Text(
+          text = if (suppressHttp) "✓ HIDE HTTP REPEATS" else "SHOW ALL HTTP",
+          color = if (suppressHttp) RadarCyan else TextMuted,
+          fontSize = 8.sp,
+          fontWeight = FontWeight.Bold,
+          fontFamily = FontFamily.Monospace,
+        )
+      }
+    }
+
+    // 4. Status Bar (Count & Dropped)
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = "LOG ENTRIES: ${logs.size} / ${allLogs.size}  |  EVICTED: $droppedCount",
+        color = TextMuted,
+        fontSize = 8.sp,
+        fontFamily = FontFamily.Monospace,
+      )
+      // F7: export the full (unfiltered) log buffer + settings header via the share sheet
+      Box(
+        modifier = Modifier
+          .clip(RoundedCornerShape(3.dp))
+          .background(RadarCyan.copy(alpha = 0.20f))
+          .border(1.dp, RadarCyan, RoundedCornerShape(3.dp))
+          .clickable { viewModel.exportLogs() }
+          .padding(horizontal = 8.dp, vertical = 3.dp),
+      ) {
+        Text(
+          text = "EXPORT / SHARE LOGS",
+          color = RadarCyan,
+          fontSize = 8.sp,
+          fontWeight = FontWeight.Bold,
+          fontFamily = FontFamily.Monospace,
+        )
+      }
+      if (filterLevel != null || filterTag != null || suppressHttp || searchQuery.isNotBlank()) {
+        Text(
+          text = "CLEAR FILTERS",
+          color = RadarCyan,
+          fontSize = 8.sp,
+          fontWeight = FontWeight.Bold,
+          fontFamily = FontFamily.Monospace,
+          modifier = Modifier.clickable { viewModel.clearLogFilters() },
+        )
+      }
+    }
+
+    // 5. Log Output List
+    LazyColumn(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(Color(0xFF070B11))
+        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(3.dp))
+        .padding(6.dp),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      items(logs) { entry ->
+        val color = when (entry.level) {
+          com.minesafety.roboeye.core.LogLevel.ERROR -> RadarRed
+          com.minesafety.roboeye.core.LogLevel.WARNING -> Color(0xFFFBBF24)
+          else -> TextPrimary
+        }
+        val tagColor = when (entry.tag) {
+          "SAFETY" -> RadarRed
+          "NAV" -> RadarGreen
+          "AI" -> RadarCyan
+          "GEO" -> Color(0xFF00E5FF)
+          "ESP32" -> Color(0xFFFFB300)
+          else -> Color(0xFF94A3B8)
+        }
+        Row(verticalAlignment = Alignment.Top) {
+          Text(
+            text = "${entry.clock} ",
+            color = Color(0xFF475569),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 8.sp,
+          )
+          Text(
+            text = "[${entry.tag}] ",
+            color = tagColor,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = entry.message,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 8.sp,
+            color = color,
+            lineHeight = 11.sp,
+          )
+        }
+      }
     }
   }
 }
+
+@Composable
+private fun CameraHeightNotCalibratedWarning() {
+  Text(
+    text = "⚠ CAMERA HEIGHT NOT CALIBRATED — object distances use a 0.20 m placeholder. " +
+      "Measure floor → camera lens and save it in Settings › Rover Geometry.",
+    color = Color(0xFFFBBF24),
+    fontSize = 10.sp,
+    fontWeight = FontWeight.Bold,
+    fontFamily = FontFamily.Monospace,
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(4.dp))
+      .background(Color(0xFFFBBF24).copy(alpha = 0.12f))
+      .border(1.dp, Color(0xFFFBBF24), RoundedCornerShape(4.dp))
+      .padding(8.dp),
+  )
+}
+
+/**
+ * F3 / F11: camera mount geometry, rover kinematics (sent to the ESP32 as CONFIG) and the
+ * performance profile. Saved separately from "SAVE ALL SETTINGS" because saving here marks
+ * the camera height as calibrated.
+ */
+@Composable
+private fun RoverGeometrySettingsCard(
+  viewModel: RoboEyeViewModel,
+  settings: com.minesafety.roboeye.core.NodeSettings,
+) {
+  var heightText by remember(settings.cameraHeightM) { mutableStateOf(fmtSetting(settings.cameraHeightM, 3)) }
+  var pitchText by remember(settings.cameraMountPitchDeg) { mutableStateOf(fmtSetting(settings.cameraMountPitchDeg, 1)) }
+  var hfovText by remember(settings.cameraHfovOverrideDeg) { mutableStateOf(fmtSetting(settings.cameraHfovOverrideDeg, 1)) }
+  var vfovText by remember(settings.cameraVfovOverrideDeg) { mutableStateOf(fmtSetting(settings.cameraVfovOverrideDeg, 1)) }
+  var trackText by remember(settings.trackWidthM) { mutableStateOf(fmtSetting(settings.trackWidthM, 3)) }
+  var pivotText by remember(settings.pivotMinPwm) { mutableStateOf(settings.pivotMinPwm.toString()) }
+  var profile by remember(settings.performanceProfile) { mutableStateOf(settings.performanceProfile) }
+  val effective = remember(settings) { viewModel.currentCameraGeometry() }
+
+  val heightValue = heightText.trim().replace(',', '.').toFloatOrNull()
+  val heightOk = heightValue != null &&
+    heightValue in com.minesafety.roboeye.core.NodeSettings.MIN_CAMERA_HEIGHT_M..com.minesafety.roboeye.core.NodeSettings.MAX_CAMERA_HEIGHT_M
+
+  Card(
+    modifier = Modifier.fillMaxWidth(),
+    colors = CardDefaults.cardColors(containerColor = CardBackground),
+    shape = RoundedCornerShape(8.dp),
+    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1E293B)),
+  ) {
+    Column(
+      modifier = Modifier.padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      if (!settings.cameraHeightCalibrated) {
+        CameraHeightNotCalibratedWarning()
+      } else {
+        Text(
+          text = "Camera height calibrated: ${fmtSetting(settings.cameraHeightM, 3)} m",
+          color = RadarGreen,
+          fontSize = 10.sp,
+          fontFamily = FontFamily.Monospace,
+        )
+      }
+
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+          value = heightText,
+          onValueChange = { heightText = it },
+          label = { Text("Camera height above floor (m)") },
+          isError = !heightOk,
+          modifier = Modifier.weight(1f),
+          colors = textFieldColors(),
+          singleLine = true,
+        )
+        OutlinedTextField(
+          value = pitchText,
+          onValueChange = { pitchText = it },
+          label = { Text("Mount tilt down (°, + = down)") },
+          modifier = Modifier.weight(1f),
+          colors = textFieldColors(),
+          singleLine = true,
+        )
+      }
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+          value = hfovText,
+          onValueChange = { hfovText = it },
+          label = { Text("HFOV override (°, 0 = auto)") },
+          modifier = Modifier.weight(1f),
+          colors = textFieldColors(),
+          singleLine = true,
+        )
+        OutlinedTextField(
+          value = vfovText,
+          onValueChange = { vfovText = it },
+          label = { Text("VFOV override (°, 0 = auto)") },
+          modifier = Modifier.weight(1f),
+          colors = textFieldColors(),
+          singleLine = true,
+        )
+      }
+      Text(
+        text = "Effective: h=${fmtSetting(effective.heightM, 3)} m, tilt=${fmtSetting(effective.mountPitchDeg, 1)}°, " +
+          "HFOV=${fmtSetting(effective.hfovDeg, 1)}°, VFOV=${fmtSetting(effective.vfovDeg, 1)}°. " +
+          "Tilt is added to the IMU pitch only after 'Calibrate level'; before that the IMU tilt is used as-is.",
+        color = TextMuted,
+        fontSize = 10.sp,
+        fontFamily = FontFamily.Monospace,
+      )
+
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+          value = trackText,
+          onValueChange = { trackText = it },
+          label = { Text("Track width (m, wheel centre-centre)") },
+          modifier = Modifier.weight(1f),
+          colors = textFieldColors(),
+          singleLine = true,
+        )
+        OutlinedTextField(
+          value = pivotText,
+          onValueChange = { pivotText = it },
+          label = { Text("Pivot min PWM (45-255)") },
+          modifier = Modifier.weight(1f),
+          colors = textFieldColors(),
+          singleLine = true,
+        )
+      }
+      Text(
+        text = "Track width and pivot PWM are sent to the ESP32 (CONFIG) on connect and on save.",
+        color = TextMuted,
+        fontSize = 10.sp,
+      )
+
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text("PROFILE:", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        com.minesafety.roboeye.core.config.PerformanceProfile.entries.forEach { p ->
+          val selected = profile == p
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(3.dp))
+              .background(if (selected) RadarCyan.copy(alpha = 0.25f) else Color(0xFF1E293B))
+              .border(1.dp, if (selected) RadarCyan else Color(0xFF334155), RoundedCornerShape(3.dp))
+              .clickable { profile = p }
+              .padding(horizontal = 8.dp, vertical = 4.dp),
+          ) {
+            Text(
+              text = "${p.label} (AI ${p.maxPerceptionHz.toInt()} Hz)",
+              color = if (selected) RadarCyan else TextMuted,
+              fontSize = 10.sp,
+              fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+              fontFamily = FontFamily.Monospace,
+            )
+          }
+        }
+      }
+
+      Button(
+        onClick = {
+          heightValue?.let { h ->
+          viewModel.saveRoverGeometry(
+            cameraHeightM = h,
+            cameraMountPitchDeg = pitchText.trim().replace(',', '.').toFloatOrNull() ?: settings.cameraMountPitchDeg,
+            hfovOverrideDeg = hfovText.trim().replace(',', '.').toFloatOrNull() ?: settings.cameraHfovOverrideDeg,
+            vfovOverrideDeg = vfovText.trim().replace(',', '.').toFloatOrNull() ?: settings.cameraVfovOverrideDeg,
+            trackWidthM = trackText.trim().replace(',', '.').toFloatOrNull() ?: settings.trackWidthM,
+            pivotMinPwm = pivotText.trim().toIntOrNull() ?: settings.pivotMinPwm,
+            profile = profile,
+          )
+          }
+        },
+        enabled = heightOk,
+        colors = ButtonDefaults.buttonColors(containerColor = RadarCyan),
+        shape = RoundedCornerShape(6.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text(
+          if (heightOk) "SAVE ROVER GEOMETRY (marks height calibrated)" else "ENTER A VALID CAMERA HEIGHT (0.03–2.0 m)",
+          fontFamily = FontFamily.Monospace,
+          fontWeight = FontWeight.Bold,
+          color = Color.Black,
+          fontSize = 11.sp,
+        )
+      }
+    }
+  }
+}
+
+private fun fmtSetting(v: Float, decimals: Int): String =
+  String.format(java.util.Locale.US, "%.${decimals}f", v)
 
 @Composable
 private fun SectionTitle(title: String) {
@@ -1218,3 +2019,4 @@ private fun textFieldColors() = OutlinedTextFieldDefaults.colors(
   focusedTextColor = TextPrimary,
   unfocusedTextColor = TextPrimary,
 )
+

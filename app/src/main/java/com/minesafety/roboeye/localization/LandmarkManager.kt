@@ -164,3 +164,4 @@ class LandmarkManager(
         nextLandmarkId = 1
     }
 }
+

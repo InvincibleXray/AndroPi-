@@ -115,3 +115,4 @@ data class GeometricVisionResult(
     val localPose: com.minesafety.roboeye.localization.LocalPose? = null,
     val mapState: com.minesafety.roboeye.mapping.LocalMapState? = null,
 )
+

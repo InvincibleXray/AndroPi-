@@ -1,7 +1,10 @@
 package com.minesafety.roboeye.localization
 
+import com.minesafety.roboeye.perception.DistanceEstimator
 import com.minesafety.roboeye.core.ImuReading
 import com.minesafety.roboeye.core.model.CameraFrame
+import com.minesafety.roboeye.core.model.CameraGeometry
+import com.minesafety.roboeye.core.model.CommandedMotion
 import com.minesafety.roboeye.core.model.RobotPose
 import com.minesafety.roboeye.mapping.Keyframe
 import com.minesafety.roboeye.vision.GeometryTrustLevel
@@ -42,6 +45,14 @@ class VisualInertialLocalizer(
     override val currentPose: StateFlow<RobotPose> = _currentPose.asStateFlow()
 
     /**
+     * Last forward speed (m/s, + forward) MEASURED by ground-plane odometry, or null when the
+     * last frame gave no metric measurement (no/invalid camera geometry, too few floor points,
+     * tracking lost). Never derived from commanded motion.
+     */
+    val lastMeasuredForwardSpeedMps: Float?
+        get() = motionEstimator.lastMeasuredForwardSpeedMps
+
+    /**
      * Ingests vision results, IMU reading, and optional frame buffer to update rover pose.
      */
     fun update(
@@ -58,6 +69,12 @@ class VisualInertialLocalizer(
         isFreshImu: Boolean,
         frame: CameraFrame? = null,
         keyframes: List<Keyframe> = emptyList(),
+        /** Camera mount geometry; null = unknown → translation is not measured. */
+        cameraGeometry: CameraGeometry? = null,
+        /** Last command sent to the ESP32 (context for ZUPT only), null = unknown. */
+        commandedMotion: CommandedMotion? = null,
+        /** Wall clock (System.currentTimeMillis()) used to age [commandedMotion]. */
+        nowMs: Long = System.currentTimeMillis(),
     ): LocalPose {
         var currentLocal = _localPoseFlow.value
 
@@ -74,6 +91,7 @@ class VisualInertialLocalizer(
         }
 
         // 2. Derive frame-to-frame body relative visual motion
+        val hasFreshImu = isFreshImu && imuReading != null && imuReading.isAvailable
         val visualMotion = motionEstimator.estimate(
             ransacResult = ransacResult,
             foe = foe,
@@ -84,6 +102,13 @@ class VisualInertialLocalizer(
             imageHeight = imageHeight,
             dtSec = dtSec,
             timestampNs = timestampNs,
+            cameraGeometry = cameraGeometry,
+            // Pitch correction relative to the mount tilt, same rule as DistanceEstimator
+            // (un-levelled IMU pitch is absolute and already contains the mount tilt).
+            imuPitchDeg = if (hasFreshImu && cameraGeometry != null) {
+                DistanceEstimator.effectiveCameraPitchDeg(cameraGeometry.mountPitchDeg, imuReading) - cameraGeometry.mountPitchDeg
+            } else null,
+            isRotationCompensated = hasFreshImu,
         )
 
         // 3. Complementary visual-inertial fusion
@@ -94,6 +119,8 @@ class VisualInertialLocalizer(
             isFreshImu = isFreshImu,
             dtSec = dtSec,
             timestampNs = timestampNs,
+            commandedMotion = commandedMotion,
+            nowMs = nowMs,
         )
 
         // 4. Update visual landmark tracking
@@ -135,3 +162,4 @@ class VisualInertialLocalizer(
         landmarkManager.clear()
     }
 }
+

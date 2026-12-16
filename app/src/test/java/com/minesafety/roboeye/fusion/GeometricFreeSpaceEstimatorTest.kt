@@ -66,3 +66,4 @@ class GeometricFreeSpaceEstimatorTest {
         assertEquals(0.0f, freeSpace.center.confidence, 0.001f)
     }
 }
+

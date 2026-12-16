@@ -29,3 +29,4 @@ data class DetectorPerformanceSnapshot(
     val productionRateHz: Float,
     val lastTimestampMs: Long,
 )
+

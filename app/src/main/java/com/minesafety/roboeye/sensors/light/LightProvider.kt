@@ -65,3 +65,4 @@ class PhoneLightSensor(context: Context) : LightProvider, SensorEventListener {
         // No-op
     }
 }
+

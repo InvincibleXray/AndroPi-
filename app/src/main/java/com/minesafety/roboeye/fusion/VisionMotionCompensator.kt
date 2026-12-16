@@ -77,3 +77,4 @@ class VisionMotionCompensator(
         return Pair(compensatedTtc, dampedConfidence)
     }
 }
+

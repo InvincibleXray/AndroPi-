@@ -92,3 +92,4 @@ class RangeVisionCrossCheckTest {
         assertEquals(0.0f, res.confidence, 0.001f)
     }
 }
+

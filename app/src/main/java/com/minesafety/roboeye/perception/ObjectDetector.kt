@@ -21,6 +21,7 @@ interface ObjectDetector : PerceptionEngine, AutoCloseable {
     val modelName: String
     val isLoaded: Boolean
     val preferredBackend: InferenceBackend
+    val activeBackend: InferenceBackend get() = executionReport.backend
     val executionReport: InferenceExecutionReport
 
     fun detect(image: ImageProxy, sensitivity: Float): PerceptionFrameResult
@@ -73,3 +74,4 @@ class SsdMobileNetDetector(
         delegate.close()
     }
 }
+

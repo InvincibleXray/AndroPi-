@@ -55,3 +55,4 @@ data class LocalMapState(
         return "Map: KF=$keyframesCount, LM=$activeLandmarksCount, Occ=$occupiedCellsCount, Free=$freeCellsCount [Conf: ${(mapConfidence * 100).toInt()}%]"
     }
 }
+

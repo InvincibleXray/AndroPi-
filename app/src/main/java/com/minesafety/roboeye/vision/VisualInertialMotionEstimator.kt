@@ -270,3 +270,4 @@ class VisualInertialMotionEstimator(
 
     private fun fmt(v: Float) = String.format(java.util.Locale.US, "%.1f", v)
 }
+

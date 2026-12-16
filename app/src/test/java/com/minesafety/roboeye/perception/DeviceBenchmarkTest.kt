@@ -28,8 +28,8 @@ class DeviceBenchmarkTest {
         var mockTime = 1000L
         val session = DeviceBenchmarkSession(timeProvider = { mockTime })
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 3,
             durationMs = 60_000L,
         )
@@ -65,8 +65,8 @@ class DeviceBenchmarkTest {
         var mockTime = 1000L
         val session = DeviceBenchmarkSession(timeProvider = { mockTime })
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 1,
             durationMs = 60_000L,
         )
@@ -92,8 +92,8 @@ class DeviceBenchmarkTest {
         var mockTime = 1000L
         val session = DeviceBenchmarkSession(timeProvider = { mockTime })
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 1,
             durationMs = 60_000L,
         )
@@ -141,8 +141,8 @@ class DeviceBenchmarkTest {
     fun test5_failedInferenceDoesNotCountAsSuccessfulInference() {
         val session = DeviceBenchmarkSession()
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 1,
         )
         session.onInferenceSuccess(25L, 0) // warmup
@@ -165,8 +165,8 @@ class DeviceBenchmarkTest {
     fun test6_skippedFrameDoesNotCountAsCompletedInference() {
         val session = DeviceBenchmarkSession()
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 1,
         )
         session.onInferenceSuccess(20L, 0) // warmup
@@ -190,8 +190,8 @@ class DeviceBenchmarkTest {
     fun test7_pendingFrameReplacementIsNotCountedAsDetectorFailure() {
         val session = DeviceBenchmarkSession()
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 1,
         )
         session.onInferenceSuccess(20L, 0)
@@ -214,8 +214,8 @@ class DeviceBenchmarkTest {
         var mockTime = 1000L
         val session = DeviceBenchmarkSession(timeProvider = { mockTime })
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 1,
             durationMs = 60_000L,
         )
@@ -242,8 +242,8 @@ class DeviceBenchmarkTest {
         var mockTime = 1000L
         val session = DeviceBenchmarkSession(timeProvider = { mockTime })
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 1,
             durationMs = 60_000L,
         )
@@ -280,20 +280,33 @@ class DeviceBenchmarkTest {
     }
 
     // =========================================================================
-    // 11. YOLO26N missing asset produces NOT_BENCHMARKED, PENDING_ASSET, ASSET_UNAVAILABLE
+    // 11. YOLO26N post-asset readiness produces WARMING_UP, READY, selected==active
     // =========================================================================
     @Test
-    fun test11_yolo26nMissingAssetProducesExpectedStatus() {
+    fun test11_yolo26nPostAssetReadinessProducesExpectedStatus() {
         val session = DeviceBenchmarkSession()
         val report = session.startSession(
             model = DetectorModelId.YOLO26N,
-            activeModel = null,
+            activeModel = DetectorModelId.YOLO26N,
         )
 
-        assertEquals(BenchmarkStatus.NOT_BENCHMARKED, report.benchmarkStatus)
-        assertEquals(ModelReadinessStatus.PENDING_ASSET, report.modelReadiness)
-        assertEquals("ASSET_UNAVAILABLE", report.failureReason)
-        assertNull(report.activeModelId)
+        assertEquals(BenchmarkStatus.WARMING_UP, report.benchmarkStatus)
+        assertEquals(ModelReadinessStatus.READY, report.modelReadiness)
+        assertNull(report.failureReason)
+        assertEquals(DetectorModelId.YOLO26N, report.selectedModelId)
+        assertEquals(DetectorModelId.YOLO26N, report.activeModelId)
+        assertEquals("640x640", report.modelInputResolution)
+
+        // Uninitialized / unavailable session reports NOT_BENCHMARKED with READY metadata readiness
+        val unavailSession = DeviceBenchmarkSession()
+        val unavailReport = unavailSession.startSession(
+            model = DetectorModelId.YOLO26N,
+            activeModel = null,
+        )
+        assertEquals(BenchmarkStatus.NOT_BENCHMARKED, unavailReport.benchmarkStatus)
+        assertEquals(ModelReadinessStatus.READY, unavailReport.modelReadiness)
+        assertEquals("ASSET_UNAVAILABLE", unavailReport.failureReason)
+        assertNull(unavailReport.activeModelId)
     }
 
     // =========================================================================
@@ -303,14 +316,14 @@ class DeviceBenchmarkTest {
     fun test12_failedModelDoesNotActivateAnotherModel() {
         val session = DeviceBenchmarkSession()
         val report = session.startSession(
-            model = DetectorModelId.YOLO11N,
+            model = DetectorModelId.SSD_MOBILENET,
             activeModel = null, // failed
         )
 
         assertEquals(BenchmarkStatus.FAILED, report.benchmarkStatus)
-        assertEquals(DetectorModelId.YOLO11N, report.selectedModelId)
+        assertEquals(DetectorModelId.SSD_MOBILENET, report.selectedModelId)
         assertNull(report.activeModelId)
-        assertFalse(report.activeModelId == DetectorModelId.SSD_MOBILENET)
+        assertFalse(report.activeModelId == DetectorModelId.YOLO26N)
     }
 
     // =========================================================================
@@ -320,8 +333,8 @@ class DeviceBenchmarkTest {
     fun test13_benchmarkResetIsolatesOneModelFromAnother() {
         val session = DeviceBenchmarkSession()
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 1,
         )
         session.onInferenceSuccess(10L, 0)
@@ -374,8 +387,8 @@ class DeviceBenchmarkTest {
     fun test16_zeroSampleBenchmarkIsSafe() {
         val session = DeviceBenchmarkSession()
         val report = session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
         )
 
         assertEquals(0L, report.inferenceSamples)
@@ -393,8 +406,8 @@ class DeviceBenchmarkTest {
     fun test17_insufficientWarmupSamplesHandledSafely() {
         val session = DeviceBenchmarkSession()
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 10,
         )
         // Only 3 warmups before failure
@@ -416,7 +429,7 @@ class DeviceBenchmarkTest {
     fun test18_initializationFailureIsDistinctFromRuntimeFailure() {
         val sessionA = DeviceBenchmarkSession()
         val initFailReport = sessionA.startSession(
-            model = DetectorModelId.YOLO11N,
+            model = DetectorModelId.SSD_MOBILENET,
             activeModel = null,
         )
         assertEquals(BenchmarkStatus.FAILED, initFailReport.benchmarkStatus)
@@ -425,8 +438,8 @@ class DeviceBenchmarkTest {
 
         val sessionB = DeviceBenchmarkSession()
         sessionB.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 1,
         )
         sessionB.onInferenceSuccess(20L, 0) // warmup
@@ -457,8 +470,8 @@ class DeviceBenchmarkTest {
     fun test20_completedInferenceCountCannotExceedInferenceStartCount() {
         val session = DeviceBenchmarkSession()
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 1,
         )
         session.onInferenceStarted()
@@ -480,8 +493,8 @@ class DeviceBenchmarkTest {
     fun test21_jsonSerializationMatchesSchema() {
         val session = DeviceBenchmarkSession()
         session.startSession(
-            model = DetectorModelId.YOLO11N,
-            activeModel = DetectorModelId.YOLO11N,
+            model = DetectorModelId.YOLO26N,
+            activeModel = DetectorModelId.YOLO26N,
             warmupFrames = 1,
         )
         session.onInferenceSuccess(20L, 0)
@@ -502,3 +515,4 @@ class DeviceBenchmarkTest {
         assertTrue(json.contains("\"runId\""))
     }
 }
+

@@ -9,12 +9,6 @@ enum class DetectorModelId(
     val assetFileName: String,
     val isAssetBundled: Boolean,
 ) {
-    YOLO11N(
-        id = "yolo11n",
-        displayName = "YOLO11n",
-        assetFileName = "models/yolo_detector.tflite",
-        isAssetBundled = true,
-    ),
     YOLO26N(
         id = "yolo26n",
         displayName = "YOLO26n",
@@ -33,6 +27,7 @@ enum class DetectorModelId(
     companion object {
         fun fromId(id: String?): DetectorModelId =
             entries.firstOrNull { it.id.equals(id, ignoreCase = true) || it.name.equals(id, ignoreCase = true) }
-                ?: YOLO11N
+                ?: YOLO26N
     }
 }
+

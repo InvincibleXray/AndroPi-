@@ -109,3 +109,4 @@ class SensorFusionEngineTest {
         assertFalse("Stale sensors must not declare clear ahead", fused.isClearAhead)
     }
 }
+

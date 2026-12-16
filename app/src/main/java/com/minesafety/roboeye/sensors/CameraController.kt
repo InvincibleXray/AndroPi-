@@ -100,6 +100,12 @@ class CameraController(private val context: Context, private val logbook: Logboo
     get() = perceptionMailbox.onFrameSkipped
     set(value) { perceptionMailbox.onFrameSkipped = value }
 
+  var onPerceptionInferenceStarted: (() -> Unit)?
+    get() = perceptionMailbox.onInferenceStarted
+    set(value) { perceptionMailbox.onInferenceStarted = value }
+
+  @Volatile var onPerceptionFrameSubmitted: (() -> Unit)? = null
+
   init {
     perceptionMailbox.onError = { e ->
       logbook.warn(TAG, "Phone perception pass failed: ${e.message}")
@@ -375,7 +381,14 @@ class CameraController(private val context: Context, private val logbook: Logboo
         plane.buffer.rewind()
         targetBuf.flip()
 
-        val monotonicTimestampNs = android.os.SystemClock.elapsedRealtimeNanos()
+        // F8: prefer the sensor exposure timestamp over "analysis time" (which lags exposure by
+        // the pipeline/JPEG delay and skews IMU<->camera sync). Used only if it is on the
+        // elapsedRealtimeNanos() base (same as IMU SensorEvent timestamps on most devices);
+        // devices reporting another base (uptime/unknown) fall back to the old behaviour.
+        val monotonicTimestampNs = CameraFrameTimestamp.select(
+          imageTimestampNs = image.imageInfo.timestamp,
+          elapsedRealtimeNs = android.os.SystemClock.elapsedRealtimeNanos(),
+        )
         val camFrame = com.minesafety.roboeye.core.model.CameraFrame(
           sequenceNumber = frameSeq,
           timestampNs = monotonicTimestampNs,
@@ -409,6 +422,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
           frameWidth = image.width,
           frameHeight = image.height,
         )
+        onPerceptionFrameSubmitted?.invoke()
         perceptionMailbox.submit(snapshot)
       }
     } catch (e: Exception) {
@@ -491,5 +505,28 @@ class CameraController(private val context: Context, private val logbook: Logboo
   private companion object {
     const val TAG = "Camera"
     const val FPS_WINDOW = 8
+  }
+}
+
+/**
+ * F8: picks the camera frame timestamp used for IMU/camera fusion.
+ *
+ * Returns [imageTimestampNs] (sensor exposure time) when it is plausibly on the
+ * `SystemClock.elapsedRealtimeNanos()` time base, i.e. positive and within [maxSkewNs]
+ * (default 1 s) of [elapsedRealtimeNs]; otherwise returns [elapsedRealtimeNs] (previous
+ * behaviour: analysis time). A different base (e.g. uptimeMillis-based or unknown source)
+ * typically differs by far more than 1 s once the device has slept, so it falls back.
+ */
+object CameraFrameTimestamp {
+  const val DEFAULT_MAX_SKEW_NS = 1_000_000_000L
+
+  fun select(
+    imageTimestampNs: Long,
+    elapsedRealtimeNs: Long,
+    maxSkewNs: Long = DEFAULT_MAX_SKEW_NS,
+  ): Long {
+    if (imageTimestampNs <= 0L) return elapsedRealtimeNs
+    val skew = imageTimestampNs - elapsedRealtimeNs
+    return if (skew in -maxSkewNs..maxSkewNs) imageTimestampNs else elapsedRealtimeNs
   }
 }

@@ -29,3 +29,4 @@ interface VisionPipeline {
     /** Processes a single camera frame and outputs spatial observations. */
     fun processFrame(frame: CameraFrame): VisionOutput
 }
+

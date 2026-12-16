@@ -86,3 +86,4 @@ class SensorValidator(
         previousRanges.clear()
     }
 }
+

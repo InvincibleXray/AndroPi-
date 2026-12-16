@@ -42,3 +42,4 @@ interface RobotTransport {
     /** Closes the transport link. */
     fun close()
 }
+

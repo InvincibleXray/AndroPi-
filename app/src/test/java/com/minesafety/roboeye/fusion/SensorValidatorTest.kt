@@ -79,3 +79,4 @@ class SensorValidatorTest {
         assertFalse(validator.isVisionFresh(400L, now)) // 600ms age > 500ms
     }
 }
+

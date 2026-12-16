@@ -13,6 +13,14 @@ enum class PerformanceProfile(
     val maxVisionHz: Float,
     val enableYoloByDefault: Boolean,
     val bufferPoolSize: Int,
+    /** Operator-facing name shown in Settings ("Lite" / "Balanced" / "Power"). */
+    val label: String,
+    /**
+     * Upper bound for on-device AI (YOLO) inference rate, applied to
+     * `CameraController.maxPerceptionHz` by `RoboEyeController.applySettings`.
+     * Model input size is NOT changed by the profile (yet).
+     */
+    val maxPerceptionHz: Float,
 ) {
     /** MediaTek Helio A22 / 2 GB RAM (Redmi 6A). Minimal allocations, 360p resolution, headless preview, no YOLO. */
     LOW_END(
@@ -23,6 +31,8 @@ enum class PerformanceProfile(
         maxVisionHz = 10.0f,
         enableYoloByDefault = false,
         bufferPoolSize = 2,
+        label = "Lite",
+        maxPerceptionHz = 2.0f,
     ),
 
     /** Mid-range hardware (Snapdragon 600/700 series, 4-6 GB RAM). */
@@ -34,6 +44,8 @@ enum class PerformanceProfile(
         maxVisionHz = 12.0f,
         enableYoloByDefault = false,
         bufferPoolSize = 4,
+        label = "Balanced",
+        maxPerceptionHz = 4.0f,
     ),
 
     /** High-tier hardware (Snapdragon 8 Gen / Dimensity 9000+, 8+ GB RAM). */
@@ -45,7 +57,15 @@ enum class PerformanceProfile(
         maxVisionHz = 20.0f,
         enableYoloByDefault = true,
         bufferPoolSize = 6,
-    ),
+        label = "Power",
+        maxPerceptionHz = 10.0f,
+    );
+
+    companion object {
+        /** Persisted-name lookup; unknown / missing values fall back to [BALANCED]. */
+        fun fromName(name: String?): PerformanceProfile =
+            entries.firstOrNull { it.name == name } ?: BALANCED
+    }
 }
 
 /**
@@ -65,3 +85,4 @@ data class RoverBrainConfig(
     val maxFeatureCount: Int = 150,
     val visionFps: Float = 10.0f,
 )
+

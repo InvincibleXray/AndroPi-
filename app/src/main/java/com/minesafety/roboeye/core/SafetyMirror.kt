@@ -85,3 +85,4 @@ object SafetyMirror {
 
   private fun fmt(v: Float): String = String.format(java.util.Locale.US, "%.2f", v)
 }
+

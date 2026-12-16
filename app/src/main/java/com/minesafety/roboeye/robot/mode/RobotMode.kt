@@ -19,3 +19,4 @@ enum class RobotMode(val modeId: Int, val label: String, val allowsAutonomousMot
     /** MODE 5 — Search / Explore (frontier exploration in unmapped space). */
     SEARCH_EXPLORE(5, "MODE 5 — Search / Explore", true),
 }
+

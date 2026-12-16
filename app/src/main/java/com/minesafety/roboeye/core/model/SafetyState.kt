@@ -22,7 +22,23 @@ data class SafetyState(
     val reasons: List<String> = emptyList(),
     val minObstacleDistanceM: Float? = null,
     val evaluatedAtMs: Long = System.currentTimeMillis(),
+    val telemetryTimestampMs: Long? = null,
+    /**
+     * Directional proximity stop: an obstacle is close IN FRONT, so forward motion (v > 0) is
+     * blocked while reverse and turn-in-place stay allowed (the rover can back away). This is
+     * deliberately NOT an emergency stop: an E-stop would also block reverse (deadlock at a wall).
+     */
+    val forwardBlocked: Boolean = false,
+    /** Extra cap for forward speed only (e.g. side obstacle very close). */
+    val forwardSpeedLimitMps: Float = Float.MAX_VALUE,
 ) {
+    /** Applies the directional forward limits; never changes reverse or angular motion. */
+    fun limitForward(linearMps: Float): Float {
+        if (linearMps <= 0f) return linearMps
+        if (forwardBlocked) return 0f
+        return minOf(linearMps, forwardSpeedLimitMps)
+    }
+
     companion object {
         val NOMINAL = SafetyState(
             level = SafetyLevel.NOMINAL,
@@ -32,3 +48,4 @@ data class SafetyState(
         )
     }
 }
+

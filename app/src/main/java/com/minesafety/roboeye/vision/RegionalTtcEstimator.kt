@@ -116,3 +116,4 @@ class RegionalTtcEstimator(
         return SectorTtc(name, median, minTtc, risk, ttcValues.size)
     }
 }
+

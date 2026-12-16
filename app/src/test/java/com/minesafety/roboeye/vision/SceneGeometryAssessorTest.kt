@@ -77,3 +77,4 @@ class SceneGeometryAssessorTest {
         assertEquals(GeometryTrustLevel.UNTRUSTED, assessment.trustLevel)
     }
 }
+
