@@ -5,7 +5,7 @@
 
 /**
  * ============================================================================
- * SIH26007 ROVER BRAIN — ESP32 CONTROLLER CONFIGURATION
+ * ANDROPI — ESP32 ROVER CONTROLLER CONFIGURATION
  * ============================================================================
  * Centralized hardware configuration, pin mapping, safety parameters,
  * and modular feature enablement flags.
@@ -13,7 +13,7 @@
  */
 
 // Firmware Identification
-#define FIRMWARE_NAME       "SIH26007-ROVER-ESP32"
+#define FIRMWARE_NAME       "ANDROPI-ROVER-ESP32"
 #define FIRMWARE_VERSION    "1.2.0"
 #define PROTOCOL_VERSION    "1.2"   // 1.1 = DRIVE{v,w,ttl_ms}, CONFIG, E-stop latch; 1.2 = sensor auto-detect (CAPS, GET_CAPS, SENSOR_ENABLE); all 1.0 commands still accepted
 

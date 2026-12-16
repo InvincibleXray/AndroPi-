@@ -1,7 +1,7 @@
-# SIH26007 Rover Brain — ESP32 Hardware & Motor Controller
+# AndroPi — ESP32 Hardware & Motor Controller
 
 ## 1. Overview
-This directory contains the production ESP32 firmware for the SIH26007 Autonomous Rover chassis. The ESP32 interfaces directly with an onboard **TB6612FNG dual H-bridge motor driver** to execute arbitrated motion commands dispatched from the Android Rover Brain over Wi-Fi TCP (port 8080) or USB-OTG Serial.
+This directory contains the production ESP32 firmware for the AndroPi autonomous rover chassis. The ESP32 interfaces directly with an onboard **TB6612FNG dual H-bridge motor driver** to execute arbitrated motion commands dispatched from the AndroPi Android app over Wi-Fi TCP (port 8080) or USB-OTG Serial.
 
 Optional sensors (firmware 1.2): HC-SR04 ultrasonic, VL53L0X ToF, quadrature wheel encoders and an MPU6050 IMU are **auto-detected at runtime** (`sensors/sensor_hub.cpp`). Every sensor starts **OFF**; the operator turns it ON from the app (SENSORS card), and the choice is stored in NVS. An absent or OFF sensor sends no telemetry field (never a fake value).
 

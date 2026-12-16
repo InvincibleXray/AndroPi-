@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The Mine Safety Rover backend runs on the mine LAN over plain HTTP/WS
+  The optional AndroPi backend runs on the local LAN over plain HTTP/WS
   (http://<host>:8000, ws://<host>:8000) and the operator types that host into
   Settings at deploy time, so it can be any private address.
 

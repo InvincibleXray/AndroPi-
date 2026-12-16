@@ -1,8 +1,8 @@
 name: Android APK release
 
 # push to main -> unit tests + debug APK (artifact only)
-# push a tag like v1.2.0 -> same, plus a GitHub Release with RoboBrain-debug.apk attached.
-# README's "Download APK" button points at releases/latest/download/RoboBrain-debug.apk.
+# push a tag like v1.3.0 -> same, plus a GitHub Release with AndroPi-debug.apk attached.
+# README's "Download APK" button points at releases/latest/download/AndroPi-debug.apk.
 on:
   push:
     branches: [main]
@@ -57,16 +57,16 @@ jobs:
           done
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk RoboBrain-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk AndroPi-debug.apk
 
       - uses: actions/upload-artifact@v5
         with:
-          name: RoboBrain-debug-apk
-          path: RoboBrain-debug.apk
+          name: AndroPi-debug-apk
+          path: AndroPi-debug.apk
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: RoboBrain-debug.apk
+          files: AndroPi-debug.apk
           generate_release_notes: true

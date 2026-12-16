@@ -1,0 +1,301 @@
+package io.github.invinciblexray.andropi.localization
+
+import io.github.invinciblexray.andropi.core.model.CameraGeometry
+import io.github.invinciblexray.andropi.vision.FlowVector
+import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
+import io.github.invinciblexray.andropi.vision.ImuRotationCompensator
+import io.github.invinciblexray.andropi.vision.MotionState
+import io.github.invinciblexray.andropi.vision.RansacResult
+import io.github.invinciblexray.andropi.vision.RobustFoeEstimator
+import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.max
+import kotlin.math.tan
+
+/**
+ * One frame-to-frame ground-plane odometry measurement.
+ */
+data class GroundPlaneOdometryResult(
+    /** Measured forward displacement of the camera along the floor, metres (+ = forward). */
+    val forwardDisplacementM: Float,
+    /** Ground points that agreed with the robust median. */
+    val inlierCount: Int,
+    /** Ground points that passed the below-horizon / range tests. */
+    val groundPointCount: Int,
+    /** Robust spread (scaled MAD) of the agreeing per-point displacements, metres. */
+    val spreadM: Float,
+    /** Measurement quality in [0, 1]. Does NOT include the uncalibrated-geometry penalty. */
+    val confidence: Float,
+    /** True when the [CameraGeometry] used was operator-calibrated. */
+    val isGeometryCalibrated: Boolean,
+)
+
+/**
+ * Metric forward odometry from optical flow of floor points (monocular, no depth sensor).
+ *
+ * For a pinhole camera at height h above a flat floor, pitched down by θ (no roll), a floor
+ * point imaged at row y has declination δ = θ + atan((y - cy) / fy) below the horizon and lies
+ * at horizontal forward distance Z = h / tan(δ) (independent of x). Tracking the same point in two
+ * frames gives Z_prev - Z_curr = forward camera displacement. A robust median over many points
+ * rejects features that are not on the floor (walls, boxes, moving objects).
+ *
+ * Assumptions (documented, not verified on hardware):
+ * - The analysed image is upright, as the rest of the vision pipeline already assumes:
+ *   x grows to the right, y grows downwards, principal point at the image centre.
+ * - The flow vectors are already rotation-compensated (gyro). Without compensation, pitch
+ *   wobble looks like forward motion, so the confidence is reduced.
+ * - The floor is flat and the camera has negligible roll.
+ * - IMU pitch is the mount-calibrated dynamic tilt (positive = camera looking further down,
+ *   same sign as [CameraGeometry.mountPitchDeg]). Values larger than
+ *   [MAX_IMU_PITCH_CORRECTION_DEG] are treated as "not calibrated" and ignored.
+ *
+ * This is a measurement: if it cannot be made, callers must treat translation as unknown,
+ * never substitute a nominal speed.
+ */
+object GroundPlaneOdometry {
+    const val MIN_DECLINATION_DEG = 5.0f
+    const val MAX_DECLINATION_DEG = 85.0f
+    const val MAX_GROUND_RANGE_M = 6.0f
+    const val MIN_GROUND_POINTS = 6
+    const val MAX_PLAUSIBLE_SPEED_MPS = 1.5f
+    const val MAX_IMU_PITCH_CORRECTION_DEG = 15.0f
+    const val UNCOMPENSATED_CONFIDENCE_SCALE = 0.6f
+
+    private const val MAD_TO_SIGMA = 1.4826f
+    private const val MIN_SIGMA_M = 0.003f
+    private const val OUTLIER_SIGMAS = 3.0f
+    private const val MIN_INLIER_FRACTION = 0.5f
+    private const val MAX_RELATIVE_SPREAD = 0.5f
+    private const val ABSOLUTE_SPREAD_FLOOR_M = 0.01f
+    private const val FULL_CONFIDENCE_POINTS = 15.0f
+
+    /**
+     * Returns the measured forward displacement for one frame pair, or null when the
+     * measurement is not possible / not trustworthy (too few floor points, disagreement,
+     * implausible speed).
+     */
+    fun estimate(
+        vectors: List<FlowVector>,
+        geometry: CameraGeometry,
+        imuPitchDeg: Float?,
+        imageWidth: Int,
+        imageHeight: Int,
+        dtSec: Float,
+        isRotationCompensated: Boolean,
+    ): GroundPlaneOdometryResult? {
+        if (imageWidth <= 0 || imageHeight <= 0) return null
+        if (!(geometry.heightM > 0f) || !(dtSec > 0f)) return null
+        if (vectors.size < MIN_GROUND_POINTS) return null
+
+        val fy = geometry.focalPxY(imageHeight)
+        if (!fy.isFinite() || fy <= 0f) return null
+        val cy = imageHeight / 2.0f
+
+        val pitchCorrectionDeg = if (imuPitchDeg != null && imuPitchDeg.isFinite() &&
+            abs(imuPitchDeg) <= MAX_IMU_PITCH_CORRECTION_DEG
+        ) imuPitchDeg else 0.0f
+        val basePitchRad = Math.toRadians((geometry.mountPitchDeg + pitchCorrectionDeg).toDouble())
+        val minDeclRad = Math.toRadians(MIN_DECLINATION_DEG.toDouble())
+        val maxDeclRad = Math.toRadians(MAX_DECLINATION_DEG.toDouble())
+        val heightM = geometry.heightM.toDouble()
+
+        val displacements = ArrayList<Float>(vectors.size)
+        for (v in vectors) {
+            if (!v.isValid) continue
+            val declPrev = basePitchRad + atan(((v.prevY - cy) / fy).toDouble())
+            val declCurr = basePitchRad + atan(((v.currY - cy) / fy).toDouble())
+            // Only points clearly below the horizon can be floor points.
+            if (declPrev < minDeclRad || declCurr < minDeclRad) continue
+            if (declPrev > maxDeclRad || declCurr > maxDeclRad) continue
+            val zPrev = heightM / tan(declPrev)
+            val zCurr = heightM / tan(declCurr)
+            if (zPrev > MAX_GROUND_RANGE_M || zCurr > MAX_GROUND_RANGE_M) continue
+            val d = (zPrev - zCurr).toFloat()
+            if (d.isFinite()) displacements.add(d)
+        }
+        if (displacements.size < MIN_GROUND_POINTS) return null
+
+        val firstMedian = median(displacements)
+        val mad = median(displacements.map { abs(it - firstMedian) })
+        val sigma = (MAD_TO_SIGMA * mad).coerceAtLeast(MIN_SIGMA_M)
+        val inliers = displacements.filter { abs(it - firstMedian) <= OUTLIER_SIGMAS * sigma }
+        if (inliers.size < MIN_GROUND_POINTS) return null
+        val inlierFraction = inliers.size.toFloat() / displacements.size
+        if (inlierFraction < MIN_INLIER_FRACTION) return null
+
+        val estimateM = median(inliers)
+        val spreadM = MAD_TO_SIGMA * median(inliers.map { abs(it - estimateM) })
+        // Agreement test: floor points must agree on one forward step.
+        if (spreadM > max(MAX_RELATIVE_SPREAD * abs(estimateM), ABSOLUTE_SPREAD_FLOOR_M)) return null
+
+        val speedMps = abs(estimateM) / dtSec
+        if (!speedMps.isFinite() || speedMps > MAX_PLAUSIBLE_SPEED_MPS) return null
+
+        val countFactor = (inliers.size / FULL_CONFIDENCE_POINTS).coerceIn(0.4f, 1.0f)
+        val relativeSpread = (spreadM / max(abs(estimateM), ABSOLUTE_SPREAD_FLOOR_M)).coerceIn(0.0f, 1.0f)
+        val agreementFactor = 1.0f - 0.5f * relativeSpread
+        val compensationFactor = if (isRotationCompensated) 1.0f else UNCOMPENSATED_CONFIDENCE_SCALE
+        val confidence = (inlierFraction * countFactor * agreementFactor * compensationFactor).coerceIn(0.0f, 1.0f)
+
+        return GroundPlaneOdometryResult(
+            forwardDisplacementM = estimateM,
+            inlierCount = inliers.size,
+            groundPointCount = displacements.size,
+            spreadM = spreadM,
+            confidence = confidence,
+            isGeometryCalibrated = geometry.isCalibrated,
+        )
+    }
+
+    private fun median(values: List<Float>): Float {
+        if (values.isEmpty()) return 0.0f
+        val sorted = values.sorted()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 0) (sorted[mid - 1] + sorted[mid]) / 2.0f else sorted[mid]
+    }
+}
+
+/**
+ * Derives frame-to-frame body-relative visual displacement and rotation from
+ * RANSAC consensus inliers and rotation-compensated flow.
+ *
+ * Translation is only reported when it is MEASURED by [GroundPlaneOdometry] (requires a
+ * [CameraGeometry]). Otherwise translation is unknown: deltaX = deltaY = 0 with
+ * translationConfidence = 0 and [MonocularScaleState.SCALE_UNKNOWN]. There is no nominal
+ * crawl speed and no assumed ground distance (safety rule: predicted motion is not measured).
+ * Rotation (yaw) is still estimated from the horizontal consensus flow.
+ */
+class VisualMotionEstimator(
+    private val focalLengthScale: Float = 0.85f,
+    private val minInliersForMotion: Int = 3,
+    /** Translation confidence multiplier while the camera height is not operator-calibrated. */
+    private val uncalibratedTranslationConfidenceScale: Float = 0.35f,
+) {
+
+    /** Last ground-plane measurement (null when none could be made for the last frame). */
+    @Volatile
+    var lastGroundPlaneResult: GroundPlaneOdometryResult? = null
+        private set
+
+    /** Last measured forward speed in m/s (+ forward), or null when not measured. */
+    @Volatile
+    var lastMeasuredForwardSpeedMps: Float? = null
+        private set
+
+    /**
+     * Estimates frame-to-frame relative motion in rover body coordinates.
+     *
+     * @param cameraGeometry mount geometry; null = unknown → translation not measured.
+     * @param imuPitchDeg fresh, mount-calibrated IMU pitch (null when unavailable).
+     * @param isRotationCompensated true when [compensatedFlow] had gyro compensation applied.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun estimate(
+        ransacResult: RansacResult,
+        foe: RobustFoeEstimator.FoeResult,
+        compensatedFlow: ImuRotationCompensator.CompensatedFlow,
+        motionState: MotionState,
+        geometryTrust: GeometryTrustLevel,
+        imageWidth: Int,
+        imageHeight: Int,
+        dtSec: Float,
+        timestampNs: Long,
+        cameraGeometry: CameraGeometry? = null,
+        imuPitchDeg: Float? = null,
+        isRotationCompensated: Boolean = false,
+    ): VisualRelativeMotion {
+        val inliers = ransacResult.inliers
+        if (inliers.size < minInliersForMotion || motionState == MotionState.VISUAL_TRACKING_LOST || motionState == MotionState.UNKNOWN) {
+            lastGroundPlaneResult = null
+            lastMeasuredForwardSpeedMps = null
+            return VisualRelativeMotion(
+                timestampNs = timestampNs,
+                deltaXM = 0f,
+                deltaYM = 0f,
+                deltaYawRad = 0f,
+                translationConfidence = 0f,
+                rotationConfidence = 0f,
+                overallConfidence = 0f,
+                scaleState = MonocularScaleState.SCALE_UNKNOWN,
+                isValid = false,
+            )
+        }
+
+        val fx = (imageWidth * focalLengthScale).coerceAtLeast(100f)
+        val boundedDt = dtSec.coerceIn(0.02f, 0.5f)
+
+        // 1. Visual delta yaw: negative horizontal displacement divided by focal length
+        val deltaYawRad = (-(ransacResult.consensusDx / fx)).coerceIn(-0.5f, 0.5f)
+
+        // 2. Ground-plane odometry (the only source of metric translation).
+        //    UNTRUSTED scene geometry → do not attempt (scale unknown).
+        val ground = if (cameraGeometry != null && geometryTrust != GeometryTrustLevel.UNTRUSTED) {
+            GroundPlaneOdometry.estimate(
+                vectors = compensatedFlow.compensatedVectors,
+                geometry = cameraGeometry,
+                imuPitchDeg = imuPitchDeg,
+                imageWidth = imageWidth,
+                imageHeight = imageHeight,
+                dtSec = boundedDt,
+                isRotationCompensated = isRotationCompensated,
+            )
+        } else null
+        lastGroundPlaneResult = ground
+        lastMeasuredForwardSpeedMps = ground?.let { it.forwardDisplacementM / boundedDt }
+
+        val groundScaleState = when {
+            ground == null -> MonocularScaleState.SCALE_UNKNOWN
+            ground.isGeometryCalibrated && geometryTrust == GeometryTrustLevel.TRUSTED -> MonocularScaleState.SCALE_ESTIMATED
+            else -> MonocularScaleState.SCALE_UNRELIABLE
+        }
+
+        // 3. Translational displacement
+        var deltaX = 0.0f
+        // Lateral displacement is not measured by ground-plane odometry → 0 (unknown, not invented).
+        val deltaY = 0.0f
+        var transConf = 0.0f
+        var scaleState = MonocularScaleState.SCALE_UNKNOWN
+
+        if (motionState == MotionState.STATIONARY) {
+            // Vision classified the scene as static (no flow): zero displacement is observed,
+            // independent of metric scale.
+            deltaX = 0f
+            transConf = 0.90f
+            scaleState = groundScaleState
+        } else if (ground != null) {
+            deltaX = ground.forwardDisplacementM
+            val calibrationFactor = if (ground.isGeometryCalibrated) 1.0f else uncalibratedTranslationConfidenceScale
+            val trustFactor = if (geometryTrust == GeometryTrustLevel.TRUSTED) 1.0f else 0.6f
+            val directionConflict =
+                (motionState == MotionState.FORWARD_TRANSLATION && deltaX < -DIRECTION_EPS_M) ||
+                    (motionState == MotionState.BACKWARD_TRANSLATION && deltaX > DIRECTION_EPS_M)
+            val directionFactor = if (directionConflict) 0.5f else 1.0f
+            transConf = (ground.confidence * calibrationFactor * trustFactor * directionFactor).coerceIn(0.0f, 1.0f)
+            scaleState = groundScaleState
+        } else {
+            // Translation could not be measured: unknown, NOT a nominal crawl.
+            deltaX = 0f
+            transConf = 0f
+            scaleState = MonocularScaleState.SCALE_UNKNOWN
+        }
+
+        val rotConf = (ransacResult.inlierRatio * compensatedFlow.confidenceMultiplier).coerceIn(0.1f, 1.0f)
+        val overallConf = (transConf * 0.5f + rotConf * 0.5f).coerceIn(0.0f, 1.0f)
+
+        return VisualRelativeMotion(
+            timestampNs = timestampNs,
+            deltaXM = deltaX,
+            deltaYM = deltaY,
+            deltaYawRad = deltaYawRad,
+            translationConfidence = transConf,
+            rotationConfidence = rotConf,
+            overallConfidence = overallConf,
+            scaleState = scaleState,
+            isValid = true,
+        )
+    }
+
+    private companion object {
+        const val DIRECTION_EPS_M = 0.005f
+    }
+}

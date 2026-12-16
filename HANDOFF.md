@@ -1,10 +1,10 @@
-# Robo Brain — HANDOFF (current status + next tasks)
+# AndroPi — HANDOFF (current status + next tasks)
 
 > Pehle [`CONTEXT.md`](CONTEXT.md) padho (stable rules + decisions). Ye file batati hai **abhi kahan hain aur aage kya karna hai.**
 > **Har session ke end par is file ko update karna mandatory hai** (neeche "Session log" mein entry + task status).
 
 **Last updated:** 2026-12-16 · **By:** Claude Code
-**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App version **1.2.0**, firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
+**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (local, push pending). Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
 **Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md)
 
 ---
@@ -24,6 +24,7 @@
 | P0 + P1 (core hygiene + sensor auto-detect/ON-OFF) | ✅ Code-complete, **uncommitted** (2026-12-16) | `reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md` |
 | Unit tests after P0+P1 | ✅ **481 pass / 0 fail** (2026-12-16) | `./gradlew testDebugUnitTest assembleDebug` |
 | Debug APK (P0+P1) | ✅ `releases/p0-p1-sensors-1/app-debug.apk` (≈63 MB, gitignored) | `assembleDebug` |
+| AndroPi rename + APK 1.3.0 | ✅ `releases/andropi-1.3.0/AndroPi-debug.apk` (local commit, push pending) | `assembleDebug` |
 | Firmware compile | ❌ **Nahi hua** (arduino-cli / compiler nahi). User Arduino IDE se compile + flash kare | — |
 | Physical tests | ❌ Koi nahi | section 4 |
 
@@ -51,7 +52,7 @@ Test command repo root se: `./gradlew testDebugUnitTest --tests "*<TestClass>*"`
 |---|---|---|---|---|
 | **F1** | **Safety hole: stationary bootstrap** unknown ko 1.8 m tak FREE na maane. Bina real depth ke max ~0.5 m "creep zone", aur creep speed bahut kam | `vision/GeometricVisionPipeline.kt:220-257`, `StationaryPerceptionBootstrapTest.kt` | Naya test: 0.4 m par texture wali deewar → bootstrap goal accept na kare / 0.5 m se aage FREE na ho. Purana test intent ke saath update (delete nahi) | ✅ code + tests (physical G3 pending) |
 | **F2** | **ZUPT bug:** accel ≈ 0 ko "ruka hua" na maano. Stationary tabhi jab last motor command STOP ho aur visual flow ≈ 0 | `localization/PoseComplementaryFilter.kt:40-43, 80-83`, `PoseComplementaryFilterTest.kt` | Test: constant-speed forward (accel≈0, gyro≈0, valid visual motion) → pose badhta rahe. Test: STOP + no flow → pose fixed | ✅ code + tests |
-| **F3** | **Camera params Settings mein:** camera height, mount tilt, HFOV/VFOV (default `HardwareCapabilityManager` se). Hardcoded `0.95f / 68f / 52f` hatao | `core/RoboEyeController.kt:375-377`, `perception/DistanceEstimator.kt`, `core/SettingsStore.kt` (NodeSettings), Settings UI | Test: height 0.15 m par distance estimate geometry ke hisaab se sahi. Settings persist hon | ✅ code + tests + Settings UI (physical G2 pending) |
+| **F3** | **Camera params Settings mein:** camera height, mount tilt, HFOV/VFOV (default `HardwareCapabilityManager` se). Hardcoded `0.95f / 68f / 52f` hatao | `core/AndroPiController.kt:375-377`, `perception/DistanceEstimator.kt`, `core/SettingsStore.kt` (NodeSettings), Settings UI | Test: height 0.15 m par distance estimate geometry ke hisaab se sahi. Settings persist hon | ✅ code + tests + Settings UI (physical G2 pending) |
 | **F4** | **Track width ek jagah se:** app (`DifferentialDriveController`, `NavigationWorldModel`) aur firmware (`ROVER_TRACK_WIDTH_M`) same value | listed files + `esp32_controller/firmware/config.h` | **Blocked: user physical naap de** (open question 2) | 🟡 configurable (Settings → CONFIG → firmware); **physical naap pending** |
 | **F5** | **`DRIVE{v,w,seq}` command:** `RoverCommandSender` ek command mein v aur ω bheje. Firmware `applyMotion(v,ω)` use kare. Pivot ke liye alag min PWM (config, default ~100, user tune karega). Legacy commands chalte rahein | `nav/transport/RoverCommandSender.kt:76-85`, `bridge/BridgeCodec.kt`, `esp32_controller/firmware/rover_esp32_firmware.ino` (`processCommand`), `config.h` | `TransportAndProtocolTest`, `ManualSpeedMappingTest` pass (64/128/255 preserve). Naya test: arc command mein v aur ω dono jaayein. Firmware compile (agar `arduino-cli` hai) | ✅ app + tests; ⚠️ firmware **compile nahi hua** (G1 pending) |
 | **F6** | **YOLO → safety:** `semanticObjects` mein se jo robot ke corridor (±track/2 + margin) mein X m ke andar ho → slow/stop. Person ke liye bada margin | `nav/safety/NavigationSafetyGate.kt` ya `nav/avoidance/LocalObstacleAvoidance.kt`, `nav/model/ObjectWorldProjection.kt` | Test: corridor mein person 0.8 m → STOP; corridor ke bahar → no effect. **F3 ke baad karo** (sahi distance chahiye) | ✅ code + tests (G5 pending) |
@@ -71,7 +72,7 @@ Extra (2026-12-15): **F10** ground-plane odometry (fake 0.20 m/s crawl hataya) �
 - `WifiTransport/UsbTransport.sendCommand` legacy helpers → DRIVE
 - Halka flight recorder (camera meta + IMU + commands) → offline debugging
 - Depth model (Power mode, Mi 11X) + virtual laser scan
-- `RoboEyeController` se nav loop ko alag class mein nikaalna
+- `AndroPiController` se nav loop ko alag class mein nikaalna
 - Follow-me (YOLO person + tracker)
 
 ---
@@ -114,6 +115,13 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Next: ...
 - Blockers / questions: ...
 ```
+
+### 2026-12-16 (e) — Claude Code
+- Kiya: User decision se naam **AndroPi**. Package `com.minesafety.roboeye` → `io.github.invinciblexray.andropi` (namespace + applicationId, main + test folders `git mv`), classes `RoboEye*` → `AndroPi*` (Controller, Service, ViewModel, Screen, App, Tab, Theme), app label / notification / log export / UI header "AndroPi", settings DataStore `andropi_settings`, node id `ANDROPI_NODE`, `rootProject.name`. Firmware comments, `FIRMWARE_NAME` aur boot message se SIH26007 hataya (protocol keys same). APK asset `AndroPi-debug.apk` (workflow + README). Version **1.3.0** (versionCode 3). Backend discovery wire value `"sih26007"` jaan-boojhkar rakha (comment ke saath). Purane `reports/` aur is HANDOFF ka purana log history ke liye unchanged.
+- Asar: `applicationId` badla → phone par naya app; purana "Robo Eye" alag rahega, Settings dobara daalni hongi.
+- Tests: `./gradlew testDebugUnitTest assembleDebug` → **481 pass / 0 fail**. APK `releases/andropi-1.3.0/AndroPi-debug.apk` (label AndroPi, package `io.github.invinciblexray.andropi.debug`, 1.3.0).
+- Git: sirf local commit. **Push user karega** (`git push origin main`, phir release ke liye `git tag -a v1.3.0` + `git push origin v1.3.0`).
+- Physical: none.
 
 ### 2026-12-16 (d) — Claude Code
 - Kiya: User ke kehne par code ko GitHub repo `InvincibleXray/AndroPi-` ke layout mein convert kiya: `Robo Brain Restored/*` → repo root (`app/`, `gradle/`, `esp32_controller/` ...). Leftover build caches Recycle Bin mein. Wi-Fi credentials `config.h` se `esp32_controller/firmware/secrets.h` (gitignored) mein; repo mein sirf `secrets.example.h`. `README.md` (Hinglish, **Download APK** button → `releases/latest/download/RoboBrain-debug.apk`) + `.github/workflows/android-release.yml` (`v*` tag → tests + APK → GitHub Release). App version 1.0.0-roboeye → **1.2.0** (versionCode 2).

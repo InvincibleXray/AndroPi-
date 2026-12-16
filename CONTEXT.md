@@ -1,4 +1,6 @@
-# Robo Brain — Project Context (sabhi AI agents ke liye)
+# AndroPi — Project Context (sabhi AI agents ke liye)
+
+> **Naam (2026-12-16, user decision):** project / app ka naam **AndroPi** (Android + Raspberry Pi). Package `io.github.invinciblexray.andropi`. Purane naam "Robo Eye" / "Robo Brain" / `com.minesafety.roboeye` / SIH26007 hata diye (sirf purani `reports/` mein history ke taur par hain). Backend discovery ka wire value `"sih26007"` jaan-boojhkar rakha hai (backend se compatibility).
 
 > Ye file **stable context** hai: project kya hai, kya decide ho chuka hai, kaunse rules kabhi nahi tootenge.
 > Abhi kya chal raha hai aur agla kaam kya hai → [`HANDOFF.md`](HANDOFF.md) padho.
@@ -29,11 +31,12 @@ Ek **vision-based autonomous ground robot**:
 
 | Path | Kya hai | Status |
 |---|---|---|
-| `app/` + root Gradle files | **V1 Android app** (Kotlin, Compose, package `com.minesafety.roboeye`) | **ACTIVE — yahi code badalna hai** |
+| `app/` + root Gradle files | **AndroPi Android app** (Kotlin, Compose, package `io.github.invinciblexray.andropi`) | **ACTIVE — yahi code badalna hai** |
 | `esp32_controller/firmware/` | **V1 ESP32 firmware** (Wi-Fi password `secrets.h` mein, gitignored) | **ACTIVE — firmware changes yahan** |
 | `README.md`, `.github/workflows/android-release.yml` | GitHub README + `v*` tag par APK release banane wala workflow | GitHub |
 | `releases/v1-fixes-1/app-debug.apk` | V1 fixes ka APK (2026-12-15, gitignored) | Purana |
-| `releases/p0-p1-sensors-1/app-debug.apk` | P0 + P1 ka latest APK (2026-12-16, gitignored) — firmware 1.2 ke saath chalao | Install ke liye |
+| `releases/p0-p1-sensors-1/app-debug.apk` | P0 + P1 APK, purana naam "Robo Eye" (2026-12-16, gitignored) | Purana |
+| `releases/andropi-1.3.0/AndroPi-debug.apk` | **AndroPi 1.3.0** latest APK (gitignored) — firmware 1.2 ke saath chalao | Install ke liye |
 | `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md` | V1 ka bug/design analysis (file:line ke saath) | **V1 fixes ka source** |
 | `reports/V1_FIX_REPORT_2026-12-15.md` | V1 fixes ki report | V1 fixes detail |
 | `reports/ENGINE_CORE_REVIEW_2026-12-16.md` | Engine core architecture review (C1–C9) + sensor design | Design |
@@ -77,7 +80,7 @@ Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
 - (v, ω) → discrete MOVE_FORWARD / TURN_LEFT mein toot jaata hai; pivot PWM 45 zameen par kam.
 - YOLO detections navigation/safety tak nahi pahunchte.
 - Koi metric depth nahi (TTC sirf chalte waqt kaam karta hai).
-- `RoboEyeController.kt` god object (refactor sirf zaroorat par, chhote steps mein).
+- `AndroPiController.kt` god object (refactor sirf zaroorat par, chhote steps mein).
 
 ## 6. Non-negotiable safety rules (kabhi mat todna)
 

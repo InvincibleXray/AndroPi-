@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * SIH26007 ROVER BRAIN — ESP32 FIRMWARE
+ * ANDROPI — ESP32 ROVER FIRMWARE
  * PHYSICAL MOTOR CONTROL + FUTURE SENSOR-READY ARCHITECTURE
  * ============================================================================
  * Hardware:
@@ -127,7 +127,7 @@ void setup() {
     // Allow USB-UART bridge to settle
     delay(200);
     Serial.println();
-    Serial.println("[BOOT] ESP32 Rover Firmware starting");
+    Serial.println("[BOOT] AndroPi ESP32 rover firmware starting");
 
     // 2. TB6612FNG Motor Driver Pin Setup
     pinMode(PIN_MOTOR_LEFT_IN1, OUTPUT);
@@ -164,7 +164,7 @@ void setup() {
     lastWifiStatusLogMs = millis();
 
     // 9. Final Boot Notice
-    Serial.println("[BOOT] ESP32 Rover Firmware Ready (Motors STOPPED, USB + Wi-Fi STA Coexistence Active)");
+    Serial.println("[BOOT] AndroPi ESP32 rover firmware Ready (Motors STOPPED, USB + Wi-Fi STA Coexistence Active)");
 }
 
 // ============================================================================

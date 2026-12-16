@@ -1,0 +1,33 @@
+package io.github.invinciblexray.andropi.perception.model
+
+/**
+ * Model identifiers for on-device object detection benchmark and runtime selection.
+ */
+enum class DetectorModelId(
+    val id: String,
+    val displayName: String,
+    val assetFileName: String,
+    val isAssetBundled: Boolean,
+) {
+    YOLO26N(
+        id = "yolo26n",
+        displayName = "YOLO26n",
+        assetFileName = "models/yolo26n_detector.tflite",
+        isAssetBundled = true,
+    ),
+    SSD_MOBILENET(
+        id = "ssd_mobilenet_v1",
+        displayName = "SSD MobileNet V1 (INT8)",
+        assetFileName = "models/ssd_mobilenet_v1.tflite",
+        isAssetBundled = true,
+    );
+
+    val label: String get() = displayName
+
+    companion object {
+        fun fromId(id: String?): DetectorModelId =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) || it.name.equals(id, ignoreCase = true) }
+                ?: YOLO26N
+    }
+}
+

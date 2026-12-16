@@ -1,0 +1,53 @@
+package io.github.invinciblexray.andropi.nav.model
+
+import io.github.invinciblexray.andropi.localization.LocalPose
+import io.github.invinciblexray.andropi.localization.TrackingQuality
+import io.github.invinciblexray.andropi.mapping.LocalMapState
+import io.github.invinciblexray.andropi.mapping.LocalSpatialMap
+import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
+import io.github.invinciblexray.andropi.vision.MotionState
+import io.github.invinciblexray.andropi.vision.RecommendedCorridor
+import io.github.invinciblexray.andropi.vision.RegionalTtcResult
+
+/**
+ * Aggregated navigation world model capturing spatial, perceptual, and kinematic state.
+ *
+ * Planners and motion controllers consume this interpreted world model rather than
+ * raw camera frames or raw IMU streams.
+ */
+data class NavigationWorldModel(
+    val pose: LocalPose = LocalPose.ORIGIN,
+    val spatialMap: LocalSpatialMap,
+    val mapSummary: LocalMapState = LocalMapState(),
+    val geometryTrust: GeometryTrustLevel = GeometryTrustLevel.UNTRUSTED,
+    val motionState: MotionState = MotionState.UNKNOWN,
+    val recommendedCorridor: RecommendedCorridor = RecommendedCorridor.CENTER,
+    val ttcResult: RegionalTtcResult? = null,
+    val visualConfidence: Float = 0.0f,
+    val timestampMs: Long = System.currentTimeMillis(),
+    val roverWidthM: Float = 0.35f,
+    val roverLengthM: Float = 0.45f,
+    val safetyMarginM: Float = 0.15f,
+    val semanticObjects: List<WorldObject> = emptyList(),
+) {
+    /** Combined collision radius for footprint inflation. */
+    val inflationRadiusM: Float
+        get() = (maxOf(roverWidthM, roverLengthM) / 2.0f) + safetyMarginM
+
+    /** True if localization is tracking normally or safely degraded with sufficient confidence. */
+    val isLocalizationValid: Boolean
+        get() = pose.trackingState == TrackingQuality.TRACKING ||
+                (pose.trackingState == TrackingQuality.DEGRADED && pose.confidence >= 0.40f)
+
+    /** Checks whether the world model observations are too stale to navigate safely. */
+    fun isStale(nowMs: Long = System.currentTimeMillis(), maxAgeMs: Long = 1000L): Boolean {
+        return (nowMs - timestampMs) > maxAgeMs
+    }
+
+    /** True if the rover can safely proceed with autonomous navigation. */
+    val isNavigable: Boolean
+        get() = isLocalizationValid &&
+                geometryTrust != GeometryTrustLevel.UNTRUSTED &&
+                !isStale()
+}
+

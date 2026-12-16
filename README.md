@@ -1,9 +1,9 @@
-# 🤖 Robo Brain (AndroPi)
+# 🤖 AndroPi
 
-**An Android phone as the robot's brain.** Instead of a Raspberry Pi, an Android phone sees through its camera, plans a path and sends motor commands to an ESP32, which drives 2 DC motors through a TB6612FNG driver.
+**The robot brain on your Android phone.** AndroPi = Android + Raspberry Pi: the phone you already have does the job a Raspberry Pi would do. It sees through its camera, plans a path and sends motor commands to an ESP32, which drives 2 DC motors through a TB6612FNG driver.
 
 <p align="center">
-  <a href="https://github.com/InvincibleXray/AndroPi-/releases/latest/download/RoboBrain-debug.apk">
+  <a href="https://github.com/InvincibleXray/AndroPi-/releases/latest/download/AndroPi-debug.apk">
     <img src="https://img.shields.io/badge/Download-APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" height="48">
   </a>
   &nbsp;
@@ -31,11 +31,11 @@
 
 ## 📲 Installing the APK
 
-1. Tap **Download APK** above (or get `RoboBrain-debug.apk` from the Releases page).
+1. Tap **Download APK** above (or get `AndroPi-debug.apk` from the Releases page).
 2. On the phone, allow "Install unknown apps" and install the APK.
 3. Open the app → grant camera permission → in **Settings**, enter the camera height, camera tilt and track width.
 
-> This is a **debug** build (package `com.minesafety.roboeye.debug`). If installation fails because a build from another computer is already installed, uninstall the old app first (the signing key is different).
+> This is a **debug** build (package `io.github.invinciblexray.andropi.debug`). If installation fails because a build from another computer is already installed, uninstall the old app first (the signing key is different). Versions before 1.3.0 were called "Robo Eye" and are a separate app: uninstall it and re-enter your Settings in AndroPi.
 
 ## 🔧 Hardware
 

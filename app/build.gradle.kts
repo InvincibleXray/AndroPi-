@@ -5,15 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "com.minesafety.roboeye"
+    namespace = "io.github.invinciblexray.andropi"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.minesafety.roboeye"
+        applicationId = "io.github.invinciblexray.andropi"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.2.0"
+        versionCode = 3
+        versionName = "1.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
