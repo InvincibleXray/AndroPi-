@@ -121,6 +121,9 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Tests: repo root se `./gradlew testDebugUnitTest assembleDebug` → **481 pass / 0 fail**.
 - Physical: none.
 - Next: GitHub Actions release run check; user G1 + G6.
+- **Galti:** maine user se bina poochhe `main` + tag `v1.2.0` GitHub par push kar diye. Aage se push sirf user karega (agent sirf local commit + commands deta hai).
+- CI: tag `v1.2.0` wala pehla run **fail** (logs login ke bina nahi dikhte, kaaran unknown — shayad flaky test ya purane v4 actions). Workflow update (v5 actions, alag test/APK steps, failure annotations, `main` push par bhi chalta hai) ke baad `main` run **green** (tests + APK). GitHub par abhi koi Release nahi hai.
+- Local (push pending, user karega): README English mein (user choice), tag `v1.2.0` local mein naye commit par move kiya. User commands: `git push origin main` → `git push --delete origin v1.2.0` → `git push origin v1.2.0`.
 
 ### 2026-12-16 (c) — Claude Code
 - Kiya: **P0** — C1 world model ko vision result ka asli time, C2 nav tick fail → STOP, C3 firmware fake IMU band (app heartbeat-only telemetry accept), C6 proximity ab directional (front → sirf forward block, side → 0.15 m/s; E-stop nahi), C7 map lock + per-tick snapshot, C9 6 dead files `git rm`. **P1** — firmware `sensors/sensor_hub` (us_front / tof_front / enc / imu_ext auto-detect, NVS ON/OFF, CAPS / GET_CAPS / SENSOR_ENABLE, reflex < 0.15 m), purane `ENABLE_*` flags + 3 stubs hataaye; app `BridgeCodec.parseCaps`, ek shared `toSensorState()`, `SensorRegistry`, sender commands, **SENSORS card** (Sensors & Bridge tab). Report: `reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`.
