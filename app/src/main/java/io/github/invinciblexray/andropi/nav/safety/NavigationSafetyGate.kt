@@ -21,7 +21,19 @@ data class SafetyGateVerdict(
     val action: SafetyGateAction,
     val reasons: List<String>,
     val timestampMs: Long = System.currentTimeMillis(),
-)
+) {
+    /** Operator text for why nothing moves, or null while motion is allowed. Display only. */
+    fun heldReason(simulatorMode: Boolean): String? = when {
+        action != SafetyGateAction.STOP && action != SafetyGateAction.ESTOP -> null
+        reasons.any { it != ESTOP_COMMANDED } -> reasons.filter { it != ESTOP_COMMANDED }.joinToString("\n")
+        simulatorMode -> "E-STOP is active. Press Clear E-STOP to drive again."
+        else -> "E-STOP is active. It clears only while the camera sees the scene clearly and rover data is fresh."
+    }
+
+    companion object {
+        const val ESTOP_COMMANDED = "Emergency stop commanded"
+    }
+}
 
 /**
  * Tunables for the semantic (YOLO) forward-corridor check in [NavigationSafetyGate].
@@ -88,7 +100,7 @@ class NavigationSafetyGate(
         // 1. Hardware / Platform Emergency Stop
         if (safetyState.isEmergencyStop || proposed.emergencyStop) {
             reasons.addAll(safetyState.reasons)
-            if (proposed.emergencyStop && reasons.isEmpty()) reasons.add("Emergency stop commanded")
+            if (proposed.emergencyStop && reasons.isEmpty()) reasons.add(SafetyGateVerdict.ESTOP_COMMANDED)
             return SafetyGateVerdict(
                 safeCommand = MotionCommand.EMERGENCY_STOP.copy(
                     source = "SAFETY_GATE_ESTOP",

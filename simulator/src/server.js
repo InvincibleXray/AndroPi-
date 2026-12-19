@@ -173,7 +173,7 @@ export async function startServer({
         simulator.reset();
         return true;
       case 'dropBox':
-        return simulator.dropBox() || 'Saamne jagah nahi hai';
+        return simulator.dropBox() || 'No free space ahead';
       case 'clearBoxes':
         simulator.clearBoxes();
         return true;

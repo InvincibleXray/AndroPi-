@@ -25,8 +25,8 @@
 | Unit tests after P0+P1 | ✅ **481 pass / 0 fail** (2026-12-16) | `./gradlew testDebugUnitTest assembleDebug` |
 | Debug APK (P0+P1) | ✅ `releases/p0-p1-sensors-1/app-debug.apk` (≈63 MB, gitignored) | `assembleDebug` |
 | AndroPi rename + APK 1.3.0 | ✅ `releases/andropi-1.3.0/AndroPi-debug.apk` (local commit, push pending) | `assembleDebug` |
-| Simulator Step 1 + app Simulator mode | ✅ Code-complete, phone par test baaki. Simulator 55/55; app suite 493, 0 fail (1 skip) | `reports/SIMULATOR_STEP1_2026-12-19.md` |
-| Debug APK (simulator) | ✅ `releases/andropi-sim-1/AndroPi-debug.apk` | `assembleDebug` |
+| Simulator Step 1 + app Simulator mode | ✅ Code-complete, phone par test baaki. Simulator 55/55; app suite 500, 0 fail | `reports/SIMULATOR_STEP1_2026-12-19.md` |
+| Debug APK (simulator) | ✅ `releases/andropi-sim-2/AndroPi-debug.apk` | `assembleDebug` |
 | Firmware compile | ❌ **Nahi hua** (arduino-cli / compiler nahi). User Arduino IDE se compile + flash kare | — |
 | Physical tests | ❌ Koi nahi | section 4 |
 
@@ -126,7 +126,10 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Physical: pending. Asli phone + simulator bhi abhi **nahi** chalaya.
 - **Encoder bug theek (code; compile/flash baaki):** encoder ON + PWM 80 se kam (app ka SLOW = 64) par `enc` ~1.5 s mein galat FAULT hota tha. Ab shor wali jaanch sirf PWM 0 par chalti hai (`sensors/sensor_hub.cpp`, aur simulator mein bhi). Us speed par status UNVERIFIED rehta hai jab tak ek baar PWM 80+ na chale. Firmware version 1.2.0 hi hai.
 - **Flaky perception tests theek:** wajah app ka jaan-boojhkar kam priority wala worker thread; 8 core busy Windows PC par use shuru hone mein ~5.6 s (median) lage, test 1 s rukta tha. Sirf tests badle (`TestPerceptionMailbox.kt`), app code nahi. Iske baad poora suite 3/3 baar 493 mein 0 fail (1 skip), ek baar CPU load ke saath. Simulator `node --test` → 55 pass. Upar wali "flaky" line is fix se pehle ki hai.
-- **Next:** user phone par APK + simulator chalaye; firmware Arduino IDE se compile + flash (G1, G6) → Simulator Step 2 (nakli camera) → Step 3 (scenarios).
+- **User ka pehla phone test:** connected dikha, par robot nahi chala. **Wajah (poori app chain se dohraya):** phone robot par nahi tha, isliye uska camera/tilt safety chain ko E-STOP mein rakhta tha. **Fix (user ki manzoori se, sirf Simulator mode + Manual):** `nav/safety/RoverSafetyInputs.kt` phone ki jagah nakli robot ki telemetry deta hai. Asli robot ka raasta, arbiter aur gate ke faisle nahi badle. Autonomous goal Simulator mode mein mana hai.
+- Drive screen par "Rover is held" ab rukne ki wajah dikhata hai. Simulator panel/terminal English mein (**user rule: UI text hamesha English**). Follow camera deewar ke paas bhi robot dikhata hai.
+- Tests (is fix ke baad): app suite **500 pass / 0 fail**, live simulator ke saath (`ANDROPI_SIM_HOST` set). APK: `releases/andropi-sim-2/AndroPi-debug.apk` (naya; `andropi-sim-1` purana). Phone par dobara test **pending**.
+- **Next:** user phone par `andropi-sim-2` APK + simulator chalaye; firmware Arduino IDE se compile + flash (G1, G6) → Simulator Step 2 (nakli camera) → Step 3 (scenarios).
 - `agy` ko `secrets.h` aur git history ke bina alag copy mein chalao: `agy -p ... --mode accept-edits --sandbox`.
 
 ### 2026-12-16 (f) — Claude Code

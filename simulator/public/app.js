@@ -8,10 +8,10 @@ const SENSOR_META = [
 ];
 
 const VIEW_LABELS = {
-  top: 'Top (upar se)',
-  follow: 'Follow (peeche se)',
-  eye: 'Eye (phone nazar)',
-  free: 'Free (azaad)',
+  top: 'Top',
+  follow: 'Follow',
+  eye: 'Eye (phone view)',
+  free: 'Free',
 };
 
 const els = {
@@ -79,7 +79,7 @@ for (const meta of SENSOR_META) {
 
   const faultTag = document.createElement('span');
   faultTag.className = 'tag is-bad';
-  faultTag.textContent = 'Kharab';
+  faultTag.textContent = 'Faulty';
   faultTag.hidden = true;
 
   tags.append(enTag, stTag, faultTag);
@@ -88,7 +88,7 @@ for (const meta of SENSOR_META) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'btn btn-small is-danger-outline';
-  btn.textContent = 'Kharab karo';
+  btn.textContent = 'Break';
   btn.addEventListener('click', () => {
     const currentlyFaulted = Boolean(latestSnapshot?.faults?.[meta.id]);
     sendAction({ action: 'fault', id: meta.id, value: !currentlyFaulted }, `${meta.id} toggle`);
@@ -131,12 +131,12 @@ async function sendAction(payload, label) {
       } catch {
         // ignore body read failure
       }
-      showError(`${label} fail hua (HTTP ${res.status})${detail}`);
+      showError(`${label} failed (HTTP ${res.status})${detail}`);
       return;
     }
     clearError();
   } catch (err) {
-    showError(`${label} fail hua: simulator se connection nahi`);
+    showError(`${label} failed: no connection to the simulator`);
   }
 }
 
@@ -159,11 +159,11 @@ els.btnReset.addEventListener('click', () => {
 });
 
 els.btnDropBox.addEventListener('click', () => {
-  sendAction({ action: 'dropBox' }, 'Dabba rakhna');
+  sendAction({ action: 'dropBox' }, 'Drop box');
 });
 
 els.btnClearBoxes.addEventListener('click', () => {
-  sendAction({ action: 'clearBoxes' }, 'Dabbe hatana');
+  sendAction({ action: 'clearBoxes' }, 'Remove boxes');
 });
 
 els.btnWifi.addEventListener('click', () => {
@@ -205,7 +205,7 @@ function renderAddresses(addresses, tcpPort) {
   els.addressList.textContent = '';
   if (list.length === 0) {
     const li = document.createElement('li');
-    li.textContent = port ? `Port: ${port}` : 'Address abhi available nahi';
+    li.textContent = port ? `Port: ${port}` : 'No address available yet';
     els.addressList.appendChild(li);
     return;
   }
@@ -229,7 +229,7 @@ function renderCommands(commands) {
   if (list.length === 0) {
     const li = document.createElement('li');
     li.className = 'cmd-empty';
-    li.textContent = 'Abhi koi command nahi aayi';
+    li.textContent = 'No commands yet';
     els.cmdList.appendChild(li);
     return;
   }
@@ -256,19 +256,19 @@ function renderSnapshot(snap) {
   if (blocked) {
     els.linkPill.classList.add('is-danger');
     els.linkText.textContent = connected
-      ? 'phone juda hai (Wi-Fi band)'
-      : 'phone juda nahi (Wi-Fi band)';
+      ? 'Phone connected (Wi-Fi cut)'
+      : 'Phone not connected (Wi-Fi cut)';
   } else if (connected) {
     els.linkPill.classList.add('is-ok');
-    els.linkText.textContent = 'phone juda hai';
+    els.linkText.textContent = 'Phone connected';
   } else {
     els.linkPill.classList.add('is-warn');
-    els.linkText.textContent = 'phone juda nahi';
+    els.linkText.textContent = 'Phone not connected';
   }
   els.linkRemote.textContent = link.remote ? `(${link.remote})` : '';
 
   // Wi-Fi button label
-  els.btnWifi.textContent = blocked ? 'Wi-Fi jodo' : 'Wi-Fi tod do';
+  els.btnWifi.textContent = blocked ? 'Restore Wi-Fi' : 'Cut Wi-Fi';
   els.btnWifi.classList.toggle('is-ok-outline', blocked);
 
   // Address card when no phone connected
@@ -294,10 +294,10 @@ function renderSnapshot(snap) {
   els.valTof.textContent = formatDist(tofVal);
 
   if (snap.collided) {
-    els.valCollision.textContent = 'Takkar hui!';
+    els.valCollision.textContent = 'Yes';
     els.valCollision.className = 'kv-value collision-tag is-hit';
   } else {
-    els.valCollision.textContent = 'Nahi';
+    els.valCollision.textContent = 'No';
     els.valCollision.className = 'kv-value collision-tag is-ok';
   }
 
@@ -332,7 +332,7 @@ function renderSnapshot(snap) {
 
     ui.faultTag.hidden = !faulted;
 
-    ui.btn.textContent = faulted ? 'Theek karo' : 'Kharab karo';
+    ui.btn.textContent = faulted ? 'Fix' : 'Break';
     ui.btn.classList.toggle('is-ok-outline', faulted);
     ui.btn.classList.toggle('is-danger-outline', !faulted);
   }

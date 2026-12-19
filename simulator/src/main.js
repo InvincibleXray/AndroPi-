@@ -3,15 +3,15 @@ import { getLanAddresses, startServer } from './server.js';
 try {
   const server = await startServer({ tcpHost: process.env.SIM_HOST || '0.0.0.0' });
   const ips = getLanAddresses();
-  console.log('Simulator chal gaya!');
+  console.log('Simulator is running.');
   console.log(
     ips.length > 0
-      ? `Phone app mein ye IP daalo: ${ips.join(', ')}`
-      : 'Phone app mein apne PC ka LAN IP daalo (abhi koi non-internal IPv4 nahi mila).',
+      ? `Enter this IP in the phone app: ${ips.join(', ')}`
+      : 'No LAN address found. Connect this PC to Wi-Fi, then enter its IP in the phone app.',
   );
   console.log(`Port: ${server.tcpPort}`);
-  console.log(`Browser mein ye page kholo: http://127.0.0.1:${server.httpPort}`);
-  console.log('Band karne ke liye Ctrl+C dabao.');
+  console.log(`Open this page in the browser: http://127.0.0.1:${server.httpPort}`);
+  console.log('Press Ctrl+C to stop.');
 
   const shutdown = async () => {
     await server.close();
@@ -21,7 +21,7 @@ try {
   process.once('SIGTERM', shutdown);
 } catch (err) {
   if (err?.code === 'EADDRINUSE') {
-    console.error(`Error: Port ${err.port ?? 'unknown'} pehle se use mein hai (EADDRINUSE).`);
+    console.error(`Error: port ${err.port ?? 'unknown'} is already in use (is the simulator already running?).`);
     process.exit(1);
   }
   console.error(err);

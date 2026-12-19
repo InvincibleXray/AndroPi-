@@ -1046,14 +1046,17 @@ class AndroPiController(private val appContext: Context) {
         },
       )
 
+    // In Simulator mode the phone is not on the rover: show only the simulated rover's readings.
+    val simulated = current.simulatorMode
+    val simulatedImu = current.bridge.telemetry.takeIf { assembled.bridgeFresh }
     val verdict =
       SafetyMirror.evaluate(
-        pitchDeg = assembled.frame.imuPitch,
-        rollDeg = assembled.frame.imuRoll,
-        accelMagG = assembled.accelMagG,
+        pitchDeg = if (simulated) simulatedImu?.imuPitchDeg else assembled.frame.imuPitch,
+        rollDeg = if (simulated) simulatedImu?.imuRollDeg else assembled.frame.imuRoll,
+        accelMagG = if (simulated) null else assembled.accelMagG,
         minObstacleM = assembled.minObstacleM,
         bridgeConnected = assembled.bridgeFresh,
-        visibility = assembled.frame.visibility,
+        visibility = if (simulated) null else assembled.frame.visibility,
       )
 
     _status.update {
@@ -1183,8 +1186,8 @@ class AndroPiController(private val appContext: Context) {
         _semanticObjects.value = semantic
 
         val currentStatus = _status.value
-        val latestTransportTelemetry =
-          (activeTransport as? io.github.invinciblexray.andropi.robot.transport.RoverTransportManager)?.latestTelemetry
+        val activeManager = activeTransport as? io.github.invinciblexray.andropi.robot.transport.RoverTransportManager
+        val latestTransportTelemetry = activeManager?.latestTelemetry
         val bridgeTelemetry = currentStatus.bridge.telemetry
         val esp32State = if (isConnected) {
           latestTransportTelemetry ?: bridgeTelemetry?.toSensorState()
@@ -1205,17 +1208,26 @@ class AndroPiController(private val appContext: Context) {
 
         val visibilityScore = currentStatus.camera.visibility?.score.takeIf { currentStatus.camera.isActive }
 
-        val safetyState = safetyController.evaluate(
-          esp32 = esp32State,
+        val safetyInputs = io.github.invinciblexray.andropi.nav.safety.RoverSafetyInputs.select(
+          simulatorMode = activeManager?.simulatorMode == true,
+          hasGoal = navigator.activeGoal.value != null,
+          worldModel = worldModel,
           phone = phoneState,
           visibilityScore = visibilityScore,
+          rover = esp32State,
+        )
+
+        val safetyState = safetyController.evaluate(
+          esp32 = esp32State,
+          phone = safetyInputs.phone,
+          visibilityScore = safetyInputs.visibilityScore,
           isTransportConnected = isConnected,
           nowMs = now,
         )
 
         runCatching {
           navigator.tick(
-            worldModel = worldModel,
+            worldModel = safetyInputs.worldModel,
             safetyState = safetyState,
             isTransportConnected = isConnected,
             nowMs = now,

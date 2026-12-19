@@ -750,6 +750,11 @@ export function createScene(container) {
       const margin = 0.12;
       tempPos.x = THREE.MathUtils.clamp(tempPos.x, margin, (Number(currentWorld.width) || 5) - margin);
       tempPos.z = THREE.MathUtils.clamp(tempPos.z, -(Number(currentWorld.depth) || 4) + margin, -margin);
+      // Squeezed against a wall: go up and look down, so the rover always stays in view.
+      const room = Math.min(1, Math.hypot(tempPos.x - renderPose.x, tempPos.z + renderPose.y) / distBack);
+      tempPos.y += (1 - room) * 1.0;
+      const ahead = 0.08 + (distAhead - 0.08) * room;
+      tempTarget.set(renderPose.x + cos * ahead, 0.11, -renderPose.y - sin * ahead);
       // Same smoothing at any frame rate; jump straight there after a view change or reset.
       camera.position.lerp(tempPos, snapCamera ? 1 : 1 - Math.exp(-dt * 20));
       snapCamera = false;

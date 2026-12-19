@@ -72,6 +72,7 @@ fun DriveScreen(
     val activePath by viewModel.activePath.collectAsState()
     val navState by viewModel.navigationState.collectAsState()
     val lastCommand by viewModel.lastArbitratedCommand.collectAsState()
+    val safetyVerdict by viewModel.lastSafetyVerdict.collectAsState()
     val semanticObjects by viewModel.semanticObjects.collectAsState()
     val roverMode by viewModel.roverMode.collectAsState()
     val showCameraPip by viewModel.showCameraPip.collectAsState()
@@ -210,6 +211,7 @@ fun DriveScreen(
                     lastCommand = lastCommand,
                     onSendCommand = { v, w -> viewModel.sendManualCommand(v, w) },
                     onStop = { viewModel.stopManualCommand() },
+                    blockedReason = safetyVerdict?.heldReason(status.simulatorMode),
                 )
             }
 

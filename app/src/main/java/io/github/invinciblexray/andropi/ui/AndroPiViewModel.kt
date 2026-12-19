@@ -195,6 +195,10 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun setLocalGoal(xM: Float, yM: Float) {
+    if (controller.status.value.simulatorMode) {
+      _message.value = "Autonomous is not available in Simulator mode yet. Use Manual."
+      return
+    }
     val goal = io.github.invinciblexray.andropi.nav.model.LocalGoal(xM, yM)
     val wm = io.github.invinciblexray.andropi.nav.model.NavigationWorldModel(
       pose = localPose.value,

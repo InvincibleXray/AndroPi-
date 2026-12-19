@@ -137,6 +137,8 @@ fun ManualDriveCard(
     onSendCommand: (Float, Float) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Why the safety gate is holding the rover, or null when it may move. */
+    blockedReason: String? = null,
 ) {
     var speedTier by remember { mutableIntStateOf(1) } // 0 slow, 1 normal, 2 fast
     val linearSpeed = ManualSpeedSetting.fromTier(speedTier).linearVelocityMps
@@ -148,6 +150,7 @@ fun ManualDriveCard(
     val cmd = lastCommand?.command
 
     AppCard(modifier = modifier, title = "Manual drive") {
+        blockedReason?.let { Banner(title = "Rover is held", text = it, tone = Tone.WARN) }
         SegmentedControl(
             options = listOf(0 to "Slow", 1 to "Normal", 2 to "Fast"),
             selected = speedTier,

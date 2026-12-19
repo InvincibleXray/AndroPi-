@@ -38,7 +38,7 @@ Ek **vision-based autonomous ground robot**:
 | `releases/v1-fixes-1/app-debug.apk` | V1 fixes ka APK (2026-12-15, gitignored) | Purana |
 | `releases/p0-p1-sensors-1/app-debug.apk` | P0 + P1 APK, purana naam "Robo Eye" (2026-12-16, gitignored) | Purana |
 | `releases/andropi-1.3.0/AndroPi-debug.apk` | AndroPi 1.3.0 APK (gitignored) | Purana |
-| `releases/andropi-sim-1/AndroPi-debug.apk` | **Latest APK**: naya UI + Simulator mode (gitignored) — firmware 1.2 ya simulator ke saath | Install ke liye |
+| `releases/andropi-sim-2/AndroPi-debug.apk` | **Latest APK**: naya UI + Simulator mode (gitignored) — firmware 1.2 ya simulator ke saath | Install ke liye |
 | `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md` | V1 ka bug/design analysis (file:line ke saath) | **V1 fixes ka source** |
 | `reports/V1_FIX_REPORT_2026-12-15.md` | V1 fixes ki report | V1 fixes detail |
 | `reports/ENGINE_CORE_REVIEW_2026-12-16.md` | Engine core architecture review (C1–C9) + sensor design | Design |
@@ -95,6 +95,7 @@ Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
 7. **Autonomous ground runs tabhi jab HANDOFF ke physical gates pass ho.** Tab tak autonomous sirf bench par (pahiye hawa mein) ya bahut dheemi speed par haath ready rakhkar.
 8. **Manual PWM mapping 64/128/255 (Phase 3D.1) preserve karo** jab tak user na bole.
 9. **Simulator kabhi chupke se nahi judega:** Simulator mode default OFF; ON mein sirf `sim:true` peer aur USB band, OFF mein `sim:true` peer reject. Asli firmware `sim` kabhi na bheje. Simulator mein pass hona physical gate ka pass **nahi** hai.
+   - **Ek chhoot (user, 2026-12-19):** sirf Simulator mode + Manual mein phone ka camera/tilt nahi dekha jaata (phone robot par nahi hota); uski jagah nakli robot ki telemetry. E-STOP, link, stale telemetry, range aur rover tilt waise hi rokte hain. Asli robot par ye chhoot **kabhi nahi** (`nav/safety/RoverSafetyInputs.kt`).
 
 ## 7. Working rules for agents
 
@@ -107,7 +108,7 @@ Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
   - Robolectric, emulator, instrumented tests avoid karo.
 - **Existing tests delete mat karo.** Behaviour jaan-boojhkar badla ho (jaise safety fix) to test ki expectation update karo aur commit message mein wajah likho.
 - **Firmware backward compatible rakho** — V1 ke purane commands chalte rahein.
-- **Language:** docs aur user ko replies **Hinglish (Roman script)** mein. Code, identifiers, commit messages English mein.
+- **Language:** docs aur user ko replies **Hinglish (Roman script)** mein. Code, identifiers, commit messages aur **screen par dikhne wala har text (app, simulator, terminal)** English mein.
 - **Har session ke end par `HANDOFF.md` update karo** (template wahan hai).
 - **Secrets:** Wi-Fi password `esp32_controller/firmware/secrets.h` (gitignored) mein hai — docs, logs, commit messages ya GitHub par kabhi copy mat karo.
 - **Bade files commit mat karo:** `RoboBrain_Migration_Package.zip`, `*.pt`, `build/`, `.gradle/`, `.kotlin/`, APKs.
