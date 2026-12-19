@@ -180,6 +180,7 @@ static uint32_t          encLastIsrCount = 0;
 static int32_t           encWinStartL = 0, encWinStartR = 0;
 static unsigned long     encPhaseMs = 0;     // time spent in the current moving / idle phase
 static bool              encWasMoving = false;
+static bool              encWasIdle = true;
 
 static void IRAM_ATTR encIsrLeft() {
     encIsrCount++;
@@ -208,6 +209,7 @@ static void encAttach() {
     encAttached = true;
     encLastIsrCount = encIsrCount;
     encWasMoving = false;
+    encWasIdle = true;
     encRestartWindow();
     setStatus(SENSOR_ENC, SENSOR_UNVERIFIED);
 }
@@ -223,7 +225,9 @@ static void encDetach() {
  * Encoder verification state machine (encoders cannot be detected while the wheels are still):
  *  - motors driven (|PWM| >= ENC_VERIFY_MIN_PWM): both wheels tick >= ENC_VERIFY_MIN_TICKS
  *    -> ONLINE (verified); no tick at all for ENC_ABSENT_AFTER_MOVING_MS -> ABSENT;
- *  - motors idle: ticks counted from 0.5 s after the stop (coasting ignored) until 1.5 s;
+ *  - motors driven slower than that: real ticks are expected but too few to verify, so
+ *    neither check runs;
+ *  - motors idle (PWM 0): ticks counted from 0.5 s after the stop (coasting ignored) until 1.5 s;
  *    more than ENC_IDLE_NOISE_TICKS -> FAULT (electrical noise), interrupts detached;
  *  - interrupt storm (> ENC_MAX_ISR_PER_POLL per poll) -> FAULT, interrupts detached.
  */
@@ -252,8 +256,10 @@ static void serviceEncoder(unsigned long now, int pwmL, int pwmR) {
     }
 
     bool moving = abs(pwmL) >= ENC_VERIFY_MIN_PWM || abs(pwmR) >= ENC_VERIFY_MIN_PWM;
-    if (moving != encWasMoving) {
+    bool idle = pwmL == 0 && pwmR == 0;
+    if (moving != encWasMoving || idle != encWasIdle) {
         encWasMoving = moving;
+        encWasIdle = idle;
         encRestartWindow();
     }
     encPhaseMs += dt;
@@ -268,7 +274,7 @@ static void serviceEncoder(unsigned long now, int pwmL, int pwmR) {
             setStatus(SENSOR_ENC, SENSOR_ABSENT);
         }
         if (encPhaseMs >= 2000) encRestartWindow();
-    } else {
+    } else if (idle) {
         if (encPhaseMs >= 500 && encPhaseMs - dt < 500) {
             // Coasting is over: start counting noise from here.
             encWinStartL = encTicksL;

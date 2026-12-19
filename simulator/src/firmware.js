@@ -199,6 +199,7 @@ export class FirmwareSim {
     this._encWinStartR = 0;
     this._encPhaseMs = 0;
     this._encWasMoving = false;
+    this._encWasIdle = true;
 
     this._imuPitch = 0;
     this._imuRoll = 0;
@@ -675,6 +676,7 @@ export class FirmwareSim {
     }
     this._encAttached = true;
     this._encWasMoving = false;
+    this._encWasIdle = true;
     this._encRestartWindow();
     this._setStatus(SENSOR_ENC, 'UNVERIFIED');
   }
@@ -704,8 +706,10 @@ export class FirmwareSim {
     this._encLastCheckMs = now;
 
     const moving = Math.abs(pwmL) >= CONFIG.ENC_VERIFY_MIN_PWM || Math.abs(pwmR) >= CONFIG.ENC_VERIFY_MIN_PWM;
-    if (moving !== this._encWasMoving) {
+    const idle = pwmL === 0 && pwmR === 0;
+    if (moving !== this._encWasMoving || idle !== this._encWasIdle) {
       this._encWasMoving = moving;
+      this._encWasIdle = idle;
       this._encRestartWindow();
     }
     this._encPhaseMs += dt;
@@ -724,7 +728,7 @@ export class FirmwareSim {
         this._setStatus(SENSOR_ENC, 'ABSENT');
       }
       if (this._encPhaseMs >= 2000) this._encRestartWindow();
-    } else {
+    } else if (idle) {
       if (this._encPhaseMs >= 500 && this._encPhaseMs - dt < 500) {
         // Coasting is over: start counting noise from here.
         this._encWinStartL = this._encTicksL;

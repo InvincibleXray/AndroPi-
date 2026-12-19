@@ -347,6 +347,28 @@ test('encoder ticks while idle are treated as a fault, OFF/ON retries', () => {
   assert.equal(r.fw.state.sensors[2].status, 'UNVERIFIED');
 });
 
+test('slow driving (PWM below the verify level) is not encoder noise', () => {
+  const r = rig({ enabledSensors: ['enc'] });
+  const enc = { l: 0, r: 0 };
+  r.readings = { enc };
+  for (let i = 0; i < 8; i++) { r.drive(0.25); r.run(500, () => { enc.l += 1; enc.r += 1; }); }
+  assert.ok(r.duty().every((d) => d > 0 && d < CONFIG.ENC_VERIFY_MIN_PWM), `duty ${r.duty()}`);
+  assert.equal(r.fw.state.sensors[2].status, 'UNVERIFIED');
+  r.drive(0.5);
+  r.run(500, () => { enc.l += 2; enc.r += 2; });
+  assert.equal(r.fw.state.sensors[2].status, 'ONLINE');
+});
+
+test('slow driving never hides real noise after the stop', () => {
+  const r = rig({ enabledSensors: ['enc'] });
+  const enc = { l: 0, r: 0 };
+  r.readings = { enc };
+  for (let i = 0; i < 4; i++) { r.drive(0.25); r.run(500, () => { enc.l += 1; enc.r += 1; }); }
+  assert.notEqual(r.fw.state.sensors[2].status, 'FAULT');
+  r.run(3500, () => { enc.l += 1; });
+  assert.equal(r.fw.state.sensors[2].status, 'FAULT');
+});
+
 test('dead encoders become ABSENT after driving', () => {
   const r = rig({ enabledSensors: ['enc'] });
   r.readings = { enc: { l: 0, r: 0 } };
