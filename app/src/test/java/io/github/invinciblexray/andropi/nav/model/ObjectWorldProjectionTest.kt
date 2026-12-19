@@ -18,6 +18,8 @@ import io.github.invinciblexray.andropi.perception.PerceptionEngine
 import io.github.invinciblexray.andropi.perception.PerceptionFrameResult
 import io.github.invinciblexray.andropi.perception.PerceptionMailbox
 import io.github.invinciblexray.andropi.perception.SnapshotImageProxy
+import io.github.invinciblexray.andropi.perception.TEST_WAIT_S
+import io.github.invinciblexray.andropi.perception.testPerceptionMailbox
 import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
 import io.github.invinciblexray.andropi.vision.RegionalTtcResult
 import io.github.invinciblexray.andropi.vision.SectorRisk
@@ -499,7 +501,7 @@ class ObjectWorldProjectionTest {
     // 17. Phase6A_generationOrdering_remainsIntact
     @Test
     fun Phase6A_generationOrdering_remainsIntact() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         val engineStarted = CountDownLatch(1)
         val engineRelease = CountDownLatch(1)
         val resultDelivered = AtomicBoolean(false)
@@ -507,7 +509,7 @@ class ObjectWorldProjectionTest {
         val engine = object : PerceptionEngine {
             override fun processFrame(image: androidx.camera.core.ImageProxy, sensitivity: Float): PerceptionFrameResult {
                 engineStarted.countDown()
-                engineRelease.await(2, TimeUnit.SECONDS)
+                engineRelease.await(TEST_WAIT_S, TimeUnit.SECONDS)
                 return PerceptionFrameResult(
                     detectedObjects = emptyList(),
                     visibilityScore = 0.8f,
@@ -525,6 +527,7 @@ class ObjectWorldProjectionTest {
         mailbox.onEnabled()
 
         // Submit frame 1 while enabled
+        val frameFinished = CountDownLatch(1)
         mailbox.submit(
             SnapshotImageProxy(
                 bitmap = null,
@@ -534,16 +537,17 @@ class ObjectWorldProjectionTest {
                 generation = mailbox.currentGeneration,
                 frameWidth = 640,
                 frameHeight = 360,
+                onClose = { frameFinished.countDown() },
             )
         )
-        assertTrue(engineStarted.await(1, TimeUnit.SECONDS))
+        assertTrue(engineStarted.await(TEST_WAIT_S, TimeUnit.SECONDS))
 
         // Invalidate in-flight frame by calling onDisabled()
         mailbox.onDisabled()
 
         // Release engine inference
         engineRelease.countDown()
-        Thread.sleep(100)
+        assertTrue(frameFinished.await(TEST_WAIT_S, TimeUnit.SECONDS))
 
         // Result from the invalidated generation must NOT be delivered
         assertFalse("In-flight inference from older generation must be rejected upon disable", resultDelivered.get())

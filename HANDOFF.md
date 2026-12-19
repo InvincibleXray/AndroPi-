@@ -25,7 +25,7 @@
 | Unit tests after P0+P1 | ✅ **481 pass / 0 fail** (2026-12-16) | `./gradlew testDebugUnitTest assembleDebug` |
 | Debug APK (P0+P1) | ✅ `releases/p0-p1-sensors-1/app-debug.apk` (≈63 MB, gitignored) | `assembleDebug` |
 | AndroPi rename + APK 1.3.0 | ✅ `releases/andropi-1.3.0/AndroPi-debug.apk` (local commit, push pending) | `assembleDebug` |
-| Simulator Step 1 + app Simulator mode | ✅ Code-complete, phone par test baaki. Simulator 53/53; app suite flaky (section 6) | `reports/SIMULATOR_STEP1_2026-12-19.md` |
+| Simulator Step 1 + app Simulator mode | ✅ Code-complete, phone par test baaki. Simulator 55/55; app suite 493, 0 fail (1 skip) | `reports/SIMULATOR_STEP1_2026-12-19.md` |
 | Debug APK (simulator) | ✅ `releases/andropi-sim-1/AndroPi-debug.apk` | `assembleDebug` |
 | Firmware compile | ❌ **Nahi hua** (arduino-cli / compiler nahi). User Arduino IDE se compile + flash kare | — |
 | Physical tests | ❌ Koi nahi | section 4 |
@@ -124,8 +124,9 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Tests: `cd simulator && node --test` → **53 pass / 0 fail**. `SimulatorModeTest` 11 pass. `SimulatorLiveTest` (app ka asli transport ↔ chalta simulator) pass. Poora app suite **flaky**: ek run 493 mein 0 fail (1 skip), aakhri run mein 1 fail (purana `PerceptionMailboxTest`; simulator tests ke bina bhi aisa hota hai).
 - Build: `assembleDebug` OK → `releases/andropi-sim-1/AndroPi-debug.apk` (gitignored).
 - Physical: pending. Asli phone + simulator bhi abhi **nahi** chalaya.
-- **Firmware bug mila (theek nahi kiya):** encoder ON + PWM 80 se kam (app ka SLOW = 64) → `enc` ~1.5 s mein galat FAULT. Simulator mein dekha, asli ESP32 par nahi.
-- **Next:** user phone par APK + simulator chalaye → encoder bug fix (user OK) → flaky perception tests → Simulator Step 2 (nakli camera) → Step 3 (scenarios).
+- **Encoder bug theek (code; compile/flash baaki):** encoder ON + PWM 80 se kam (app ka SLOW = 64) par `enc` ~1.5 s mein galat FAULT hota tha. Ab shor wali jaanch sirf PWM 0 par chalti hai (`sensors/sensor_hub.cpp`, aur simulator mein bhi). Us speed par status UNVERIFIED rehta hai jab tak ek baar PWM 80+ na chale. Firmware version 1.2.0 hi hai.
+- **Flaky perception tests theek:** wajah app ka jaan-boojhkar kam priority wala worker thread; 8 core busy Windows PC par use shuru hone mein ~5.6 s (median) lage, test 1 s rukta tha. Sirf tests badle (`TestPerceptionMailbox.kt`), app code nahi. Iske baad poora suite 3/3 baar 493 mein 0 fail (1 skip), ek baar CPU load ke saath. Simulator `node --test` → 55 pass. Upar wali "flaky" line is fix se pehle ki hai.
+- **Next:** user phone par APK + simulator chalaye; firmware Arduino IDE se compile + flash (G1, G6) → Simulator Step 2 (nakli camera) → Step 3 (scenarios).
 - `agy` ko `secrets.h` aur git history ke bina alag copy mein chalao: `agy -p ... --mode accept-edits --sandbox`.
 
 ### 2026-12-16 (f) — Claude Code

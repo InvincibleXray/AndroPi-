@@ -69,13 +69,13 @@ class PerceptionMailboxTest {
 
     @Test
     fun cameraPath_doesNotWaitForDetector() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         val engineStarted = CountDownLatch(1)
         val engineRelease = CountDownLatch(1)
 
         val engine = FakeEngine(onProcess = {
             engineStarted.countDown()
-            engineRelease.await(2, TimeUnit.SECONDS)
+            engineRelease.await(TEST_WAIT_S, TimeUnit.SECONDS)
         })
 
         mailbox.engine = engine
@@ -88,7 +88,7 @@ class PerceptionMailboxTest {
 
         // Submission must be non-blocking (typically < 10ms, definitely < 100ms)
         assertTrue("Submission blocked camera thread for $submitDuration ms", submitDuration < 100)
-        assertTrue("Engine did not receive frame", engineStarted.await(1, TimeUnit.SECONDS))
+        assertTrue("Engine did not receive frame", engineStarted.await(TEST_WAIT_S, TimeUnit.SECONDS))
 
         engineRelease.countDown()
         mailbox.shutdown()
@@ -96,7 +96,7 @@ class PerceptionMailboxTest {
 
     @Test
     fun boundedMailbox_enforcesMaxOneActiveAndMaxOnePending_replacingOlderPending() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         val engineStarted = CountDownLatch(1)
         val engineRelease = CountDownLatch(1)
         val frame2Closed = AtomicBoolean(false)
@@ -107,7 +107,7 @@ class PerceptionMailboxTest {
         val engine = FakeEngine(onProcess = { img ->
             if ((img as TestFrame).seq == 1L) {
                 engineStarted.countDown()
-                engineRelease.await(2, TimeUnit.SECONDS)
+                engineRelease.await(TEST_WAIT_S, TimeUnit.SECONDS)
             }
         })
 
@@ -125,7 +125,7 @@ class PerceptionMailboxTest {
         // Frame 1 -> becomes active
         val f1 = TestFrame(seq = 1L, gen = gen)
         mailbox.submit(f1)
-        assertTrue(engineStarted.await(1, TimeUnit.SECONDS))
+        assertTrue(engineStarted.await(TEST_WAIT_S, TimeUnit.SECONDS))
 
         // Frame 2 -> becomes pending
         val f2 = TestFrame(seq = 2L, gen = gen, onClosed = { frame2Closed.set(true) })
@@ -145,7 +145,7 @@ class PerceptionMailboxTest {
 
         // Release engine: active Frame 1 finishes, then pending Frame 4 runs
         engineRelease.countDown()
-        assertTrue("Did not complete active and pending executions", allDone.await(2, TimeUnit.SECONDS))
+        assertTrue("Did not complete active and pending executions", allDone.await(TEST_WAIT_S, TimeUnit.SECONDS))
 
         // Exactly 2 frames should have been processed: #1 (active) and #4 (latest pending)
         assertEquals(2, engine.processedCount.get())
@@ -156,7 +156,7 @@ class PerceptionMailboxTest {
 
     @Test
     fun detectorException_isIsolatedAndDoesNotDisruptMailbox() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         val errorLatch = CountDownLatch(1)
         val nextSuccessLatch = CountDownLatch(1)
         var errorReceived: Throwable? = null
@@ -192,19 +192,19 @@ class PerceptionMailboxTest {
 
         // Submit frame that triggers error
         mailbox.submit(TestFrame(seq = 1L, gen = gen))
-        assertTrue("Error was not caught and dispatched to onError", errorLatch.await(1, TimeUnit.SECONDS))
+        assertTrue("Error was not caught and dispatched to onError", errorLatch.await(TEST_WAIT_S, TimeUnit.SECONDS))
         assertEquals("Intentional detector failure", errorReceived?.message)
 
         // Submit subsequent frame -> mailbox must continue to operate normally
         mailbox.submit(TestFrame(seq = 2L, gen = gen))
-        assertTrue("Subsequent frame was not processed after exception", nextSuccessLatch.await(1, TimeUnit.SECONDS))
+        assertTrue("Subsequent frame was not processed after exception", nextSuccessLatch.await(TEST_WAIT_S, TimeUnit.SECONDS))
 
         mailbox.shutdown()
     }
 
     @Test
     fun disabledState_blocksSubmissionsAndDiscardsPendingFrames() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         val engine = FakeEngine()
         mailbox.engine = engine
         mailbox.onDisabled()
@@ -222,14 +222,14 @@ class PerceptionMailboxTest {
 
     @Test
     fun disablingWhileRunning_rejectsInFlightResultViaGeneration() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         val engineStarted = CountDownLatch(1)
         val engineRelease = CountDownLatch(1)
         val resultDelivered = AtomicBoolean(false)
 
         val engine = FakeEngine(onProcess = {
             engineStarted.countDown()
-            engineRelease.await(2, TimeUnit.SECONDS)
+            engineRelease.await(TEST_WAIT_S, TimeUnit.SECONDS)
         })
 
         mailbox.engine = engine
@@ -239,15 +239,16 @@ class PerceptionMailboxTest {
         mailbox.onEnabled()
 
         // Submit frame 1 while enabled
-        mailbox.submit(TestFrame(seq = 1L, gen = mailbox.currentGeneration))
-        assertTrue(engineStarted.await(1, TimeUnit.SECONDS))
+        val frameFinished = CountDownLatch(1)
+        mailbox.submit(TestFrame(seq = 1L, gen = mailbox.currentGeneration, onClosed = { frameFinished.countDown() }))
+        assertTrue(engineStarted.await(TEST_WAIT_S, TimeUnit.SECONDS))
 
         // Now user toggles AI Perception OFF while inference is active
         mailbox.onDisabled()
 
         // Release engine inference
         engineRelease.countDown()
-        Thread.sleep(100)
+        assertTrue(frameFinished.await(TEST_WAIT_S, TimeUnit.SECONDS))
 
         // The in-flight result must be rejected and not delivered to onResult
         assertFalse("Result of in-flight inference after disable must be rejected", resultDelivered.get())
@@ -257,7 +258,7 @@ class PerceptionMailboxTest {
 
     @Test
     fun reEnable_createsFreshGenerationAndAcceptsFreshWork() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         val results = mutableListOf<Long>()
         val resultLatch = CountDownLatch(1)
 
@@ -281,7 +282,7 @@ class PerceptionMailboxTest {
 
         // Submit fresh frame with gen3
         mailbox.submit(TestFrame(seq = 100L, gen = gen3))
-        assertTrue(resultLatch.await(1, TimeUnit.SECONDS))
+        assertTrue(resultLatch.await(TEST_WAIT_S, TimeUnit.SECONDS))
         assertEquals(1, results.size)
 
         mailbox.shutdown()
@@ -289,7 +290,7 @@ class PerceptionMailboxTest {
 
     @Test
     fun outOfOrderResults_areRejected() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         val acceptedSequences = mutableListOf<Long>()
         val doneLatch = CountDownLatch(2)
 
@@ -327,17 +328,21 @@ class PerceptionMailboxTest {
 
         val gen = mailbox.currentGeneration
 
+        fun submitAndFinish(seq: Long) {
+            val finished = CountDownLatch(1)
+            mailbox.submit(TestFrame(seq = seq, gen = gen, onClosed = { finished.countDown() }))
+            assertTrue("Frame $seq was not finished", finished.await(TEST_WAIT_S, TimeUnit.SECONDS))
+        }
+
         // Submit sequence 10 -> processed & accepted
-        mailbox.submit(TestFrame(seq = 10L, gen = gen))
-        Thread.sleep(50)
+        submitAndFinish(10L)
 
         // Submit sequence 5 (stale/out-of-order) -> should be processed by engine but rejected by ordering gate
-        mailbox.submit(TestFrame(seq = 5L, gen = gen))
-        Thread.sleep(50)
+        submitAndFinish(5L)
 
         // Submit sequence 15 -> should be accepted
         mailbox.submit(TestFrame(seq = 15L, gen = gen))
-        assertTrue(doneLatch.await(1, TimeUnit.SECONDS))
+        assertTrue(doneLatch.await(TEST_WAIT_S, TimeUnit.SECONDS))
 
         // Exactly seq 10 and 15 should be accepted. Seq 5 was rejected!
         assertEquals(listOf(10L, 15L), acceptedSequences)

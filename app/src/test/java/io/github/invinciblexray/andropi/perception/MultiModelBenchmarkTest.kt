@@ -451,7 +451,7 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testU_modelSwitch_incrementsPerceptionMailboxGeneration() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         val g0 = mailbox.currentGeneration
 
         mailbox.onDisabled()
@@ -470,7 +470,7 @@ class MultiModelBenchmarkTest {
     // =========================================================================
     @Test
     fun testV_modelSwitch_invalidatesInFlightFrames() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         val resultLatch = CountDownLatch(1)
         val processedCount = AtomicInteger(0)
 
@@ -1065,7 +1065,7 @@ class MultiModelBenchmarkTest {
     // Req 16: AI OFF disables YOLO26n
     @Test
     fun test6E1_req16_aiOffDisablesYolo26n() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         mailbox.isEnabled = false
         val frame = MockTestFrame(1L, 1L)
         mailbox.submit(frame)
@@ -1242,7 +1242,7 @@ class MultiModelBenchmarkTest {
     // Req 24: No duplicate inference worker
     @Test
     fun test6E1_req24_noDuplicateInferenceWorker() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         assertEquals(0L, mailbox.currentGeneration)
         mailbox.onEnabled()
         assertEquals(1L, mailbox.currentGeneration)
@@ -1254,14 +1254,14 @@ class MultiModelBenchmarkTest {
     // Req 25: Pending mailbox remains bounded
     @Test
     fun test6E1_req25_pendingMailboxRemainsBounded() {
-        val mailbox = PerceptionMailbox()
+        val mailbox = testPerceptionMailbox()
         val engineStarted = CountDownLatch(1)
         val engineRelease = CountDownLatch(1)
         mailbox.engine = object : PerceptionEngine {
             override fun processFrame(image: ImageProxy, sensitivity: Float): PerceptionFrameResult {
                 if ((image as MockTestFrame).seq == 1L) {
                     engineStarted.countDown()
-                    engineRelease.await(2, TimeUnit.SECONDS)
+                    engineRelease.await(TEST_WAIT_S, TimeUnit.SECONDS)
                 }
                 return PerceptionFrameResult(emptyList(), 1f, 10L, 640, 480)
             }
@@ -1276,7 +1276,7 @@ class MultiModelBenchmarkTest {
         val f3 = MockTestFrame(3L, gen)
 
         mailbox.submit(f1)
-        assertTrue(engineStarted.await(1, TimeUnit.SECONDS))
+        assertTrue(engineStarted.await(TEST_WAIT_S, TimeUnit.SECONDS))
 
         mailbox.submit(f2)
         assertFalse("Frame 2 should be pending", f2.isFrameClosed)
