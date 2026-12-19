@@ -31,6 +31,7 @@ enum class ActiveTransportState {
  * 2. Wi-Fi ([wifiTransport]) is selected as fallback only when USB is disconnected/unavailable.
  * 3. When neither transport is connected, enters [ActiveTransportState.DISCONNECTED] / [TransportStatus.Disconnected].
  * 4. Only the currently active transport may transmit commands or forward telemetry.
+ * 5. In simulator mode ([setSimulatorMode]) USB is never opened, used or written to.
  */
 class RoverTransportManager(
     val usbTransport: RobotTransport,
@@ -57,11 +58,33 @@ class RoverTransportManager(
     var latestTelemetry: Esp32SensorState? = null
         private set
 
+    @Volatile
+    var simulatorMode: Boolean = false
+        private set
+
+    /**
+     * Switches between the real rover and the PC simulator. The old link gets a STOP and is closed
+     * before [configureWifi] points the Wi-Fi transport at its new peer.
+     */
+    suspend fun setSimulatorMode(enabled: Boolean, configureWifi: () -> Unit) {
+        val stopJson = BridgeCodec.encodeCommand("STOP", 0.0f)
+        for (link in listOfNotNull(usbTransport, wifiTransport)) {
+            if (link.status.value.isConnected) runCatching { link.sendRaw(stopJson) }
+        }
+        // Entering: block USB first. Leaving: unblock it only once the simulator link is gone.
+        if (enabled) simulatorMode = true
+        usbTransport.close()
+        wifiTransport?.close()
+        configureWifi()
+        simulatorMode = enabled
+        reconcileActiveTransport()
+    }
+
     override val name: String
         get() = _activeTransport.value?.name ?: usbTransport.name
 
     override val type: TransportType
-        get() = _activeTransport.value?.type ?: usbTransport.type
+        get() = if (simulatorMode) TransportType.MOCK else _activeTransport.value?.type ?: usbTransport.type
 
     init {
         // Observe USB transport status
@@ -139,7 +162,7 @@ class RoverTransportManager(
         val newStatus: TransportStatus
 
         when {
-            usbStatus.isConnected -> {
+            !simulatorMode && usbStatus.isConnected -> {
                 newActive = usbTransport
                 newState = ActiveTransportState.USB_ACTIVE
                 newStatus = usbStatus
@@ -153,9 +176,9 @@ class RoverTransportManager(
                 newActive = null
                 newState = ActiveTransportState.DISCONNECTED
                 newStatus = when {
-                    usbStatus is TransportStatus.Connecting -> usbStatus
+                    !simulatorMode && usbStatus is TransportStatus.Connecting -> usbStatus
                     wifiStatus is TransportStatus.Connecting -> wifiStatus
-                    usbStatus is TransportStatus.Error -> usbStatus
+                    !simulatorMode && usbStatus is TransportStatus.Error -> usbStatus
                     wifiStatus is TransportStatus.Error -> wifiStatus
                     else -> TransportStatus.Disconnected
                 }
@@ -185,8 +208,8 @@ class RoverTransportManager(
     }
 
     override suspend fun open(): Boolean {
-        val usbOpened = usbTransport.open()
-        if (usbOpened && usbTransport.status.value.isConnected) {
+        val usbOpened = !simulatorMode && usbTransport.open()
+        if (usbOpened && !simulatorMode && usbTransport.status.value.isConnected) {
             reconcileActiveTransport()
             return true
         }

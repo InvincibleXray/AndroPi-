@@ -33,6 +33,10 @@ import kotlinx.coroutines.withContext
 /**
  * Production Wi-Fi TCP Stream transport implementing [RobotTransport].
  *
+ * A peer is either the real rover or the PC simulator, never "whichever answers": see
+ * [configureSimulator]. The operator must never believe they drive a simulation while a real
+ * rover is moving, or the other way round.
+ *
  * Connects to the ESP32 Wi-Fi SoftAP / network endpoint over TCP (default 192.168.4.1:8080)
  * exchanging newline-delimited JSON (NDJSON) frames identical to the verified USB serial protocol.
  */
@@ -84,6 +88,32 @@ class WifiTransport(
     private val writeLock = Any()
     @Volatile
     private var loggedFirstTelemetry = false
+
+    /** True = talk ONLY to a simulator at [simulatorHost]; false = talk ONLY to a real rover. */
+    @Volatile
+    var simulatorMode: Boolean = false
+        private set
+    @Volatile
+    var simulatorHost: String = ""
+        private set
+
+    /** Guards peer-mode changes against an open() that is still in flight. */
+    private val modeLock = Any()
+    private var modeGeneration = 0
+
+    /** Switches between real rover and simulator. Always drops the current connection. */
+    fun configureSimulator(enabled: Boolean, host: String) {
+        synchronized(modeLock) {
+            modeGeneration++
+            simulatorMode = enabled
+            simulatorHost = host.trim()
+            cleanup()
+            _status.value = TransportStatus.Disconnected
+        }
+        emitLog("[WIFI] Peer mode: ${if (enabled) "SIMULATOR" else "REAL ROVER"}")
+    }
+
+    private fun currentGeneration(): Int = synchronized(modeLock) { modeGeneration }
 
     @Volatile
     var lastSuccessfulHost: String? = null
@@ -141,6 +171,17 @@ class WifiTransport(
     override suspend fun open(): Boolean = withContext(Dispatchers.IO) {
         close()
         _status.value = TransportStatus.Connecting
+
+        // Simulator mode: only the operator-entered PC address. No cached host, no .178, no scan.
+        if (simulatorMode) {
+            val simHost = simulatorHost
+            if (simHost.isNotEmpty() && tryConnectToHost(simHost)) return@withContext true
+            cleanup()
+            _status.value = TransportStatus.Error(
+                if (simHost.isEmpty()) "Simulator address is not set" else "Simulator at $simHost:$port not reachable",
+            )
+            return@withContext false
+        }
 
         val activeSubnets = getActiveLocalSubnets()
 
@@ -206,6 +247,9 @@ class WifiTransport(
         targetHost: String,
         timeoutMs: Int = connectTimeoutMs,
     ): Boolean = withContext(Dispatchers.IO) {
+        val generation = currentGeneration()
+        // Mode changed while open() was walking its candidate list: those hosts are no longer valid.
+        if (simulatorMode && targetHost != simulatorHost) return@withContext false
         return@withContext try {
             emitLog("[WIFI] Connecting to $targetHost:$port")
             val sock = socketFactory()
@@ -233,10 +277,17 @@ class WifiTransport(
                 handshakeDeferred.await()
             } ?: false
 
-            if (handshakeSuccess) {
-                lastSuccessfulHost = targetHost
-                cachedHost = targetHost
-                _status.value = TransportStatus.Connected("$targetHost:$port")
+            // The mode check and the Connected transition are one atomic step.
+            val accepted = handshakeSuccess && synchronized(modeLock) {
+                (generation == modeGeneration && !sock.isClosed).also { ok ->
+                    if (ok) _status.value = TransportStatus.Connected("$targetHost:$port")
+                }
+            }
+            if (accepted) {
+                if (!simulatorMode) {
+                    lastSuccessfulHost = targetHost
+                    cachedHost = targetHost
+                }
                 emitLog("[WIFI] TransportStatus = Connected ($targetHost:$port)")
                 true
             } else {
@@ -267,7 +318,8 @@ class WifiTransport(
                                     probe.soTimeout = 300
                                     probe.connect(InetSocketAddress(candidate, targetPort), 200)
                                     val line = BufferedReader(InputStreamReader(probe.getInputStream(), Charsets.UTF_8)).readLine()
-                                    if (line != null && line.contains("uptime_ms")) candidate else null
+                                    val telemetry = (line?.let { BridgeCodec.parse(it, 0L) } as? BridgeParse.Ok)?.telemetry
+                                    if (telemetry?.uptimeMs != null && !telemetry.simulated) candidate else null
                                 }
                             } catch (_: Exception) {
                                 null
@@ -320,10 +372,20 @@ class WifiTransport(
                     val trimmed = line.trim()
                     if (trimmed.isEmpty()) continue
 
+                    val now = System.currentTimeMillis()
+                    val parse = BridgeCodec.parse(trimmed, now)
+                    if (parse is BridgeParse.Ok && parse.telemetry.simulated != simulatorMode) {
+                        handshakeDeferred?.complete(false)
+                        handleDisconnect(
+                            if (simulatorMode) "$targetHost is NOT a simulator: refused in Simulator mode"
+                            else "$targetHost is a simulator: refused, Simulator mode is off",
+                        )
+                        break
+                    }
+
                     _rawLines.emit(trimmed)
 
-                    val now = System.currentTimeMillis()
-                    when (val parse = BridgeCodec.parse(trimmed, now)) {
+                    when (parse) {
                         is BridgeParse.Ok -> {
                             handshakeDeferred?.complete(true)
                             if (!loggedFirstTelemetry) {

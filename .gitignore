@@ -13,3 +13,4 @@ RoboBrain_Quick_Restore.ps1
 **/secrets.h
 .idea/
 *.iml
+node_modules/

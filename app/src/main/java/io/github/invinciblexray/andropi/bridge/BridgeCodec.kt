@@ -47,6 +47,8 @@ data class BridgeTelemetry(
   val encRightTicks: Long? = null,
   /** True once the firmware has verified that encoder ticks follow the motors. */
   val encVerified: Boolean? = null,
+  /** True only for the PC simulator (`"sim":true` in every line). Real firmware never sends it. */
+  val simulated: Boolean = false,
 ) {
   val minObstacleM: Float?
     get() = listOfNotNull(ultrasonicFront, ultrasonicLeft, ultrasonicRight, tofFront).minOrNull()
@@ -164,6 +166,7 @@ object BridgeCodec {
         encLeftTicks = obj.long("enc_l"),
         encRightTicks = obj.long("enc_r"),
         encVerified = obj.bool("enc_ok"),
+        simulated = obj.bool("sim") ?: false,
       )
 
     // Firmware 1.2 sends only the fields of sensors that are ON + ONLINE, so a rover with no

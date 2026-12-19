@@ -87,6 +87,8 @@ fun subsystemStatuses(status: NodeStatus): List<SubsystemStatus> {
     val bridgeUp = status.bridge.status is LinkStatus.Connected
     val backendUp = status.backend.socket is SocketState.Connected || status.backend.isConnected
     val link = when {
+        status.simulatorMode && bridgeUp -> SubsystemStatus("Simulator", Tone.INFO)
+        status.simulatorMode -> SubsystemStatus("Simulator offline", Tone.WARN)
         bridgeUp && status.bridge.kind == BridgeKind.WIFI -> SubsystemStatus("Rover Wi-Fi", Tone.OK)
         bridgeUp -> SubsystemStatus("Rover USB", Tone.OK)
         else -> SubsystemStatus("Rover offline", Tone.DANGER)
@@ -134,6 +136,8 @@ fun StatusStrip(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        // Outside the scrolling row: must never scroll out of sight.
+        if (status.simulatorMode) StatusChip("SIMULATION", Tone.WARN, filled = true)
         Row(
             modifier = Modifier
                 .weight(1f)

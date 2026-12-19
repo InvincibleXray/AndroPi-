@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SIMULATION — Rover Simulator</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/three/build/three.module.js",
+        "three/addons/": "/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="sim-badge">SIMULATION</span>
+      <span class="topbar-title">Rover Simulator</span>
+    </div>
+    <div class="topbar-right">
+      <div id="link-pill" class="status-pill is-warn" role="status" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="link-text">phone juda nahi</span>
+        <span id="link-remote" class="mono muted-inline"></span>
+      </div>
+    </div>
+  </header>
+
+  <div id="conn-banner" class="alert-banner alert-conn" role="alert" hidden>
+    <strong>Simulator band hai</strong>
+    <span>— Dobara judne ki koshish chal rahi hai...</span>
+  </div>
+
+  <div id="estop-banner" class="alert-banner alert-estop" role="alert" hidden>
+    <strong>E-STOP LAGA HAI</strong>
+    <span>Ise sirf phone app se hi hataya ja sakta hai.</span>
+  </div>
+
+  <main class="layout">
+    <section class="viewport-wrap" aria-label="3D rover view">
+      <div id="scene-container" class="scene-container"></div>
+
+      <div id="connect-card" class="connect-card" aria-live="polite" hidden>
+        <div class="connect-title">Phone juda nahi</div>
+        <p class="connect-help">Phone app mein Settings &gt; Simulator kholo aur ye PC address daalo (dono same Wi-Fi par):</p>
+        <ul id="address-list" class="address-list mono"></ul>
+      </div>
+
+      <div id="viewport-hud" class="viewport-hud" aria-hidden="true">
+        <span id="hud-view">View: Follow</span>
+      </div>
+    </section>
+
+    <aside class="panel" aria-label="Telemetry aur controls">
+      <div id="action-error" class="action-error" role="alert" hidden></div>
+
+      <section class="panel-section">
+        <h2 class="section-title">View</h2>
+        <div class="btn-grid-4" role="group" aria-label="Camera views">
+          <button type="button" class="btn view-btn" data-view="top" aria-pressed="false" title="Upar se dekhein">Top</button>
+          <button type="button" class="btn view-btn is-active" data-view="follow" aria-pressed="true" title="Rover ke peeche se">Follow</button>
+          <button type="button" class="btn view-btn" data-view="eye" aria-pressed="false" title="Phone ki nazar se">Eye</button>
+          <button type="button" class="btn view-btn" data-view="free" aria-pressed="false" title="Azaad camera">Free</button>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <h2 class="section-title">Actions</h2>
+        <div class="btn-grid-2">
+          <button type="button" id="btn-reset" class="btn">Reset</button>
+          <button type="button" id="btn-wifi" class="btn">Wi-Fi tod do</button>
+          <button type="button" id="btn-drop-box" class="btn">Dabba saamne rakho</button>
+          <button type="button" id="btn-clear-boxes" class="btn">Dabbe hatao</button>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <h2 class="section-title">Rover ki sthiti</h2>
+
+        <div class="kv-grid">
+          <div class="kv-item">
+            <span class="kv-label">State</span>
+            <span id="val-state" class="kv-value mono">--</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Takkar</span>
+            <span id="val-collision" class="kv-value collision-tag is-ok">Nahi</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Raftaar (v)</span>
+            <span id="val-speed" class="kv-value mono">0.00 m/s</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Ghoomna (w)</span>
+            <span id="val-omega" class="kv-value mono">0.00 rad/s</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">US doori</span>
+            <span id="val-us" class="kv-value mono">--</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">ToF doori</span>
+            <span id="val-tof" class="kv-value mono">--</span>
+          </div>
+        </div>
+
+        <div class="pwm-block">
+          <div class="pwm-row">
+            <div class="pwm-header">
+              <label class="pwm-label">Left PWM</label>
+              <span id="val-duty-l" class="mono pwm-num">0</span>
+            </div>
+            <div class="pwm-track" aria-hidden="true">
+              <div class="pwm-center"></div>
+              <div id="bar-duty-l" class="pwm-fill"></div>
+            </div>
+          </div>
+
+          <div class="pwm-row">
+            <div class="pwm-header">
+              <label class="pwm-label">Right PWM</label>
+              <span id="val-duty-r" class="mono pwm-num">0</span>
+            </div>
+            <div class="pwm-track" aria-hidden="true">
+              <div class="pwm-center"></div>
+              <div id="bar-duty-r" class="pwm-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="meta-line">
+          <span>Seq: <strong id="val-seq" class="mono">--</strong></span>
+          <span>Time: <strong id="val-time" class="mono">0.0 s</strong></span>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <h2 class="section-title">Sensors</h2>
+        <div id="sensor-list" class="sensor-list"></div>
+      </section>
+
+      <section class="panel-section">
+        <h2 class="section-title">Aakhri commands</h2>
+        <ul id="cmd-list" class="cmd-list mono">
+          <li class="cmd-empty">Abhi koi command nahi aayi</li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

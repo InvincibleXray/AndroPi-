@@ -105,12 +105,15 @@ class AndroPiController(private val appContext: Context) {
       Log.i("WIFI", msg)
     },
   )
-  val transport: io.github.invinciblexray.andropi.robot.transport.RobotTransport =
-    io.github.invinciblexray.andropi.robot.transport.RoverTransportManager(
-      usbTransport = usbTransport,
-      wifiTransport = wifiTransport,
-      scope = scope,
-    )
+  private val transportManager = io.github.invinciblexray.andropi.robot.transport.RoverTransportManager(
+    usbTransport = usbTransport,
+    wifiTransport = wifiTransport,
+    scope = scope,
+  )
+  val transport: io.github.invinciblexray.andropi.robot.transport.RobotTransport = transportManager
+  /** Completed once the saved real-rover / simulator choice is applied; nothing connects before. */
+  private val linkModeReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+  private var appliedLinkMode: Pair<Boolean, String>? = null
   val safetyController = io.github.invinciblexray.andropi.control.safety.SafetyController(transport)
   val commandSender = io.github.invinciblexray.andropi.nav.transport.RoverCommandSender(
     transport = transport,
@@ -163,7 +166,12 @@ class AndroPiController(private val appContext: Context) {
   fun currentCameraGeometry(): CameraGeometry = _settings.value.cameraGeometry(autoHfovDeg)
 
   init {
-    scope.launch { settingsStore.settings.collect { applySettings(it) } }
+    scope.launch {
+      settingsStore.settings.collect {
+        applyLinkMode(it)
+        applySettings(it)
+      }
+    }
     scope.launch { imu.state.collect { s -> _status.update { it.copy(imu = s) } } }
     scope.launch { location.state.collect { s -> _status.update { it.copy(location = s) } } }
     scope.launch { battery.state.collect { s -> _status.update { it.copy(battery = s) } } }
@@ -177,6 +185,7 @@ class AndroPiController(private val appContext: Context) {
       var backoffMs = 1_000L
       val minBackoffMs = 1_000L
       val maxBackoffMs = 8_000L
+      linkModeReady.await()
       while (isActive) {
         if (!transport.status.value.isConnected) {
           runCatching { transport.open() }
@@ -489,6 +498,23 @@ class AndroPiController(private val appContext: Context) {
         }
       }
     }
+  }
+
+  /** Applies the real rover / simulator choice. Any change stops and drops the current link. */
+  private suspend fun applyLinkMode(s: NodeSettings) {
+    val desired = s.simulatorMode to s.simulatorHost
+    val previous = appliedLinkMode ?: (false to "")
+    // The address alone matters only while the simulator is in use.
+    if (desired.first != previous.first || (desired.first && desired.second != previous.second)) {
+      navigator.onTransportDisconnected()
+      transportManager.setSimulatorMode(s.simulatorMode) {
+        wifiTransport.configureSimulator(s.simulatorMode, s.simulatorHost)
+      }
+      logbook.warn("LINK", if (s.simulatorMode) "Simulator mode ON (${s.simulatorHost})" else "Simulator mode OFF")
+    }
+    appliedLinkMode = desired
+    _status.update { it.copy(simulatorMode = s.simulatorMode) }
+    linkModeReady.complete(Unit)
   }
 
   private fun applySettings(s: NodeSettings) {

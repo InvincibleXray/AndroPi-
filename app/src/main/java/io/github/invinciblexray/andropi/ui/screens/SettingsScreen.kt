@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PrecisionManufacturing
@@ -82,6 +83,7 @@ import java.util.Locale
 
 private enum class SettingsSection(val title: String, val icon: ImageVector) {
     ROVER("Rover & camera", Icons.Filled.PrecisionManufacturing),
+    SIMULATOR("Simulator", Icons.Filled.Computer),
     PERCEPTION("Perception", Icons.Filled.Memory),
     SERVER("Server (optional)", Icons.Filled.Cloud),
     ADVANCED("Advanced", Icons.Filled.Tune),
@@ -195,6 +197,12 @@ fun SettingsScreen(viewModel: AndroPiViewModel) {
             Text(section.title, style = MaterialTheme.typography.headlineSmall)
             when (section) {
                 SettingsSection.ROVER -> RoverGeometrySection(viewModel, settings)
+
+                SettingsSection.SIMULATOR -> SimulatorSection(
+                    viewModel = viewModel,
+                    settings = settings,
+                    connected = status.bridge.isSimulated && status.bridge.isConnected,
+                )
 
                 SettingsSection.PERCEPTION -> {
                     AppCard {
@@ -614,4 +622,96 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
             }
         },
     )
+}
+
+/**
+ * PC 3D simulator connection settings. Saved immediately on toggle / save so the
+ * transport switches without touching the rest of the settings screen.
+ */
+@Composable
+private fun SimulatorSection(
+    viewModel: AndroPiViewModel,
+    settings: NodeSettings,
+    connected: Boolean,
+) {
+    var hostText by remember(settings.simulatorHost) { mutableStateOf(settings.simulatorHost) }
+    val trimmedHost = hostText.trim()
+    val hostValid = NodeSettings.isValidSimulatorHost(trimmedHost)
+    val showHostError = hostText.isNotBlank() && !hostValid
+
+    when {
+        !settings.simulatorMode -> Banner(
+            title = "Real rover active",
+            text = "Simulator mode is off. The app talks to the real rover.",
+            tone = Tone.NEUTRAL,
+        )
+        connected -> Banner(
+            title = "Simulator connected",
+            text = "Connected to the PC simulator at ${settings.simulatorHost}.",
+            tone = Tone.OK,
+        )
+        else -> Banner(
+            title = "Simulator not connected",
+            text = "Keeps trying to reach ${settings.simulatorHost.ifBlank { "the PC address" }}. Make sure PC and phone are on the same Wi-Fi.",
+            tone = Tone.WARN,
+        )
+    }
+
+    AppCard(title = "Simulator mode") {
+        SwitchRow(
+            title = "Simulator mode",
+            description = "Drives the 3D simulator on the PC. The real rover (USB and Wi-Fi) gets no commands while ON.",
+            checked = settings.simulatorMode,
+            onCheckedChange = { enable ->
+                if (!enable || hostValid) {
+                    viewModel.updateSetting { current ->
+                        current.copy(
+                            simulatorMode = enable,
+                            simulatorHost = if (hostValid) trimmedHost else current.simulatorHost,
+                        )
+                    }
+                }
+            },
+        )
+        if (!settings.simulatorMode && !hostValid) {
+            Text(
+                "Enter a valid PC address below before turning simulator mode on.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+            )
+        }
+    }
+
+    AppCard(title = "Connection") {
+        OutlinedTextField(
+            value = hostText,
+            onValueChange = { hostText = it },
+            label = { Text("PC address") },
+            placeholder = { Text("192.168.1.5") },
+            isError = showHostError,
+            supportingText = {
+                Text(
+                    if (showHostError) {
+                        "Enter a valid IPv4 address (e.g. 192.168.1.5)"
+                    } else {
+                        "IPv4 address shown in the PC simulator terminal"
+                    },
+                )
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth(),
+            colors = appTextFieldColors(),
+        )
+        PrimaryButton(
+            text = "Save address",
+            enabled = hostValid && trimmedHost != settings.simulatorHost,
+            onClick = {
+                viewModel.updateSetting { current ->
+                    current.copy(simulatorHost = trimmedHost)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }

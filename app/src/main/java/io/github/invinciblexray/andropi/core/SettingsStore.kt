@@ -80,6 +80,10 @@ data class NodeSettings(
   val pivotMinPwm: Int = DEFAULT_PIVOT_MIN_PWM,
   /** Lite / Balanced / Power. Currently only caps the on-device AI inference rate. */
   val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
+  /** Drive the PC simulator instead of a real rover. Off by default, never enabled silently. */
+  val simulatorMode: Boolean = false,
+  /** IPv4 address of the PC that runs `simulator/`. */
+  val simulatorHost: String = "",
 ) {
   val httpBaseUrl: String get() = "http://$backendHost:$backendPort"
 
@@ -166,6 +170,11 @@ data class NodeSettings(
 
     fun sanitizeTrackWidthM(v: Float): Float =
       if (v.isFinite()) v.coerceIn(MIN_TRACK_WIDTH_M, MAX_TRACK_WIDTH_M) else DEFAULT_TRACK_WIDTH_M
+
+    private val IPV4 = Regex("""(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}""")
+
+    /** A plain IPv4 address, as printed by the simulator. */
+    fun isValidSimulatorHost(host: String): Boolean = IPV4.matches(host.trim())
 
     fun sanitizePivotMinPwm(v: Int): Int = v.coerceIn(MIN_PIVOT_PWM, MAX_PIVOT_PWM)
 
@@ -256,6 +265,8 @@ class SettingsStore(private val context: Context) {
       trackWidthM = NodeSettings.sanitizeTrackWidthM(p[KEY_TRACK_WIDTH_M] ?: NodeSettings.DEFAULT_TRACK_WIDTH_M),
       pivotMinPwm = NodeSettings.sanitizePivotMinPwm(p[KEY_PIVOT_MIN_PWM] ?: NodeSettings.DEFAULT_PIVOT_MIN_PWM),
       performanceProfile = PerformanceProfile.fromName(p[KEY_PERFORMANCE_PROFILE]),
+      simulatorMode = p[KEY_SIMULATOR_MODE] ?: false,
+      simulatorHost = p[KEY_SIMULATOR_HOST] ?: "",
     )
 
   suspend fun update(transform: (NodeSettings) -> NodeSettings) {
@@ -300,6 +311,8 @@ class SettingsStore(private val context: Context) {
       p[KEY_TRACK_WIDTH_M] = NodeSettings.sanitizeTrackWidthM(next.trackWidthM)
       p[KEY_PIVOT_MIN_PWM] = NodeSettings.sanitizePivotMinPwm(next.pivotMinPwm)
       p[KEY_PERFORMANCE_PROFILE] = next.performanceProfile.name
+      p[KEY_SIMULATOR_MODE] = next.simulatorMode
+      p[KEY_SIMULATOR_HOST] = next.simulatorHost.trim()
     }
   }
 
@@ -334,6 +347,8 @@ class SettingsStore(private val context: Context) {
     val KEY_TRACK_WIDTH_M = floatPreferencesKey("track_width_m")
     val KEY_PIVOT_MIN_PWM = intPreferencesKey("pivot_min_pwm")
     val KEY_PERFORMANCE_PROFILE = stringPreferencesKey("performance_profile")
+    val KEY_SIMULATOR_MODE = booleanPreferencesKey("simulator_mode")
+    val KEY_SIMULATOR_HOST = stringPreferencesKey("simulator_host")
   }
 }
 

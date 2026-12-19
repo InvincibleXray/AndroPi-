@@ -267,5 +267,7 @@ data class NodeStatus(
   val localPose: io.github.invinciblexray.andropi.localization.LocalPose? = null,
   val localMapState: io.github.invinciblexray.andropi.mapping.LocalMapState? = null,
   val executionReport: io.github.invinciblexray.andropi.hardware.InferenceExecutionReport? = null,
+  /** Simulator mode is switched on, whether or not the simulator is connected right now. */
+  val simulatorMode: Boolean = false,
 )
 

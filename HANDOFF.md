@@ -3,9 +3,9 @@
 > Pehle [`CONTEXT.md`](CONTEXT.md) padho (stable rules + decisions). Ye file batati hai **abhi kahan hain aur aage kya karna hai.**
 > **Har session ke end par is file ko update karna mandatory hai** (neeche "Session log" mein entry + task status).
 
-**Last updated:** 2026-12-16 · **By:** Claude Code
-**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** local commit (push pending), phone par test baaki. Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
-**Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md)
+**Last updated:** 2026-12-19 · **By:** Claude Code
+**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1** local commit (push pending), phone par test baaki. Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
+**Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md) · [`reports/SIMULATOR_STEP1_2026-12-19.md`](reports/SIMULATOR_STEP1_2026-12-19.md)
 
 ---
 
@@ -25,6 +25,8 @@
 | Unit tests after P0+P1 | ✅ **481 pass / 0 fail** (2026-12-16) | `./gradlew testDebugUnitTest assembleDebug` |
 | Debug APK (P0+P1) | ✅ `releases/p0-p1-sensors-1/app-debug.apk` (≈63 MB, gitignored) | `assembleDebug` |
 | AndroPi rename + APK 1.3.0 | ✅ `releases/andropi-1.3.0/AndroPi-debug.apk` (local commit, push pending) | `assembleDebug` |
+| Simulator Step 1 + app Simulator mode | ✅ Code-complete, phone par test baaki. Simulator 53/53; app suite flaky (section 6) | `reports/SIMULATOR_STEP1_2026-12-19.md` |
+| Debug APK (simulator) | ✅ `releases/andropi-sim-1/AndroPi-debug.apk` | `assembleDebug` |
 | Firmware compile | ❌ **Nahi hua** (arduino-cli / compiler nahi). User Arduino IDE se compile + flash kare | — |
 | Physical tests | ❌ Koi nahi | section 4 |
 
@@ -115,6 +117,16 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Next: ...
 - Blockers / questions: ...
 ```
+
+### 2026-12-19 — Claude Code (Gemini worker ke saath)
+- **User rule:** jab tak user chat mein "shuru karo" na bole, code mat likho. Pehle plan batao. Bada code Gemini (`agy`, Antigravity CLI) likhe; safety code, tests aur review Claude kare.
+- **Simulator Step 1 done (local commit, push pending):** `simulator/` (nakli ESP32 + physics + 3D page) aur app ka Simulator mode (default OFF, sirf `sim:true` peer). Simulator ka code aur Settings UI Gemini ne likha; link safety, tests aur review Claude ne. Navigation, safety logic aur firmware nahi badle. Detail: `reports/SIMULATOR_STEP1_2026-12-19.md`.
+- Tests: `cd simulator && node --test` → **53 pass / 0 fail**. `SimulatorModeTest` 11 pass. `SimulatorLiveTest` (app ka asli transport ↔ chalta simulator) pass. Poora app suite **flaky**: ek run 493 mein 0 fail (1 skip), aakhri run mein 1 fail (purana `PerceptionMailboxTest`; simulator tests ke bina bhi aisa hota hai).
+- Build: `assembleDebug` OK → `releases/andropi-sim-1/AndroPi-debug.apk` (gitignored).
+- Physical: pending. Asli phone + simulator bhi abhi **nahi** chalaya.
+- **Firmware bug mila (theek nahi kiya):** encoder ON + PWM 80 se kam (app ka SLOW = 64) → `enc` ~1.5 s mein galat FAULT. Simulator mein dekha, asli ESP32 par nahi.
+- **Next:** user phone par APK + simulator chalaye → encoder bug fix (user OK) → flaky perception tests → Simulator Step 2 (nakli camera) → Step 3 (scenarios).
+- `agy` ko `secrets.h` aur git history ke bina alag copy mein chalao: `agy -p ... --mode accept-edits --sandbox`.
 
 ### 2026-12-16 (f) — Claude Code
 - Kiya: **Poora UI redesign** (user request: "UI bahut messy"; user ne poora redesign + landscape + saari screens chuni; ui-ux-pro-max skill se design guidance). Naya design system (`ui/theme/` tokens, type scale min 12sp, `Dimens.TouchMin` 48dp), shared components (`ui/components/common/Common.kt`), left navigation rail, ek top status strip, **har screen par E-STOP** (pehle Manual mode mein E-STOP button nahi tha). Screens `ui/screens/` mein split: Drive, Camera, Sensors, Settings (section list), Logs. `RoverStatusBar.kt` hataya (strip mein merge). Map/camera overlay buttons 48dp. Camera ka fake "HD 720p" label hataya. Logic/ViewModel/safety unchanged.
