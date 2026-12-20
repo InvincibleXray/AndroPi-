@@ -101,15 +101,28 @@ class GoalAndPlanningTest {
     }
 
     @Test
-    fun testGoalValidation_RejectsGoalInUncertainCell_UnknownIsNotSafe() {
-        // Leave map as default UNCERTAIN
+    fun testGoalInUnknownSpace_isAccepted_butNothingIsDrivenThroughUnknown() {
+        // Only 0.5 m ahead is seen, as for a rover that has not moved yet. The goal lies beyond.
+        markFreeCorridor(10, 14, 10, 14)
         val wm = createWorldModel()
+        val goal = LocalGoal(targetX = 2.0f, targetY = 0.0f)
+
+        assertTrue("A goal may lie in space not seen yet", GoalValidator.validate(goal, wm).isValid)
+        assertTrue("UNKNOWN IS NOT SAFE: no full path", planner.planPath(wm, goal) is PlanningResult.Failure)
+        val partial = planner.planFrontierSubgoal(wm, goal) as PlanningResult.Success
+        assertTrue(partial.path.isPartial)
+        for (wp in partial.path.waypoints) {
+            assertEquals("every waypoint must be seen free", MapCellState.FREE, map.cells[wp.gridX][wp.gridY].state)
+        }
+    }
+
+    @Test
+    fun testGoalInUnknownSpace_withNothingSeenFree_givesNoPathAtAll() {
+        val wm = createWorldModel() // whole map UNCERTAIN
         val goal = LocalGoal(targetX = 1.0f, targetY = 0.0f)
 
-        val result = GoalValidator.validate(goal, wm)
-        assertFalse("Goal in uncertain cell must be rejected: UNKNOWN IS NOT SAFE", result.isValid)
-        assertTrue(result.reason?.contains("unknown", ignoreCase = true) == true ||
-                   result.reason?.contains("uncertain", ignoreCase = true) == true)
+        assertTrue(planner.planPath(wm, goal) is PlanningResult.Failure)
+        assertTrue(planner.planFrontierSubgoal(wm, goal) is PlanningResult.Failure)
     }
 
     @Test

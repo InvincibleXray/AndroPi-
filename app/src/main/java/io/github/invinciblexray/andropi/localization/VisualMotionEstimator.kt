@@ -225,7 +225,7 @@ class VisualMotionEstimator(
         val boundedDt = dtSec.coerceIn(0.02f, 0.5f)
 
         // 1. Visual delta yaw: negative horizontal displacement divided by focal length
-        val deltaYawRad = (-(ransacResult.consensusDx / fx)).coerceIn(-0.5f, 0.5f)
+        val deltaYawRad = (ransacResult.consensusDx / fx).coerceIn(-0.5f, 0.5f)
 
         // 2. Ground-plane odometry (the only source of metric translation).
         //    UNTRUSTED scene geometry → do not attempt (scale unknown).

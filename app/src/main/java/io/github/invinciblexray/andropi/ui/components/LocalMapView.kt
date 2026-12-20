@@ -1,5 +1,7 @@
 package io.github.invinciblexray.andropi.ui.components
 
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
@@ -111,6 +113,58 @@ fun LocalMapView(
 ) {
     var selectedCellInfo by remember { mutableStateOf<String?>(null) }
 
+    // The detector must outlive recomposition: restarting it for every camera picture cancels taps in progress.
+    val currentOnTap by rememberUpdatedState<(Offset, IntSize) -> Unit> { tapOffset, size ->
+            val canvasW = size.width.toFloat()
+            val canvasH = size.height.toFloat()
+            val viewSizeM = 6.0f / zoom
+            val scalePxPerM = min(canvasW, canvasH) / viewSizeM
+
+            val centerXM = if (centerOnRover) localPose.xM else 0.0f
+            val centerYM = if (centerOnRover) localPose.yM else 0.0f
+
+            val dxPx = tapOffset.x - (canvasW * 0.5f)
+            val dyPx = tapOffset.y - (canvasH * 0.5f)
+
+            val tapYM = centerYM - (dxPx / scalePxPerM)
+            val tapXM = centerXM - (dyPx / scalePxPerM)
+
+            if (onSetGoal != null) {
+                onSetGoal(tapXM, tapYM)
+                selectedCellInfo = null // the snackbar says whether the goal was accepted
+            } else {
+                // Check if tapped near a semantic object
+                val tappedObj = semanticObjects.firstOrNull { obj ->
+                    val objMapX = obj.mapXM
+                    val objMapY = obj.mapYM
+                    if (objMapX != null && objMapY != null && obj.distanceCertainty != DistanceCertainty.UNKNOWN) {
+                        hypot((objMapX - tapXM).toDouble(), (objMapY - tapYM).toDouble()).toFloat() < 0.4f
+                    } else false
+                }
+
+                if (tappedObj != null) {
+                    val dStr = if (tappedObj.roverDistanceM != null && tappedObj.distanceCertainty == DistanceCertainty.ESTIMATED_PRIOR) {
+                        String.format(Locale.US, "%.1fm", tappedObj.roverDistanceM)
+                    } else {
+                        "UNK"
+                    }
+                    selectedCellInfo = "TARGET #${tappedObj.trackId} [${tappedObj.label.uppercase(Locale.US)}] • dist=$dStr • threat=${(tappedObj.threatScore * 100).toInt()}%"
+                } else {
+                    val gx = ((tapXM / spatialMap.resolutionM) + (spatialMap.gridWidth / 2)).toInt()
+                    val gy = ((tapYM / spatialMap.resolutionM) + (spatialMap.gridHeight / 2)).toInt()
+
+                    if (gx in 0 until spatialMap.gridWidth && gy in 0 until spatialMap.gridHeight) {
+                        val cell = spatialMap.cells[gx][gy]
+                        val stateName = cell.state.name
+                        val confInt = (cell.confidence * 100).toInt()
+                        selectedCellInfo = "CELL [$gx,$gy] ${String.format(Locale.US, "X:%+.2fm Y:%+.2fm", cell.mapXM, cell.mapYM)} • $stateName ($confInt%)"
+                    } else {
+                        selectedCellInfo = null
+                    }
+                }
+            }
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -121,58 +175,7 @@ fun LocalMapView(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(spatialMap, localPose, centerOnRover, zoom, semanticObjects, onSetGoal) {
-                    detectTapGestures { tapOffset ->
-                        val canvasW = size.width.toFloat()
-                        val canvasH = size.height.toFloat()
-                        val viewSizeM = 6.0f / zoom
-                        val scalePxPerM = min(canvasW, canvasH) / viewSizeM
-
-                        val centerXM = if (centerOnRover) localPose.xM else 0.0f
-                        val centerYM = if (centerOnRover) localPose.yM else 0.0f
-
-                        val dxPx = tapOffset.x - (canvasW * 0.5f)
-                        val dyPx = tapOffset.y - (canvasH * 0.5f)
-
-                        val tapYM = centerYM - (dxPx / scalePxPerM)
-                        val tapXM = centerXM - (dyPx / scalePxPerM)
-
-                        if (onSetGoal != null) {
-                            onSetGoal(tapXM, tapYM)
-                            selectedCellInfo = "LOCAL GOAL DISPATCHED: (${String.format(Locale.US, "%+.1f", tapXM)}m, ${String.format(Locale.US, "%+.1f", tapYM)}m)"
-                        } else {
-                            // Check if tapped near a semantic object
-                            val tappedObj = semanticObjects.firstOrNull { obj ->
-                                val objMapX = obj.mapXM
-                                val objMapY = obj.mapYM
-                                if (objMapX != null && objMapY != null && obj.distanceCertainty != DistanceCertainty.UNKNOWN) {
-                                    hypot((objMapX - tapXM).toDouble(), (objMapY - tapYM).toDouble()).toFloat() < 0.4f
-                                } else false
-                            }
-
-                            if (tappedObj != null) {
-                                val dStr = if (tappedObj.roverDistanceM != null && tappedObj.distanceCertainty == DistanceCertainty.ESTIMATED_PRIOR) {
-                                    String.format(Locale.US, "%.1fm", tappedObj.roverDistanceM)
-                                } else {
-                                    "UNK"
-                                }
-                                selectedCellInfo = "TARGET #${tappedObj.trackId} [${tappedObj.label.uppercase(Locale.US)}] • dist=$dStr • threat=${(tappedObj.threatScore * 100).toInt()}%"
-                            } else {
-                                val gx = ((tapXM / spatialMap.resolutionM) + (spatialMap.gridWidth / 2)).toInt()
-                                val gy = ((tapYM / spatialMap.resolutionM) + (spatialMap.gridHeight / 2)).toInt()
-
-                                if (gx in 0 until spatialMap.gridWidth && gy in 0 until spatialMap.gridHeight) {
-                                    val cell = spatialMap.cells[gx][gy]
-                                    val stateName = cell.state.name
-                                    val confInt = (cell.confidence * 100).toInt()
-                                    selectedCellInfo = "CELL [$gx,$gy] ${String.format(Locale.US, "X:%+.2fm Y:%+.2fm", cell.mapXM, cell.mapYM)} • $stateName ($confInt%)"
-                                } else {
-                                    selectedCellInfo = null
-                                }
-                            }
-                        }
-                    }
-                }
+                .pointerInput(Unit) { detectTapGestures { currentOnTap(it, size) } }
         ) {
             val canvasW = size.width
             val canvasH = size.height

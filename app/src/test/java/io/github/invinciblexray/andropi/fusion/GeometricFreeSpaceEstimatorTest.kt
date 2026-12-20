@@ -1,5 +1,15 @@
 package io.github.invinciblexray.andropi.fusion
 
+import io.github.invinciblexray.andropi.localization.LocalPose
+import io.github.invinciblexray.andropi.localization.TrackingQuality
+import io.github.invinciblexray.andropi.mapping.LocalSpatialMap
+import io.github.invinciblexray.andropi.nav.avoidance.AvoidanceAction
+import io.github.invinciblexray.andropi.nav.avoidance.LocalObstacleAvoidance
+import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
+import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
+import io.github.invinciblexray.andropi.vision.MotionState
+import io.github.invinciblexray.andropi.vision.RecommendedCorridor
+import io.github.invinciblexray.andropi.vision.SectorRisk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,5 +75,30 @@ class GeometricFreeSpaceEstimatorTest {
         assertEquals(0.0f, freeSpace.center.clearDistanceM, 0.001f)
         assertEquals(0.0f, freeSpace.center.confidence, 0.001f)
     }
-}
 
+    private fun evidence(sector: CorridorSector, distanceM: Float, confidence: Float = 0.8f) = VisualFreeSpaceEvidence(
+        sector = sector, confidence = confidence, isFresh = true, clearanceDistanceM = distanceM,
+        risk = SectorRisk.SAFE, featureCount = 20, isDivergent = true,
+    )
+
+    private fun corridorFor(center: Float, motion: MotionState = MotionState.STATIONARY, confidence: Float = 0.8f) =
+        estimator.estimateFromVision(
+            evidence(CorridorSector.LEFT, 0.3f), evidence(CorridorSector.CENTER, center, confidence), evidence(CorridorSector.RIGHT, 0.3f), motion,
+        ).recommendedCorridor
+
+    @Test
+    fun onlyTheNearZoneClear_allowsCreepingAhead_andNothingMore() {
+        assertEquals(RecommendedCorridor.CENTER_CREEP, corridorFor(0.5f))
+        assertEquals("too close", RecommendedCorridor.NONE_AVAILABLE, corridorFor(0.4f))
+        assertEquals("not sure enough", RecommendedCorridor.NONE_AVAILABLE, corridorFor(0.5f, confidence = 0.3f))
+        assertEquals(RecommendedCorridor.NONE_AVAILABLE, corridorFor(0.5f, MotionState.VISUAL_TRACKING_LOST))
+
+        val world = NavigationWorldModel(
+            pose = LocalPose(trackingState = TrackingQuality.TRACKING), spatialMap = LocalSpatialMap(),
+            geometryTrust = GeometryTrustLevel.TRUSTED, recommendedCorridor = RecommendedCorridor.CENTER_CREEP,
+            timestampMs = System.currentTimeMillis(),
+        )
+        val action = LocalObstacleAvoidance().evaluate(world)
+        assertTrue("creep speed only: $action", action is AvoidanceAction.SlowDown && action.speedLimitMps <= 0.12f)
+    }
+}

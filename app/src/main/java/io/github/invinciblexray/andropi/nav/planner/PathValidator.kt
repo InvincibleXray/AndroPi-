@@ -3,6 +3,7 @@ package io.github.invinciblexray.andropi.nav.planner
 import io.github.invinciblexray.andropi.mapping.MapCellState
 import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * Result of validating an active planned path against real-time spatial map evidence.
@@ -44,8 +45,8 @@ class PathValidator(
         // Validate continuous swept volume along all path segments
         if (path.waypoints.size == 1) {
             val wp = path.waypoints[0]
-            val gx = ((wp.xM / map.resolutionM) + map.gridWidth / 2f).toInt()
-            val gy = ((wp.yM / map.resolutionM) + map.gridHeight / 2f).toInt()
+            val gx = ((wp.xM / map.resolutionM) + map.gridWidth / 2f).roundToInt()
+            val gy = ((wp.yM / map.resolutionM) + map.gridHeight / 2f).roundToInt()
             if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) {
                 return PathValidationResult(false, "Waypoint 0 outside map bounds", 0)
             }
@@ -64,8 +65,8 @@ class PathValidator(
                     val px = w1.xM + t * (w2.xM - w1.xM)
                     val py = w1.yM + t * (w2.yM - w1.yM)
 
-                    val gx = ((px / map.resolutionM) + map.gridWidth / 2f).toInt()
-                    val gy = ((py / map.resolutionM) + map.gridHeight / 2f).toInt()
+                    val gx = ((px / map.resolutionM) + map.gridWidth / 2f).roundToInt()
+                    val gy = ((py / map.resolutionM) + map.gridHeight / 2f).roundToInt()
 
                     if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) {
                         return PathValidationResult(false, "Path segment $i outside map bounds", i)

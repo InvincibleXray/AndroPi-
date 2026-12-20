@@ -74,6 +74,8 @@ enum class RecommendedCorridor {
     CENTER,
     LEFT_DETOUR,
     RIGHT_DETOUR,
+    /** Only the near zone ahead is confirmed clear: creep speed only. */
+    CENTER_CREEP,
     NONE_AVAILABLE
 }
 

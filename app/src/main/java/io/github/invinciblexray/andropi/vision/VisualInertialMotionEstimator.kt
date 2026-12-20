@@ -129,7 +129,9 @@ class VisualInertialMotionEstimator(
             explanation = "Visual tracking lost (${inlierCount} inliers < $minTrackingInliers); relying on IMU"
         }
         // 3. Stationary check (both sensors report quiet baseline)
-        else if (transMagPx < stationaryFlowLimitPx && absYawRate < stationaryGyroLimitDps) {
+        else if (transMagPx < stationaryFlowLimitPx && absYawRate < stationaryGyroLimitDps &&
+            !(isRadialExpansion && foe.confidence >= 0.6f) && !(isRadialContraction && foe.confidence >= 0.6f)
+        ) {
             rawState = MotionState.STATIONARY
             explanation = "Vehicle stationary (flow: ${fmt(transMagPx)}px, yaw: ${fmt(absYawRate)}°/s)"
         }

@@ -81,6 +81,10 @@ class GeometricFreeSpaceEstimator(
                 rightClearance.clearDistanceM >= cautionDistanceM -> RecommendedCorridor.RIGHT_DETOUR
             leftClearance.clearDistanceM >= rightClearance.clearDistanceM && leftClearance.clearDistanceM >= cautionDistanceM -> RecommendedCorridor.LEFT_DETOUR
             rightClearance.clearDistanceM >= cautionDistanceM -> RecommendedCorridor.RIGHT_DETOUR
+            centerClearance.clearance == FreeSpaceClearance.CLEAR_WITH_CONFIDENCE &&
+                centerClearance.clearDistanceM >= 0.45f && centerClearance.confidence >= 0.4f &&
+                motionState != MotionState.UNKNOWN &&
+                motionState != MotionState.VISUAL_TRACKING_LOST -> RecommendedCorridor.CENTER_CREEP
             else -> RecommendedCorridor.NONE_AVAILABLE
         }
 

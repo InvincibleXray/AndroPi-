@@ -54,6 +54,8 @@ class GeometricVisionPipeline(
     override val isReady: Boolean = true
 
     private var previousFrame: CameraFrame? = null
+    private var previousSmall: SmallImage? = null
+    private var lastYawRate = 0f
     private var previousPoints: List<FeaturePoint> = emptyList()
 
     /** Callback for detailed geometric and visual-inertial diagnostics. */
@@ -136,20 +138,44 @@ class GeometricVisionPipeline(
 
         // Replenish features if point count has dropped
         var currentPointsToTrack = previousPoints
-        if (currentPointsToTrack.size < minFeatureReplenishThreshold) {
-            val newPoints = detector.detect(prev, maxFeatures - currentPointsToTrack.size)
-            currentPointsToTrack = currentPointsToTrack + newPoints
+        val floorTop = prev.height * 0.62f
+        val floorPoints = currentPointsToTrack.count { it.y > floorTop }
+        if (currentPointsToTrack.size < minFeatureReplenishThreshold || floorPoints < 25) {
+            val kept = currentPointsToTrack
+            val newPoints = detector.detect(prev, maxFeatures).filter { n ->
+                kept.none { k -> abs(k.x - n.x) < 8f && abs(k.y - n.y) < 8f }
+            }
+            currentPointsToTrack = (kept + newPoints).let { all ->
+                if (all.size <= maxFeatures) all
+                else (all.filter { it.y > floorTop } + all.filter { it.y <= floorTop }).take(maxFeatures)
+            }
         }
 
         // Step 1: Track features via Lucas-Kanade optical flow
-        val rawVectors = tracker.track(prev, frame, currentPointsToTrack)
+        val geoNow = cameraGeometryProvider?.invoke()
+        val freshGyro = imuReading != null && imuReading.isAvailable && abs(frame.timestampNs - imuReading.timestampNs) <= 250_000_000L
+        val yawRateNow = if (freshGyro) (imuReading!!.gyroZ ?: Math.toRadians(imuReading.yawRateDps.toDouble()).toFloat()) else 0f
+        val stepSec = ((frame.timestampNs - prev.timestampNs) / 1e9f).coerceIn(0f, 0.5f)
+        val focal = geoNow?.focalPxX(frame.width) ?: 550f
+        val yawFlow = YawFlow((yawRateNow + lastYawRate) / 2f * stepSec, focal, frame.width / 2f, frame.height / 2f)
+        lastYawRate = yawRateNow
+        val smallPrev = previousSmall ?: SmallImage.of(prev)
+        val smallNow = SmallImage.of(frame)
+        previousSmall = smallNow
+        val rawVectors = if (tracker is LucasKanadeOpticalFlow && smallPrev != null && smallNow != null) {
+            tracker.trackFrom(prev, frame, currentPointsToTrack) { p ->
+                SmallImage.coarse(smallPrev, smallNow, p.x, p.y, yawFlow.dx(p.x), yawFlow.dy(p.x, p.y))
+            }
+        } else tracker.track(prev, frame, currentPointsToTrack)
 
         // Step 2: Validate flow vectors and filter noise/bounds/IQR outliers
         val validation = validator.validate(rawVectors, frame.width, frame.height)
         val validVectors = validation.validVectors
 
         // Step 3: RANSAC geometric flow consensus filtering
-        val ransacResult = ransacFilter.filter(validVectors)
+        val horizonY = frame.height / 2f - (geoNow?.let { it.focalPxY(frame.height) * kotlin.math.tan(Math.toRadians(it.mountPitchDeg.toDouble())).toFloat() } ?: 0f)
+        val ransacResult = if (freshGyro) EgoFlowFilter.filter(validVectors, yawFlow, frame.width / 2f, horizonY)
+            else ransacFilter.filter(validVectors)
         val inlierVectors = ransacResult.inliers
 
         // Step 4: Elapsed time calculation
@@ -180,7 +206,9 @@ class GeometricVisionPipeline(
             imageWidth = frame.width,
             imageHeight = frame.height,
         )
-        val motionVectors = compensatedFlow.compensatedVectors
+        val motionVectors = if (!freshGyro) compensatedFlow.compensatedVectors else inlierVectors.map { v ->
+            v.copy(currX = v.currX - yawFlow.dx(v.prevX), currY = v.currY - yawFlow.dy(v.prevX, v.prevY))
+        }
 
         // Step 6: Camera / IMU Consistency check
         val consistency = consistencyChecker.check(
@@ -196,25 +224,6 @@ class GeometricVisionPipeline(
         val foeDampingFactor = compensatedFlow.confidenceMultiplier *
             (if (consistency.state == VisualImuConsistency.CONFLICTING) 0.5f else 1.0f)
         val foe = rawFoe.copy(confidence = (rawFoe.confidence * foeDampingFactor).coerceIn(0.0f, 1.0f))
-
-        // Step 8: Estimate Regional TTC on rotation-compensated vectors
-        val rawTtc = ttcEstimator.estimate(
-            vectors = motionVectors,
-            foeX = foe.x,
-            foeY = foe.y,
-            isDivergent = foe.isDivergent,
-            deltaSec = dtSec,
-            imageWidth = frame.width,
-            imageHeight = frame.height,
-        )
-
-        // Suppress critical TTC alarm if rotation is dominant or sensors conflict
-        val effectiveOverallRisk = if (compensatedFlow.isRotationDominant && rawTtc.overallRisk == SectorRisk.CRITICAL) {
-            SectorRisk.CAUTION
-        } else {
-            rawTtc.overallRisk
-        }
-        val ttc = rawTtc.copy(overallRisk = effectiveOverallRisk)
 
         // Step 9: Estimate Visual-Inertial Motion State
         val motionEstimate = motionEstimator.estimate(
@@ -268,6 +277,25 @@ class GeometricVisionPipeline(
             odometry.forwardDisplacementM / dt
         }
         lastMeasuredForwardSpeedMps = measuredForwardSpeedMps
+
+        // Step 8: Estimate Regional TTC on rotation-compensated vectors
+        val rawTtc = ttcEstimator.estimate(
+            vectors = aboveFloor(motionVectors, cameraGeometry, measuredForwardSpeedMps, measuredDtSec, foe.x, foe.y, frame.width, frame.height),
+            foeX = foe.x,
+            foeY = foe.y,
+            isDivergent = foe.isDivergent,
+            deltaSec = dtSec,
+            imageWidth = frame.width,
+            imageHeight = frame.height,
+        )
+
+        // Suppress critical TTC alarm if rotation is dominant or sensors conflict
+        val effectiveOverallRisk = if (compensatedFlow.isRotationDominant && rawTtc.overallRisk == SectorRisk.CRITICAL) {
+            SectorRisk.CAUTION
+        } else {
+            rawTtc.overallRisk
+        }
+        val ttc = rawTtc.copy(overallRisk = effectiveOverallRisk)
 
         // Step 11: Formulate VisualFreeSpaceEvidence and evaluate traversable corridors.
         // Clearance policy (see [SectorClearancePolicy]):
@@ -394,7 +422,7 @@ class GeometricVisionPipeline(
         val localPose = localizer?.update(
             ransacResult = ransacResult,
             foe = foe,
-            compensatedFlow = compensatedFlow,
+            compensatedFlow = compensatedFlow.copy(compensatedVectors = motionVectors),
             motionState = motionEstimate.motionState,
             geometryTrust = geometryTrust.trustLevel,
             imageWidth = frame.width,
@@ -507,10 +535,36 @@ class GeometricVisionPipeline(
     @Synchronized
     fun reset() {
         previousFrame = null
+        previousSmall = null
+        lastYawRate = 0f
         previousPoints = emptyList()
         lastMeasuredForwardSpeedMps = null
         motionEstimator.reset()
         occupancyGrid.reset()
+    }
+
+    /**
+     * Drops points that lie on the floor. With a measured forward step the expansion of a point
+     * gives its distance; the floor seen at that image row has a known distance too. Without a
+     * measured speed nothing is dropped.
+     */
+    private fun aboveFloor(
+        vectors: List<FlowVector>, geometry: io.github.invinciblexray.andropi.core.model.CameraGeometry?,
+        speedMps: Float?, dtSec: Float?, foeX: Float, foeY: Float, width: Int, height: Int,
+    ): List<FlowVector> {
+        if (geometry == null || speedMps == null || dtSec == null || speedMps < SectorClearancePolicy.MIN_MEASURED_SPEED_MPS) return vectors
+        val fy = geometry.focalPxY(height)
+        return vectors.filter { v ->
+            val decl = Math.toRadians(geometry.mountPitchDeg.toDouble()) + kotlin.math.atan(((v.prevY - height / 2f) / fy).toDouble())
+            if (decl < Math.toRadians(3.0)) return@filter true
+            val floorM = geometry.heightM / kotlin.math.tan(decl)
+            val rx = v.prevX - foeX; val ry = v.prevY - foeY
+            val r = kotlin.math.hypot(rx, ry)
+            if (r < 8f) return@filter true
+            val rDot = (v.dx * rx + v.dy * ry) / r
+            if (rDot < 0.25f) return@filter true
+            speedMps * dtSec * r / rDot < 0.8 * floorM
+        }
     }
 
     private companion object {

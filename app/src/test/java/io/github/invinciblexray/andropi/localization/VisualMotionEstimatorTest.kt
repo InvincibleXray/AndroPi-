@@ -183,7 +183,8 @@ class VisualMotionEstimatorTest {
         )
 
         assertTrue(motion.isValid)
-        assertTrue(motion.deltaYawRad < 0.0f)
+        // Turning left moves the picture to the right, and left is positive yaw everywhere in the app.
+        assertTrue(motion.deltaYawRad > 0.0f)
         assertTrue(motion.deltaXM <= 0.01f)
     }
 

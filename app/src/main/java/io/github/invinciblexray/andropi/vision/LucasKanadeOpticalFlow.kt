@@ -35,6 +35,14 @@ class LucasKanadeOpticalFlow(
         prevFrame: CameraFrame,
         currFrame: CameraFrame,
         prevPoints: List<FeaturePoint>
+    ): List<FlowVector> = trackFrom(prevFrame, currFrame, prevPoints, null)
+
+    /** Like [track], starting each search at [guess] (dx, dy in px; null = no motion). */
+    fun trackFrom(
+        prevFrame: CameraFrame,
+        currFrame: CameraFrame,
+        prevPoints: List<FeaturePoint>,
+        guess: ((FeaturePoint) -> FloatArray)?,
     ): List<FlowVector> {
         val prevBuf = prevFrame.yBuffer ?: return emptyList()
         val currBuf = currFrame.yBuffer ?: return emptyList()
@@ -103,8 +111,9 @@ class LucasKanadeOpticalFlow(
             val invDet = 1.0f / det
 
             // Step 2: Iterative LK optimization
-            var u = 0.0f
-            var v = 0.0f
+            val start = guess?.invoke(pt)
+            var u = start?.get(0) ?: 0.0f
+            var v = start?.get(1) ?: 0.0f
             var converged = false
 
             for (iter in 0 until maxIterations) {
@@ -169,7 +178,7 @@ class LucasKanadeOpticalFlow(
                 }
             }
             val meanError = ssd / idx
-            val isValid = meanError <= maxErrorSsd
+            val isValid = meanError <= maxErrorSsd && (guess == null || converged)
             val confidence = (1.0f - (meanError / maxErrorSsd)).coerceIn(0.0f, 1.0f)
 
             vectors.add(FlowVector(px, py, finalX, finalY, confidence, isValid = isValid))

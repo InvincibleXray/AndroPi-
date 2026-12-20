@@ -145,7 +145,7 @@ class StationaryPerceptionBootstrapTest {
 
         // Simulate MEASURED clearance (moving, TTC x measured speed >= 0.8 m) marking Center Ring 0
         // and Ring 1 as FREE. F1: a stationary bootstrap alone no longer produces Ring 1 FREE
-        // (see endToEnd_stationaryCreepZoneOnly_rejectsGoalBeyondCreepZone).
+        // (see endToEnd_stationaryCreepZoneOnly_neverPlansBeyondCreepZone).
         val occupancyCells = listOf(
             OccupancyCell(
                 sector = CorridorSector.CENTER,
@@ -265,7 +265,7 @@ class StationaryPerceptionBootstrapTest {
     }
 
     @Test
-    fun endToEnd_stationaryCreepZoneOnly_rejectsGoalBeyondCreepZone() {
+    fun endToEnd_stationaryCreepZoneOnly_neverPlansBeyondCreepZone() {
         val grid = LocalVisualOccupancyGrid()
         grid.update(
             evidenceList = CorridorSector.values().map { stationaryEvidence(it, sectorInliers = 60) },
@@ -291,9 +291,18 @@ class StationaryPerceptionBootstrapTest {
             timestampMs = System.currentTimeMillis(),
         )
 
-        // +1.5 m lies in space the stationary camera cannot measure → UNKNOWN IS NOT SAFE.
-        val validation = GoalValidator.validate(LocalGoal(targetX = 1.5f, targetY = 0.0f), worldModel)
-        assertFalse("Goal at +1.5m must be rejected after a stationary bootstrap", validation.isValid)
+        // +1.5 m lies in space the stationary camera cannot measure → UNKNOWN IS NOT SAFE: the goal
+        // may be set, but nothing is planned past the cells that were really seen free.
+        val goal = LocalGoal(targetX = 1.5f, targetY = 0.0f)
+        val planner = AStarGridPlanner(maxIterations = 500)
+        assertTrue(planner.planPath(worldModel, goal) is PlanningResult.Failure)
+        val partial = planner.planFrontierSubgoal(worldModel, goal)
+        if (partial is PlanningResult.Success) {
+            for (wp in partial.path.waypoints) {
+                assertEquals(MapCellState.FREE, spatialMap.cells[wp.gridX][wp.gridY].state)
+                assertTrue("not past the creep zone: ${wp.xM} m", wp.xM <= 0.75f)
+            }
+        }
     }
 }
 

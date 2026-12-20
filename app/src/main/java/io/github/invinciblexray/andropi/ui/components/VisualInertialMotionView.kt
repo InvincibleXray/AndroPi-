@@ -317,6 +317,7 @@ fun VisualInertialMotionView(
                 val detourColor = when (recommendedCorridor) {
                     RecommendedCorridor.CENTER -> AppSuccess
                     RecommendedCorridor.LEFT_DETOUR, RecommendedCorridor.RIGHT_DETOUR -> AppPrimary
+                    RecommendedCorridor.CENTER_CREEP -> AppWarning
                     RecommendedCorridor.NONE_AVAILABLE -> AppDanger
                 }
 

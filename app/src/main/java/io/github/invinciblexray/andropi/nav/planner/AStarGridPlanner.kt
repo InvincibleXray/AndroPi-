@@ -7,6 +7,7 @@ import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
 import java.util.PriorityQueue
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * 2D spatial waypoint along a planned route.
@@ -90,13 +91,13 @@ class AStarGridPlanner(
         val startTime = System.currentTimeMillis()
         val map = worldModel.spatialMap
 
-        val startGx = ((worldModel.pose.xM / map.resolutionM) + map.gridWidth / 2f).toInt()
+        val startGx = ((worldModel.pose.xM / map.resolutionM) + map.gridWidth / 2f).roundToInt()
             .coerceIn(0, map.gridWidth - 1)
-        val startGy = ((worldModel.pose.yM / map.resolutionM) + map.gridHeight / 2f).toInt()
+        val startGy = ((worldModel.pose.yM / map.resolutionM) + map.gridHeight / 2f).roundToInt()
             .coerceIn(0, map.gridHeight - 1)
 
-        val goalGx = ((goal.targetX / map.resolutionM) + map.gridWidth / 2f).toInt()
-        val goalGy = ((goal.targetY / map.resolutionM) + map.gridHeight / 2f).toInt()
+        val goalGx = ((goal.targetX / map.resolutionM) + map.gridWidth / 2f).roundToInt()
+        val goalGy = ((goal.targetY / map.resolutionM) + map.gridHeight / 2f).roundToInt()
 
         if (goalGx !in 0 until map.gridWidth || goalGy !in 0 until map.gridHeight) {
             return PlanningResult.Failure(
@@ -173,10 +174,10 @@ class AStarGridPlanner(
         val w = map.gridWidth
         val h = map.gridHeight
 
-        val startGx = ((worldModel.pose.xM / map.resolutionM) + w / 2f).toInt().coerceIn(0, w - 1)
-        val startGy = ((worldModel.pose.yM / map.resolutionM) + h / 2f).toInt().coerceIn(0, h - 1)
-        val goalGx = ((goal.targetX / map.resolutionM) + w / 2f).toInt()
-        val goalGy = ((goal.targetY / map.resolutionM) + h / 2f).toInt()
+        val startGx = ((worldModel.pose.xM / map.resolutionM) + w / 2f).roundToInt().coerceIn(0, w - 1)
+        val startGy = ((worldModel.pose.yM / map.resolutionM) + h / 2f).roundToInt().coerceIn(0, h - 1)
+        val goalGx = ((goal.targetX / map.resolutionM) + w / 2f).roundToInt()
+        val goalGy = ((goal.targetY / map.resolutionM) + h / 2f).roundToInt()
 
         if (goalGx !in 0 until w || goalGy !in 0 until h) {
             return PlanningResult.Failure("Goal ($goalGx, $goalGy) outside map bounds")
@@ -418,8 +419,8 @@ class AStarGridPlanner(
             val xm = w1.xM + (w2.xM - w1.xM) * t
             val ym = w1.yM + (w2.yM - w1.yM) * t
 
-            val gx = ((xm / map.resolutionM) + map.gridWidth / 2f).toInt()
-            val gy = ((ym / map.resolutionM) + map.gridHeight / 2f).toInt()
+            val gx = ((xm / map.resolutionM) + map.gridWidth / 2f).roundToInt()
+            val gy = ((ym / map.resolutionM) + map.gridHeight / 2f).roundToInt()
 
             if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) return false
             if (inflatedBlocked[gx][gy]) return false

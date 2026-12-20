@@ -65,33 +65,8 @@ class FlowValidator(
             candidates.add(vec)
         }
 
-        // Statistical outlier rejection using IQR on displacement lengths
-        if (candidates.size >= 8) {
-            val movingLengths = candidates.filter { it.length >= minNoiseThresholdPx }
-                .map { it.length }
-                .sorted()
-
-            if (movingLengths.size >= 6) {
-                val q1 = movingLengths[movingLengths.size / 4]
-                val q3 = movingLengths[(movingLengths.size * 3) / 4]
-                val iqr = q3 - q1
-                val maxAllowed = q3 + 2.0f * iqr
-
-                val filtered = ArrayList<FlowVector>(candidates.size)
-                for (cand in candidates) {
-                    if (cand.length >= minNoiseThresholdPx && cand.length > maxAllowed) {
-                        rejected++
-                    } else {
-                        filtered.add(cand)
-                    }
-                }
-
-                val sumDisp = filtered.fold(0.0f) { acc, v -> acc + v.length }
-                val meanDisp = if (filtered.isNotEmpty()) sumDisp / filtered.size else 0.0f
-                return ValidationResult(filtered, rejected, stationary, meanDisp)
-            }
-        }
-
+        // No rejection by length: near floor moves many times more than far walls. Vectors that do not
+        // fit the motion are dropped by EgoFlowFilter (with gyro) or RansacFlowFilter.
         val sumDisp = candidates.fold(0.0f) { acc, v -> acc + v.length }
         val meanDisp = if (candidates.isNotEmpty()) sumDisp / candidates.size else 0.0f
         return ValidationResult(candidates, rejected, stationary, meanDisp)

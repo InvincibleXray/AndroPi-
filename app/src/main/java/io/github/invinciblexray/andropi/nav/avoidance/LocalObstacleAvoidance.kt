@@ -78,6 +78,10 @@ class LocalObstacleAvoidance(
             }
         }
 
+        if (worldModel.recommendedCorridor == RecommendedCorridor.CENTER_CREEP) {
+            return AvoidanceAction.SlowDown("Only the near zone is confirmed clear: creeping", speedLimitMps = 0.12f)
+        }
+
         // 5. Degraded geometry speed clamp
         if (worldModel.geometryTrust == GeometryTrustLevel.DEGRADED) {
             return AvoidanceAction.SlowDown(

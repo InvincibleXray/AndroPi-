@@ -103,6 +103,7 @@ internal fun RecommendedCorridor.labelTone(): Pair<String, Tone> = when (this) {
     RecommendedCorridor.CENTER -> "Straight" to Tone.OK
     RecommendedCorridor.LEFT_DETOUR -> "Detour left" to Tone.INFO
     RecommendedCorridor.RIGHT_DETOUR -> "Detour right" to Tone.INFO
+    RecommendedCorridor.CENTER_CREEP -> "Ahead, slowly" to Tone.NEUTRAL
     RecommendedCorridor.NONE_AVAILABLE -> "No clear route" to Tone.DANGER
 }
 

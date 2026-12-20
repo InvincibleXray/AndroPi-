@@ -42,16 +42,16 @@ class FlowValidatorTest {
     }
 
     @Test
-    fun validate_filtersStatisticalOutliersViaIqr() {
-        // 9 vectors with small displacement (~2px) and 1 extreme outlier (40px)
+    fun validate_keepsLongVectors_becauseNearFloorMovesMoreThanFarWalls() {
+        // Length alone does not make an outlier; EgoFlowFilter / RANSAC judge by geometry instead.
         val normalVectors = (1..9).map { i ->
             FlowVector(prevX = 50f + i * 5, prevY = 50f, currX = 52f + i * 5, currY = 50f, isValid = true)
         }
-        val outlier = FlowVector(prevX = 100f, prevY = 50f, currX = 140f, currY = 50f, isValid = true) // 40px
+        val near = FlowVector(prevX = 100f, prevY = 50f, currX = 140f, currY = 50f, isValid = true) // 40px
 
-        val res = validator.validate(normalVectors + outlier, imageWidth = 300, imageHeight = 300)
-        assertTrue("Outlier should be rejected by IQR filter", res.rejectedCount >= 1)
-        assertTrue("Normal vectors should survive", res.validVectors.size >= 9)
+        val res = validator.validate(normalVectors + near, imageWidth = 300, imageHeight = 300)
+        assertEquals(0, res.rejectedCount)
+        assertEquals(10, res.validVectors.size)
     }
 }
 

@@ -2,6 +2,7 @@ package io.github.invinciblexray.andropi.nav.model
 
 import io.github.invinciblexray.andropi.mapping.MapCellState
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * Local 2D navigation goal defined in the rover's local spatial frame (meters).
@@ -52,8 +53,8 @@ object GoalValidator {
 
         // 2. Map bounds check
         val map = worldModel.spatialMap
-        val gx = ((goal.targetX / map.resolutionM) + map.gridWidth / 2f).toInt()
-        val gy = ((goal.targetY / map.resolutionM) + map.gridHeight / 2f).toInt()
+        val gx = ((goal.targetX / map.resolutionM) + map.gridWidth / 2f).roundToInt()
+        val gy = ((goal.targetY / map.resolutionM) + map.gridHeight / 2f).roundToInt()
 
         if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) {
             return GoalValidationResult(false, "Goal ($gx, $gy) lies outside supported 6m x 6m local grid")
@@ -73,9 +74,6 @@ object GoalValidator {
         val targetCell = map.cells[gx][gy]
         if (targetCell.state == MapCellState.OCCUPIED) {
             return GoalValidationResult(false, "Goal lies within an occupied obstacle cell")
-        }
-        if (targetCell.state == MapCellState.UNCERTAIN) {
-            return GoalValidationResult(false, "Goal lies within an unknown/uncertain cell: UNKNOWN IS NOT SAFE")
         }
 
         return GoalValidationResult(true)
