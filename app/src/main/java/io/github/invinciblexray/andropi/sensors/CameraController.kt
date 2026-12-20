@@ -61,6 +61,21 @@ class CameraController(private val context: Context, private val logbook: Logboo
    */
   var onCameraFrame: ((frame: io.github.invinciblexray.andropi.core.model.CameraFrame) -> Unit)? = null
 
+  /** Which way round the phone is held (0, 90, 180, 270 from gravity), null = not known. */
+  var phoneTurnDegrees: () -> Int? = { null }
+
+  /** Clockwise turn that makes [image] upright. Android does not report a change between the two landscapes. */
+  private fun uprightTurn(image: androidx.camera.core.ImageProxy): Int {
+    val held = when (phoneTurnDegrees()) {
+      0 -> Surface.ROTATION_0
+      90 -> Surface.ROTATION_90
+      180 -> Surface.ROTATION_180
+      270 -> Surface.ROTATION_270
+      else -> return image.imageInfo.rotationDegrees
+    }
+    return cameraInfo?.getSensorRotationDegrees(held) ?: image.imageInfo.rotationDegrees
+  }
+
   /**
    * Dedicated bounded mailbox and worker context for neural perception.
    */
@@ -116,6 +131,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
 
   private var provider: ProcessCameraProvider? = null
   private var analysis: ImageAnalysis? = null
+  @Volatile private var cameraInfo: androidx.camera.core.CameraInfo? = null
   private var previewUseCase: Preview? = null
   private var surfaceProvider: Preview.SurfaceProvider? = null
   private var owner: LifecycleOwner? = null
@@ -296,7 +312,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
     try {
       cameraProvider.unbindAll()
       val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-      cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, imageAnalysis, preview)
+      cameraInfo = cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, imageAnalysis, preview).cameraInfo
       analysis = imageAnalysis
       previewUseCase = preview
       _state.value =
@@ -317,6 +333,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
       val now = System.currentTimeMillis()
       if (now - lastAnalysisAt < intervalMs) return
       lastAnalysisAt = now
+      val turn = uprightTurn(image)
 
       val plane = image.planes.getOrNull(0) ?: return
       var result = cachedVisibility
@@ -355,7 +372,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
             timestamp = now,
             width = image.width,
             height = image.height,
-            rotation = image.imageInfo.rotationDegrees,
+            rotation = turn,
           )
         if (result != null) {
           onLiveFrame?.invoke(payload, result)
@@ -394,7 +411,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
           timestampNs = monotonicTimestampNs,
           width = image.width,
           height = image.height,
-          rotationDegrees = image.imageInfo.rotationDegrees,
+          rotationDegrees = turn,
           yBuffer = targetBuf.asReadOnlyBuffer(),
           yRowStride = plane.rowStride,
           yPixelStride = plane.pixelStride,
@@ -402,7 +419,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
           format = io.github.invinciblexray.andropi.core.model.CameraFrame.FrameFormat.YUV_420_888,
         )
         if (frameSeq % 30L == 0L) {
-          android.util.Log.i("AndroPiGeo", "CameraController delivered frame #$frameSeq: ${image.width}x${image.height}, stride=${plane.rowStride}, cap=$requiredCap")
+          android.util.Log.i("AndroPiGeo", "CameraController delivered frame #$frameSeq: ${image.width}x${image.height}, stride=${plane.rowStride}, cap=$requiredCap, turn=$turn (phone held ${phoneTurnDegrees()}, camera says ${image.imageInfo.rotationDegrees})")
         }
         callback.invoke(camFrame)
       }
@@ -415,7 +432,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
         val rawBitmap = image.toBitmap()
         val snapshot = io.github.invinciblexray.andropi.perception.SnapshotImageProxy(
           bitmap = rawBitmap,
-          rotation = image.imageInfo.rotationDegrees,
+          rotation = turn,
           sequence = frameSeq,
           timestampNs = android.os.SystemClock.elapsedRealtimeNanos(),
           generation = perceptionMailbox.currentGeneration,

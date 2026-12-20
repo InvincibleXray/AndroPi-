@@ -118,5 +118,7 @@ data class GeometricVisionResult(
     val recommendedCorridor: RecommendedCorridor = RecommendedCorridor.NONE_AVAILABLE,
     val localPose: io.github.invinciblexray.andropi.localization.LocalPose? = null,
     val mapState: io.github.invinciblexray.andropi.mapping.LocalMapState? = null,
+    /** Operator text when the pictures cannot be used at all, null = nothing wrong. */
+    val problem: String? = null,
 )
 

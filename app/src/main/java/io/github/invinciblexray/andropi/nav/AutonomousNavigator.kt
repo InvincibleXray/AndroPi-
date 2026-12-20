@@ -345,7 +345,7 @@ class AutonomousNavigator(
         } else if (worldModel.pose.trackingState == TrackingQuality.LOST) {
             stateMachine.transition(NavigationState.LOCALIZATION_LOST, "Visual-inertial tracking lost", nowMs)
         } else if (worldModel.geometryTrust == GeometryTrustLevel.UNTRUSTED) {
-            stateMachine.transition(NavigationState.PERCEPTION_UNCERTAIN, "Perception geometry untrusted", nowMs)
+            stateMachine.transition(NavigationState.PERCEPTION_UNCERTAIN, worldModel.visionProblem ?: "Perception geometry untrusted", nowMs)
         }
 
         val currentGoal = _activeGoal.value

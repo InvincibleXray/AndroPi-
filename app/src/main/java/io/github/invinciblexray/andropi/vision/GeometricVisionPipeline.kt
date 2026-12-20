@@ -91,6 +91,8 @@ class GeometricVisionPipeline(
     var lastMeasuredForwardSpeedMps: Float? = null
         private set
 
+    private var lastRotationDegrees = 0
+
     @Synchronized
     override fun processFrame(frame: CameraFrame): VisionOutput {
         val imu = currentImuProvider?.invoke()
@@ -98,8 +100,35 @@ class GeometricVisionPipeline(
     }
 
     @Synchronized
-    fun processFrame(frame: CameraFrame, imuReading: ImuReading?): VisionOutput {
+    fun processFrame(picture: CameraFrame, imuReading: ImuReading?): VisionOutput {
         val startTimeMs = System.currentTimeMillis()
+        // Points of a picture taken the other way round cannot be followed into this one.
+        if (picture.rotationDegrees != lastRotationDegrees) {
+            reset()
+            lastRotationDegrees = picture.rotationDegrees
+        }
+        val frame = picture.upright()
+        if (frame == null) {
+            onGeometricResult?.invoke(
+                GeometricVisionResult(
+                    detectedFeaturesCount = 0, trackedFeaturesCount = 0, validFlowCount = 0,
+                    foeX = picture.width / 2f, foeY = picture.height / 2f, isDivergent = false, foeConfidence = 0f,
+                    ttcResult = RegionalTtcResult(
+                        left = SectorTtc("LEFT", null, null, SectorRisk.SAFE, 0),
+                        center = SectorTtc("CENTER", null, null, SectorRisk.SAFE, 0),
+                        right = SectorTtc("RIGHT", null, null, SectorRisk.SAFE, 0),
+                    ),
+                    processingTimeMs = System.currentTimeMillis() - startTimeMs,
+                    geometryTrust = GeometryTrustLevel.UNTRUSTED,
+                    problem = PHONE_UPRIGHT,
+                ),
+            )
+            return VisionOutput(
+                frameSequence = picture.sequenceNumber,
+                timestampNs = picture.timestampNs,
+                processingTimeMs = System.currentTimeMillis() - startTimeMs,
+            )
+        }
         val yBuf = frame.yBuffer
 
         // If no direct Y-buffer is available, return empty output
@@ -637,6 +666,7 @@ class GeometricVisionPipeline(
     }
 
     private companion object {
+        const val PHONE_UPRIGHT = "The phone is upright. Mount it sideways (landscape)."
         const val FLOOR_TOLERANCE = 0.8
         const val MIN_OBSTACLE_HEIGHT_M = 0.03
         const val MAX_OBSTACLE_HEIGHT_M = 0.60

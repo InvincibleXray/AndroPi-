@@ -183,6 +183,18 @@ class CommandArbitrationAndSafetyTest {
         assertTrue(verdict.reasons.any { it.contains("geometry", ignoreCase = true) })
     }
 
+    @Test
+    fun safetyGate_saysWhenThePhoneStandsUpright() {
+        val proposed = MotionCommand(linearVelocityMps = 0.35f, source = "AUTONOMOUS_NAV")
+        val worldModel = createWorldModel(geometryTrust = GeometryTrustLevel.UNTRUSTED).copy(visionProblem = "The phone is upright.")
+
+        val verdict = safetyGate.vetCommand(proposed, worldModel, SafetyState.NOMINAL, isTransportConnected = true)
+
+        assertEquals(SafetyGateAction.STOP, verdict.action)
+        assertEquals(0.0f, verdict.safeCommand.linearVelocityMps, 0.001f)
+        assertEquals(listOf("The phone is upright."), verdict.reasons)
+    }
+
     // --- R. MAP STALE TESTS ---
     @Test
     fun testSafetyGate_StaleWorldModelForcesSafeStop() {

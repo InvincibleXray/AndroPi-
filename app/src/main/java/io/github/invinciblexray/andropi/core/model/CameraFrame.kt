@@ -49,6 +49,16 @@ data class CameraFrame(
         out
     }
 
+    /**
+     * This picture with the floor at the bottom, or null when the phone stands upright: the vision
+     * works on landscape pictures only. [rotationDegrees] is the clockwise turn that makes it upright.
+     */
+    fun upright(): CameraFrame? = when (Math.floorMod(rotationDegrees, 360)) {
+        0 -> this
+        180 -> copy(rotationDegrees = 0, yBuffer = luma?.reversedArray()?.let { ByteBuffer.wrap(it) }, yRowStride = width, yPixelStride = 1)
+        else -> null
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (javaClass != other?.javaClass) return false

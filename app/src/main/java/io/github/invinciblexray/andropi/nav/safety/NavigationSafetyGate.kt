@@ -146,7 +146,7 @@ class NavigationSafetyGate(
                     timestampNs = nowMs * 1_000_000L,
                 ),
                 action = SafetyGateAction.STOP,
-                reasons = listOf("Scene geometry untrusted: optical flow erratic or unverified"),
+                reasons = listOf(worldModel.visionProblem ?: "Scene geometry untrusted: optical flow erratic or unverified"),
                 timestampMs = nowMs,
             )
         }

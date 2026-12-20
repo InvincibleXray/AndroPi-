@@ -95,6 +95,11 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
   }
 
+  private val phoneTurn = PhoneTurn()
+
+  /** Which way round the phone is held (0, 90, 180, 270), or null when not known yet. */
+  val phoneTurnDegrees: Int? get() = phoneTurn.degrees
+
   /** Turn of the rover between two camera pictures (rad, left positive), or null when unknown. */
   fun turnBetween(fromNs: Long, toNs: Long): Double? = yawTrack.turnBetween(fromNs, toNs)
 
@@ -210,6 +215,7 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
     gyroThread?.quitSafely()
     gyroThread = null
     yawTrack.clear()
+    phoneTurn.clear()
     haveAccelSample = false
     gravityLpPrimed = false
     peakAccelG = 0f
@@ -248,6 +254,7 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
         rawAx = e.values[0]
         rawAy = e.values[1]
         rawAz = e.values[2]
+        phoneTurn.add(rawAx, rawAy, e.timestamp)
         accelValues = floatArrayOf(rawAx, rawAy, rawAz)
         haveAccelSample = true
         if (linearAccel == null) {

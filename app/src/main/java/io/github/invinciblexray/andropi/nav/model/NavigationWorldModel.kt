@@ -29,6 +29,8 @@ data class NavigationWorldModel(
     val roverLengthM: Float = 0.45f,
     val safetyMarginM: Float = 0.15f,
     val semanticObjects: List<WorldObject> = emptyList(),
+    /** Operator text when the camera pictures cannot be used at all. */
+    val visionProblem: String? = null,
 ) {
     /** Combined collision radius for footprint inflation. */
     val inflationRadiusM: Float

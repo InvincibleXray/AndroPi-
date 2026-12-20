@@ -452,6 +452,7 @@ class AndroPiController(private val appContext: Context) {
       _status.update { it.copy(benchmarkReport = deviceBenchmarkSession.currentReport(appContext)) }
     }
 
+    camera.phoneTurnDegrees = { imu.phoneTurnDegrees }
     camera.onCameraFrame = { frame ->
       feedVision(simulated = false, frame, _status.value.imu.reading)
     }
@@ -517,13 +518,22 @@ class AndroPiController(private val appContext: Context) {
   /** Real and simulated pictures must never mix in one map: only the selected source gets through. */
   private val visionTimesMs = ArrayDeque<Long>() // used under visionLock only
 
+  private var phonePictureTurn: Int? = null // used under visionLock only
+
   private fun feedVision(
     simulated: Boolean,
     frame: io.github.invinciblexray.andropi.core.model.CameraFrame,
     imu: io.github.invinciblexray.andropi.core.ImuReading?,
   ) {
     synchronized(visionLock) {
-      if (simulated == visionSimulated) geometricVisionPipeline.processFrame(frame, imu)
+      if (simulated != visionSimulated) return
+      if (!simulated) {
+        val before = phonePictureTurn
+        phonePictureTurn = frame.rotationDegrees
+        // Somebody turned the phone: position, map and goal belong to how it was before.
+        if (before != null && before != frame.rotationDegrees) resetVision("the phone was turned round")
+      }
+      geometricVisionPipeline.processFrame(frame, imu)
     }
   }
 
@@ -1267,6 +1277,7 @@ class AndroPiController(private val appContext: Context) {
             else -> latestGeoResultAtMs
           },
           semanticObjects = semantic,
+          visionProblem = geo?.problem,
         )
 
         _worldModel.value = worldModel
