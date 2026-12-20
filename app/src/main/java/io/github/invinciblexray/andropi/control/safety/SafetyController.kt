@@ -51,7 +51,9 @@ class SafetyController(
         var forwardBlocked = false
         var forwardSpeedLimit = Float.MAX_VALUE
 
+        var emergencyReasons = 0
         fun escalate(newLevel: SafetyLevel, reason: String) {
+            if (newLevel == SafetyLevel.EMERGENCY_STOP) emergencyReasons++
             if (newLevel.ordinal > level.ordinal) level = newLevel
             reasons.add(reason)
         }
@@ -144,6 +146,8 @@ class SafetyController(
             minObstacleDistanceM = minObstacle,
             evaluatedAtMs = nowMs,
             telemetryTimestampMs = esp32?.timestampMs?.takeUnless { isEsp32Stale },
+            onlyTelemetryStale = isEsp32Stale && isTransportConnected && emergencyReasons == 1,
+            firmwareEstopLatched = esp32?.firmwareEstopLatched?.takeUnless { isEsp32Stale || !isTransportConnected },
             forwardBlocked = forwardBlocked,
             forwardSpeedLimitMps = forwardSpeedLimit,
         )

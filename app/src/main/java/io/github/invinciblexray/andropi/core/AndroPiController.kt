@@ -331,17 +331,9 @@ class AndroPiController(private val appContext: Context) {
     scope.launch {
       transport.telemetry.collect { state ->
         val now = System.currentTimeMillis()
-        // Firmware E-stop latch survives an app restart / reconnect. Surface it as an app E-stop
-        // on the rising edge only, so the operator sees why the rover refuses motion and clears
-        // it explicitly (CLEAR_ESTOP). Edge-triggered: a stale "latched" frame right after a
-        // clear must not re-trigger.
+        // The navigator acts on the latch (SafetyState.firmwareEstopLatched); this only logs it.
         val latched = state.firmwareEstopLatched
-        if (latched && !lastFirmwareEstopLatched &&
-          navigator.stateMachine.currentState != io.github.invinciblexray.andropi.nav.state.NavigationState.ESTOP
-        ) {
-          logbook.warn("MOTION", "Firmware reports E-stop latch active: app E-stop engaged, use CLEAR E-STOP to resume")
-          navigator.triggerEmergencyStop("Firmware E-stop latch active")
-        }
+        if (latched && !lastFirmwareEstopLatched) logbook.warn("MOTION", "Rover reports its E-stop latch is on")
         lastFirmwareEstopLatched = latched
         sensorRegistry.onTelemetry(state, now)
         _status.update {

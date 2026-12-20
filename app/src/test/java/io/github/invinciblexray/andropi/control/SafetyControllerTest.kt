@@ -50,6 +50,26 @@ class SafetyControllerTest {
         assertTrue(verdict.reasons.any { it.contains("disconnected", ignoreCase = true) })
     }
 
+    @Test
+    fun roverLatch_isReportedOnlyFromFreshTelemetry() {
+        val now = 50_000L
+        fun check(ageMs: Long, pitch: Float? = null) = safetyController.evaluate(
+            esp32 = Esp32SensorState(firmwareEstopLatched = true, timestampMs = now - ageMs, chassisImuPitchDeg = pitch, chassisImuRollDeg = pitch),
+            phone = null,
+            visibilityScore = null,
+            isTransportConnected = true,
+            nowMs = now,
+        )
+        assertEquals(true, check(100).firmwareEstopLatched)
+        assertEquals(false, check(100).onlyTelemetryStale)
+        assertEquals(null, check(1_500).firmwareEstopLatched)
+        assertEquals(true, check(1_500).onlyTelemetryStale)
+        val dark = safetyController.evaluate(
+            esp32 = Esp32SensorState(timestampMs = now - 1_500), phone = null, visibilityScore = 0f, isTransportConnected = true, nowMs = now,
+        )
+        assertEquals("darkness is a fault of its own", false, dark.onlyTelemetryStale)
+    }
+
     // C6 (engine core review 2026-12-16): a close FRONT obstacle used to escalate to
     // EMERGENCY_STOP, which also blocked reversing / turning away -> deadlock in front of a wall.
     // It now blocks forward motion only; reverse and turning stay allowed.

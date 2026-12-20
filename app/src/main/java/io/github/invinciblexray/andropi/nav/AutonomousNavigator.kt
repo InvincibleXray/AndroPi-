@@ -61,8 +61,23 @@ class AutonomousNavigator(
     private var manualEmergencyStop = false
     @Volatile
     private var pendingClearEstop = false
-    private var manualCommand: MotionCommand? = null
-    val pendingManualCommand: MotionCommand? get() = manualCommand
+    /** Teleoperation command; a held button's command is only valid until [expiresAtMs]. */
+    private class ManualSlot(val command: MotionCommand, val expiresAtMs: Long?)
+
+    @Volatile
+    private var manualSlot: ManualSlot? = null
+    /** A button was held through an E-stop: it must be released before it may drive again. */
+    @Volatile
+    private var heldThroughEstop = false
+
+    // Rover's own E-stop latch, as far as this connection has told us (null = not told yet).
+    @Volatile
+    private var roverLatched: Boolean? = null
+    /** The app latched the rover itself for an automatic fault, so it may also release it. */
+    private var latchedByApp = false
+    private var clearSentAtMs: Long? = null
+
+    val pendingManualCommand: MotionCommand? get() = manualSlot?.command
 
     // N1 odometry stall guard: window during which AUTONOMOUS forward motion was sent
     // continuously. Reset whenever the pose advances >= STALL_MIN_PROGRESS_M or the sent
@@ -140,29 +155,72 @@ class AutonomousNavigator(
 
     fun triggerEmergencyStop(reason: String = "Operator Emergency Stop") {
         manualEmergencyStop = true
+        pendingClearEstop = false
+        dropManualCommand()
         _activeGoal.value = null
         _activePath.value = null
         stateMachine.transition(NavigationState.ESTOP, reason)
     }
 
+    /** Operator's Clear. Without an active E-stop it does nothing, so it cannot release a later one. */
     fun clearEmergencyStop() {
-        pendingClearEstop = true
+        pendingClearEstop = manualEmergencyStop || stateMachine.currentState == NavigationState.ESTOP
+    }
+
+    /** A command from before or during a stop must never drive the rover after it. */
+    private fun dropManualCommand() {
+        if (manualSlot?.expiresAtMs != null) heldThroughEstop = true
+        manualSlot = null
     }
 
     /** Drops the old teleoperation slot when leaving Manual mode. */
     fun clearManualCommandForModeSwitch() {
-        manualCommand = null
+        manualSlot = null
     }
 
-    fun setManualCommand(command: MotionCommand?) {
-        manualCommand = command
+    /**
+     * Sets the teleoperation command. With [holdMs] it is a held button: it drives only while it is
+     * refreshed within that time. Motion is refused during an E-stop.
+     */
+    fun setManualCommand(command: MotionCommand?, holdMs: Long? = null, nowMs: Long = System.currentTimeMillis()) {
+        val isMotion = command != null && (command.linearVelocityMps != 0f || command.angularVelocityRadS != 0f)
+        if (!isMotion) {
+            heldThroughEstop = false
+        } else if (manualEmergencyStop || stateMachine.currentState == NavigationState.ESTOP) {
+            if (holdMs != null) heldThroughEstop = true
+            return
+        } else if (holdMs != null && heldThroughEstop) {
+            return
+        }
+        manualSlot = command?.let { ManualSlot(it, if (isMotion && holdMs != null) nowMs + holdMs else null) }
+    }
+
+    /**
+     * Follows the rover's own E-stop latch. It outlives an app restart, so a latch this app did not
+     * set itself counts as an operator's stop: only Clear may release it.
+     */
+    private fun followRoverLatch(latched: Boolean?, isTransportConnected: Boolean, nowMs: Long) {
+        if (!isTransportConnected) {
+            roverLatched = null
+            latchedByApp = false
+            clearSentAtMs = null
+            return
+        }
+        if (latched == null) return
+        roverLatched = latched
+        // Telemetry that was already on its way when Clear was sent still says "latched".
+        val justCleared = clearSentAtMs?.let { nowMs - it in 0 until CLEAR_SETTLE_MS } == true
+        if (latched && !latchedByApp && !justCleared && !manualEmergencyStop) {
+            triggerEmergencyStop(ROVER_LATCH_REASON)
+        }
     }
 
     /**
      * Called when transport link is lost. Clears active manual commands and transitions to LINK_LOST.
      */
     fun onTransportDisconnected(nowMs: Long = System.currentTimeMillis()) {
-        manualCommand = null
+        roverLatched = null
+        manualSlot = null
         _activeGoal.value = null
         _activePath.value = null
         if (stateMachine.currentState != NavigationState.ESTOP && stateMachine.currentState != NavigationState.FAULT) {
@@ -189,14 +247,20 @@ class AutonomousNavigator(
             worldModel.pose.trackingState != TrackingQuality.LOST &&
             worldModel.geometryTrust != GeometryTrustLevel.UNTRUSTED
 
+        followRoverLatch(safetyState.firmwareEstopLatched, isTransportConnected, nowMs)
+
         if (stateMachine.currentState == NavigationState.ESTOP) {
             val explicitClearRequired = manualEmergencyStop
             if (recoveryPrerequisitesVerified && (!explicitClearRequired || pendingClearEstop)) {
                 // Never release either software or firmware E-stop until fresh, connected
                 // telemetry and navigation prerequisites establish that the cause cleared.
-                if (commandSender.sendClearEstop(nowMs)) {
+                // Nothing to release on the rover when neither the operator nor the app latched it.
+                val roverNeedsClear = explicitClearRequired || latchedByApp
+                if (!roverNeedsClear || commandSender.sendClearEstop(nowMs)) {
+                    if (roverNeedsClear) clearSentAtMs = nowMs
                     manualEmergencyStop = false
                     pendingClearEstop = false
+                    latchedByApp = false
                     stateMachine.transition(NavigationState.IDLE, "Safety prerequisites freshly verified", nowMs)
                 }
             }
@@ -204,11 +268,12 @@ class AutonomousNavigator(
 
         // 1. High-Priority Platform Safety Checks
         if (manualEmergencyStop || safetyState.isEmergencyStop) {
+            dropManualCommand()
             _activeGoal.value = null
             _activePath.value = null
             stateMachine.transition(NavigationState.ESTOP, safetyState.reasons.firstOrNull() ?: "E-Stop active", nowMs)
         } else if (!isTransportConnected) {
-            manualCommand = null // Never retain manual motion command across link loss
+            manualSlot = null // Never retain manual motion command across link loss
             stateMachine.transition(NavigationState.LINK_LOST, "ESP32 transport disconnected", nowMs)
         } else if (stateMachine.currentState == NavigationState.LINK_LOST) {
             // Transport just restored: hold vehicle stationary in READY/STOPPING state
@@ -336,6 +401,12 @@ class AutonomousNavigator(
             stateMachine.transition(NavigationState.IDLE, "No active goal", nowMs)
         }
 
+        val manualCommand = manualSlot?.let { slot ->
+            // Dead-man: a held button that is no longer refreshed means stop.
+            if (slot.expiresAtMs != null && nowMs > slot.expiresAtMs) MotionCommand.STOP.copy(source = "MANUAL_HOLD_EXPIRED")
+            else slot.command
+        }
+
         // 3. Command Arbitration (Deterministic Priority Hierarchy)
         val arbitrated = arbiter.arbitrate(
             hardwareEStop = false,
@@ -362,7 +433,17 @@ class AutonomousNavigator(
         // 5. Transmit Safe Command to ESP32 (only if transport is connected)
         var sentOk = false
         if (isTransportConnected) {
-            sentOk = commandSender.sendCommand(verdict.safeCommand, nowMs)
+            // Just connected and no telemetry yet: a plain STOP holds the rover as well, while latching
+            // it now would hide that an operator had already stopped it. Real faults still latch.
+            val automaticStop = verdict.safeCommand.emergencyStop && !manualEmergencyStop
+            val noFault = !safetyState.isEmergencyStop || safetyState.onlyTelemetryStale
+            val toSend = if (automaticStop && roverLatched == null && noFault) {
+                MotionCommand.STOP.copy(source = verdict.safeCommand.source, timestampNs = verdict.safeCommand.timestampNs)
+            } else {
+                verdict.safeCommand
+            }
+            sentOk = commandSender.sendCommand(toSend, nowMs)
+            if (toSend.emergencyStop && automaticStop && roverLatched == false) latchedByApp = true
             commandSender.maybeSendHeartbeat(nowMs)
         }
 
@@ -410,6 +491,11 @@ class AutonomousNavigator(
     companion object {
         const val ODOMETRY_STALLED = "ODOMETRY_STALLED"
         const val WAITING_FOR_PERCEPTION = "WAITING_FOR_PERCEPTION"
+
+        const val ROVER_LATCH_REASON = "Rover E-STOP is on. Press Clear to release it"
+
+        /** Latched telemetry this soon after Clear was sent before the rover handled it. */
+        const val CLEAR_SETTLE_MS = 1_000L
 
         /** N1: forward (> this) autonomous command counts toward the stall window. */
         const val STALL_MIN_FORWARD_MPS = 0.05f

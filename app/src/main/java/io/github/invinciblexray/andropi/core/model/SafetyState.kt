@@ -23,6 +23,10 @@ data class SafetyState(
     val minObstacleDistanceM: Float? = null,
     val evaluatedAtMs: Long = System.currentTimeMillis(),
     val telemetryTimestampMs: Long? = null,
+    /** Rover's own E-stop latch from fresh telemetry; null = not known (no link, no or stale telemetry). */
+    val firmwareEstopLatched: Boolean? = null,
+    /** True when missing fresh telemetry is the only reason for the E-stop (e.g. right after connecting). */
+    val onlyTelemetryStale: Boolean = false,
     /**
      * Directional proximity stop: an obstacle is close IN FRONT, so forward motion (v > 0) is
      * blocked while reverse and turn-in-place stay allowed (the rover can back away). This is
