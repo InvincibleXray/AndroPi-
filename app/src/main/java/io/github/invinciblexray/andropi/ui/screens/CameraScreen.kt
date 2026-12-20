@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import io.github.invinciblexray.andropi.ui.AndroPiViewModel
 import io.github.invinciblexray.andropi.ui.components.CameraPreviewView
+import io.github.invinciblexray.andropi.ui.components.SimCameraView
 import io.github.invinciblexray.andropi.ui.components.VisualInertialMotionView
 import io.github.invinciblexray.andropi.ui.theme.Dimens
 import io.github.invinciblexray.andropi.ui.theme.Shapes
@@ -23,6 +24,7 @@ import io.github.invinciblexray.andropi.ui.theme.Shapes
 @Composable
 fun CameraScreen(viewModel: AndroPiViewModel) {
     val status by viewModel.status.collectAsState()
+    val simCamera by viewModel.simCameraState.collectAsState()
     val trackedObjects by viewModel.trackedObjects.collectAsState()
     val semanticObjects by viewModel.semanticObjects.collectAsState()
     val showBoxes by viewModel.showBoundingBoxes.collectAsState()
@@ -43,22 +45,26 @@ fun CameraScreen(viewModel: AndroPiViewModel) {
                 .clip(Shapes.Medium)
                 .background(Color.Black),
         ) {
-            CameraPreviewView(
-                cameraController = viewModel.camera,
-                trackedObjects = trackedObjects,
-                showBoundingBoxes = showBoxes,
-                showGrid = showGrid,
-                isTorchEnabled = isTorch,
-                isDetectionActive = status.phonePerceptionRunning,
-                selectedTargetId = selectedTargetId,
-                onToggleBoundingBoxes = { viewModel.toggleBoundingBoxes() },
-                onToggleGrid = { viewModel.toggleGrid() },
-                onToggleTorch = { viewModel.toggleTorch() },
-                onSelectTarget = { viewModel.selectTarget(it) },
-                fps = status.camera.streamingFps,
-                latencyMs = status.perceptionLatencyMs,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (status.simulatorMode) {
+                SimCameraView(viewModel.simCameraState, Modifier.fillMaxSize())
+            } else {
+                CameraPreviewView(
+                    cameraController = viewModel.camera,
+                    trackedObjects = trackedObjects,
+                    showBoundingBoxes = showBoxes,
+                    showGrid = showGrid,
+                    isTorchEnabled = isTorch,
+                    isDetectionActive = status.phonePerceptionRunning,
+                    selectedTargetId = selectedTargetId,
+                    onToggleBoundingBoxes = { viewModel.toggleBoundingBoxes() },
+                    onToggleGrid = { viewModel.toggleGrid() },
+                    onToggleTorch = { viewModel.toggleTorch() },
+                    onSelectTarget = { viewModel.selectTarget(it) },
+                    fps = status.camera.streamingFps,
+                    latencyMs = status.perceptionLatencyMs,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         Box(
             modifier = Modifier
@@ -68,7 +74,7 @@ fun CameraScreen(viewModel: AndroPiViewModel) {
         ) {
             VisualInertialMotionView(
                 result = status.geometricVisionResult,
-                imuReading = status.imu.reading,
+                imuReading = if (status.simulatorMode) simCamera.imu else status.imu.reading,
                 fps = status.perceptionFps.takeIf { it > 0 } ?: status.camera.analysisFps,
                 latencyMs = status.perceptionLatencyMs,
                 semanticObjects = semanticObjects,

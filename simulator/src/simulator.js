@@ -1,3 +1,4 @@
+import { buildBelief, parseBelief } from './belief.js';
 import { FirmwareSim } from './firmware.js';
 import { RoverPhysics, ROBOT } from './physics.js';
 import { createWorld } from './world.js';
@@ -9,6 +10,10 @@ const DROPPED_BOX_HEIGHT = 0.3;
 const DROPPED_BOX_OFFSET = ROBOT.sensorOffset + 0.6;
 const MAX_COMMANDS = 8;
 const MAX_COMMAND_CHARS = 255;
+const POSE_HISTORY_INTERVAL_MS = 50;
+const POSE_HISTORY_WINDOW_MS = 120_000;
+const ACCEL_WINDOW_MS = 50;
+const ACCEL_HISTORY_MS = 150;
 const STOP_CMD = '\n{"command":"STOP"}\n';
 
 function clamp(v, lo, hi) {
@@ -35,12 +40,49 @@ export class Simulator {
     this.physics = new RoverPhysics(this._world);
     this.firmware = new FirmwareSim({ now: 0, enabledSensors });
     this._link = { connected: false, remote: null, blocked: false };
+    this._app = { connected: false, remote: null };
     this._faults = { us_front: false, tof_front: false, enc: false, imu_ext: false };
     this._commands = [];
     this._cmdBuffer = '';
     this._dropSeq = 0;
+    this.run = 1;
+    this.appStatsProvider = null;
     this.addresses = [];
     this.tcpPort = null;
+    this._resetHistory();
+  }
+
+  _resetHistory() {
+    const t = Math.trunc(this.now);
+    this._pathLength = 0;
+    this._lastPoseSampleMs = t;
+    this._poseHistory = [
+      {
+        t,
+        x: this.physics.pose.x,
+        y: this.physics.pose.y,
+        theta: this.physics.pose.theta,
+        pathLen: 0,
+      },
+    ];
+    this._vHistory = [{ t, v: this.physics.v }];
+    this._anchor = null;
+    this._belief = null;
+  }
+
+  _recordPose(t) {
+    this._lastPoseSampleMs = t;
+    this._poseHistory.push({
+      t,
+      x: this.physics.pose.x,
+      y: this.physics.pose.y,
+      theta: this.physics.pose.theta,
+      pathLen: this._pathLength,
+    });
+    const cutoff = t - POSE_HISTORY_WINDOW_MS;
+    while (this._poseHistory.length > 1 && this._poseHistory[0].t < cutoff) {
+      this._poseHistory.shift();
+    }
   }
 
   step(dtMs) {
@@ -52,12 +94,57 @@ export class Simulator {
       this._accumMs -= TICK_MS;
       this.now += TICK_MS;
       const fw = this.firmware.state;
+      const prevX = this.physics.pose.x;
+      const prevY = this.physics.pose.y;
       this.physics.step(TICK_MS / 1000, fw.dutyL, fw.dutyR);
+      this._pathLength += Math.hypot(this.physics.pose.x - prevX, this.physics.pose.y - prevY);
+      const t = Math.trunc(this.now);
+      this._vHistory.push({ t, v: this.physics.v });
+      while (this._vHistory.length > 1 && t - this._vHistory[0].t > ACCEL_HISTORY_MS) {
+        this._vHistory.shift();
+      }
+      if (t - this._lastPoseSampleMs >= POSE_HISTORY_INTERVAL_MS) {
+        this._recordPose(t);
+      }
       const lines = this.firmware.tick(this.now, this._readSensors());
       for (const line of lines) out.push(line);
     }
 
     return out;
+  }
+
+  fwdAccel() {
+    const t = Math.trunc(this.now);
+    const target = t - ACCEL_WINDOW_MS;
+    let best = null;
+    for (const e of this._vHistory) {
+      if (e.t >= t) break;
+      if (!best || Math.abs(e.t - target) <= Math.abs(best.t - target)) best = e;
+    }
+    if (!best) return 0;
+    const dtS = (t - best.t) / 1000;
+    return dtS > 0 ? (this.physics.v - best.v) / dtS : 0;
+  }
+
+  findPose(tMs) {
+    const hist = this._poseHistory;
+    if (hist.length === 0 || !Number.isFinite(tMs)) return null;
+    const first = hist[0];
+    const last = hist[hist.length - 1];
+    if (tMs < first.t - POSE_HISTORY_INTERVAL_MS || tMs > last.t + POSE_HISTORY_INTERVAL_MS) {
+      return null;
+    }
+    let lo = 0;
+    let hi = hist.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (hist[mid].t < tMs) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0 && Math.abs(hist[lo - 1].t - tMs) <= Math.abs(hist[lo].t - tMs)) {
+      return hist[lo - 1];
+    }
+    return hist[lo];
   }
 
   _readSensors() {
@@ -81,6 +168,45 @@ export class Simulator {
     this._link.remote = null;
     this._cmdBuffer = '';
     this.firmware.disconnect(this.now);
+  }
+
+  cameraConnect(remote = null) {
+    this._app.connected = true;
+    this._app.remote = remote ?? null;
+    this._belief = null;
+  }
+
+  cameraDisconnect() {
+    this._app.connected = false;
+    this._app.remote = null;
+    this._belief = null;
+  }
+
+  receiveBelief(line, wallMs = Date.now()) {
+    if (!this._app.connected) return false;
+    const parsed = parseBelief(line);
+    if (!parsed || parsed.run !== this.run) return false;
+
+    let anchor;
+    // Remember the active anchor so a run longer than 120 s still transforms against it.
+    if (this._anchor && this._anchor.run === this.run && this._anchor.originTMs === parsed.originTMs) {
+      anchor = this._anchor.pose;
+    } else {
+      const found = this.findPose(parsed.originTMs);
+      if (!found) return false;
+      anchor = found;
+      this._anchor = { run: this.run, originTMs: parsed.originTMs, pose: found };
+    }
+
+    const truth = this.findPose(parsed.tMs);
+    if (!truth) return false;
+    const travelledM = Math.max(0, truth.pathLen - anchor.pathLen);
+    this._belief = {
+      run: this.run,
+      receivedAtWallMs: wallMs,
+      data: buildBelief(parsed, anchor, truth, travelledM, this._world, 0),
+    };
+    return true;
   }
 
   receive(text) {
@@ -108,6 +234,8 @@ export class Simulator {
     this._world = createWorld();
     this.physics.world = this._world;
     this.physics.reset();
+    this.run += 1;
+    this._resetHistory();
     this.firmware.receive(STOP_CMD, this.now);
   }
 
@@ -159,8 +287,18 @@ export class Simulator {
   }
 
   snapshot() {
+    const stats = this.appStatsProvider ? this.appStatsProvider() : null;
+    let belief = null;
+    if (this._app.connected && this._belief && this._belief.run === this.run) {
+      belief = {
+        ...this._belief.data,
+        ageMs: Math.max(0, Math.round(Date.now() - this._belief.receivedAtWallMs)),
+      };
+    }
+
     return {
       t: Math.trunc(this.now),
+      run: this.run,
       pose: {
         x: this.physics.pose.x,
         y: this.physics.pose.y,
@@ -185,6 +323,13 @@ export class Simulator {
       commands: this._commands.map((c) => ({ ...c })),
       addresses: [...this.addresses],
       tcpPort: this.tcpPort,
+      app: {
+        connected: this._app.connected,
+        remote: this._app.remote,
+        fps: stats ? stats.fps : 0,
+        pageFps: stats ? stats.pageFps : 0,
+        belief,
+      },
     };
   }
 }

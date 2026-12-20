@@ -50,6 +50,7 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
 
   // Phase 5 Localization & Mapping Runtime Bindings
   val localPose = controller.localizer.localPoseFlow
+  val simCameraState = controller.simCamera.state
   val mapState = controller.spatialMapper.mapStateFlow
   val spatialMap = controller.spatialMapper.spatialMap
   val landmarkManager = controller.localizer.landmarkManager
@@ -188,16 +189,18 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun resetLocalizationAndMap() {
-    controller.localizer.resetOrigin()
-    controller.spatialMapper.clear()
-    controller.navigator.clearGoal()
+    controller.resetLocalizationAndMap()
     _message.value = "Localization origin and local map reset"
   }
 
   fun setLocalGoal(xM: Float, yM: Float) {
-    if (controller.status.value.simulatorMode) {
-      _message.value = "Autonomous is not available in Simulator mode yet. Use Manual."
-      return
+    val status = controller.status.value
+    if (status.simulatorMode) {
+      val problem = if (status.running) controller.simCamera.state.value.problem() else "Press Start first."
+      if (problem != null) {
+        _message.value = problem
+        return
+      }
     }
     val goal = io.github.invinciblexray.andropi.nav.model.LocalGoal(xM, yM)
     val wm = io.github.invinciblexray.andropi.nav.model.NavigationWorldModel(

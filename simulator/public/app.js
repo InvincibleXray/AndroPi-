@@ -1,4 +1,5 @@
 import { createScene } from './scene.js';
+import { createEyeCamera } from './eye.js';
 
 const SENSOR_META = [
   { id: 'us_front', label: 'Ultrasonic (us_front)' },
@@ -42,12 +43,29 @@ const els = {
   barDutyR: document.getElementById('bar-duty-r'),
   valSeq: document.getElementById('val-seq'),
   valTime: document.getElementById('val-time'),
+  eyeCanvasHost: document.getElementById('eye-canvas-host'),
+  eyePipStatus: document.getElementById('eye-pip-status'),
+  btnShowBelief: document.getElementById('btn-show-belief'),
+  valCamFps: document.getElementById('val-cam-fps'),
+  valAppTracking: document.getElementById('val-app-tracking'),
+  valAppState: document.getElementById('val-app-state'),
+  valPosErr: document.getElementById('val-pos-err'),
+  valYawErr: document.getElementById('val-yaw-err'),
+  valTravelled: document.getElementById('val-travelled'),
+  valErrPct: document.getElementById('val-err-pct'),
+  valMapOcc: document.getElementById('val-map-occ'),
+  valMapFree: document.getElementById('val-map-free'),
   sensorList: document.getElementById('sensor-list'),
   cmdList: document.getElementById('cmd-list'),
 };
 
 const simScene = createScene(els.sceneContainer);
+const eyeCam = createEyeCamera(simScene.scene, {
+  canvasHost: els.eyeCanvasHost,
+  statusEl: els.eyePipStatus,
+});
 
+let showBelief = true;
 let latestSnapshot = null;
 let lastAddressKey = '';
 let lastCommandsKey = '';
@@ -171,6 +189,13 @@ els.btnWifi.addEventListener('click', () => {
   sendAction({ action: 'linkBlocked', value: !blocked }, 'Wi-Fi toggle');
 });
 
+els.btnShowBelief.addEventListener('click', () => {
+  showBelief = !showBelief;
+  simScene.setShowBelief(showBelief);
+  els.btnShowBelief.classList.toggle('is-active', showBelief);
+  els.btnShowBelief.setAttribute('aria-pressed', showBelief ? 'true' : 'false');
+});
+
 function formatDist(val) {
   if (typeof val !== 'number' || !Number.isFinite(val)) return '--';
   return `${val.toFixed(2)} m`;
@@ -243,9 +268,93 @@ function renderCommands(commands) {
   }
 }
 
+function renderAppView(snap) {
+  const app = snap.app || null;
+  const connected = Boolean(app && app.connected);
+  if (connected && Number.isFinite(app.fps)) {
+    els.valCamFps.textContent = `${Math.max(0, Math.round(app.fps))} fps`;
+  } else {
+    els.valCamFps.textContent = '--';
+  }
+
+  const belief = app?.belief || null;
+  if (!belief) {
+    els.valAppTracking.textContent = '--';
+    els.valAppState.textContent = '--';
+    els.valPosErr.textContent = '--';
+    els.valYawErr.textContent = '--';
+    els.valTravelled.textContent = '--';
+    els.valErrPct.textContent = '--';
+    els.valMapOcc.textContent = '--';
+    els.valMapFree.textContent = '--';
+    els.valMapFree.classList.remove('is-warn');
+    return;
+  }
+
+  els.valAppTracking.textContent = belief.tracking ? String(belief.tracking) : '--';
+
+  const navText = belief.nav ? String(belief.nav) : '';
+  const reasonText = belief.reason ? String(belief.reason) : '';
+  if (navText && reasonText) {
+    els.valAppState.textContent = `${navText} - ${reasonText}`;
+  } else {
+    els.valAppState.textContent = navText || reasonText || '--';
+  }
+
+  const distM = belief.error?.distM;
+  const yawDeg = belief.error?.yawDeg;
+  if (typeof distM === 'number' && Number.isFinite(distM)) {
+    els.valPosErr.textContent = `${(distM * 100).toFixed(1)} cm`;
+  } else {
+    els.valPosErr.textContent = '--';
+  }
+
+  if (typeof yawDeg === 'number' && Number.isFinite(yawDeg)) {
+    els.valYawErr.textContent = `${yawDeg.toFixed(1)} deg`;
+  } else {
+    els.valYawErr.textContent = '--';
+  }
+
+  const travelledM = belief.travelledM;
+  if (typeof travelledM === 'number' && Number.isFinite(travelledM)) {
+    els.valTravelled.textContent = `${travelledM.toFixed(2)} m`;
+  } else {
+    els.valTravelled.textContent = '--';
+  }
+
+  if (
+    typeof distM === 'number' &&
+    Number.isFinite(distM) &&
+    typeof travelledM === 'number' &&
+    Number.isFinite(travelledM) &&
+    travelledM >= 0.3
+  ) {
+    els.valErrPct.textContent = `${((distM / travelledM) * 100).toFixed(1)}%`;
+  } else {
+    els.valErrPct.textContent = '--';
+  }
+
+  const map = belief.map;
+  if (map && typeof map === 'object') {
+    const occCorrect = Number.isFinite(map.occCorrect) ? map.occCorrect : 0;
+    const occTotal = Number.isFinite(map.occ) ? map.occ : 0;
+    const freeWrong = Number.isFinite(map.freeWrong) ? map.freeWrong : 0;
+    const freeTotal = Number.isFinite(map.free) ? map.free : 0;
+    els.valMapOcc.textContent = `obstacle cells correct ${occCorrect}/${occTotal}`;
+    els.valMapFree.textContent = `false free ${freeWrong}/${freeTotal}`;
+    els.valMapFree.classList.toggle('is-warn', freeWrong > 0);
+  } else {
+    els.valMapOcc.textContent = '--';
+    els.valMapFree.textContent = '--';
+    els.valMapFree.classList.remove('is-warn');
+  }
+}
+
 function renderSnapshot(snap) {
   latestSnapshot = snap;
   simScene.update(snap);
+  // Render and upload robot camera directly from SSE onmessage (not rAF)
+  eyeCam.onSnapshot(snap);
 
   // Link status
   const link = snap.link || {};
@@ -336,6 +445,9 @@ function renderSnapshot(snap) {
     ui.btn.classList.toggle('is-ok-outline', faulted);
     ui.btn.classList.toggle('is-danger-outline', !faulted);
   }
+
+  // App's view (what the phone app thinks)
+  renderAppView(snap);
 
   // Commands (newest first, textContent only)
   renderCommands(snap.commands);

@@ -135,6 +135,18 @@ class AndroPiController(private val appContext: Context) {
   @Volatile private var latestGeoResult: io.github.invinciblexray.andropi.vision.GeometricVisionResult? = null
   /** Wall-clock time the latest geometric result was produced (0 = never). Used as the world-model age. */
   @Volatile private var latestGeoResultAtMs: Long = 0L
+  /** Camera and motion sensor of the simulated rover; runs only in Simulator mode while the app is started. */
+  val simCamera = io.github.invinciblexray.andropi.sim.SimCamera(
+    scope = scope,
+    decoder = io.github.invinciblexray.andropi.sim.AndroidJpegLumaDecoder(),
+    onFrame = { frame, imu -> feedVision(simulated = true, frame, imu) },
+    onRestart = { resetVision("simulated rover was reset") },
+    frameIntervalMs = { _settings.value.cameraIntervalMs },
+    onLog = { logbook.info("SIM", it) },
+  )
+  private val visionLock = Any()
+  /** The one switch that says whose pictures build the map. Guarded by [visionLock]. */
+  private var visionSimulated = false
   private var detector: ObjectDetector? = null
   private val tracker = ByteTracker()
   val benchmarkMetrics = BenchmarkMetrics()
@@ -177,7 +189,8 @@ class AndroPiController(private val appContext: Context) {
     scope.launch { battery.state.collect { s -> _status.update { it.copy(battery = s) } } }
     scope.launch { network.state.collect { s -> _status.update { it.copy(network = s) } } }
     scope.launch { health.state.collect { s -> _status.update { it.copy(health = s) } } }
-    scope.launch { camera.state.collect { s -> _status.update { it.copy(camera = s) } } }
+    scope.launch { camera.state.collect { s -> _status.update { if (it.simulatorMode) it else it.copy(camera = s) } } }
+    scope.launch { simCamera.state.collect { s -> _status.update { if (it.simulatorMode) it.copy(camera = s.toCameraState()) else it } } }
     scope.launch { socket.state.collect { s -> _status.update { it.copy(backend = it.backend.copy(socket = s)) } } }
 
     // Automatically open and maintain RoverTransport (USB preferred, Wi-Fi fallback) with bounded exponential backoff
@@ -406,7 +419,9 @@ class AndroPiController(private val appContext: Context) {
 
     // Camera geometry + last transmitted motion for the geometric pipeline (F3 / ZUPT context).
     // CommandedMotion is intent, never measured displacement.
-    geometricVisionPipeline.cameraGeometryProvider = { currentCameraGeometry() }
+    geometricVisionPipeline.cameraGeometryProvider = {
+      if (visionSimulated) simCamera.geometry else currentCameraGeometry()
+    }
     geometricVisionPipeline.commandedMotionProvider = { commandSender.lastSentMotion }
 
     geometricVisionPipeline.onGeometricResult = { geoResult ->
@@ -438,8 +453,7 @@ class AndroPiController(private val appContext: Context) {
     }
 
     camera.onCameraFrame = { frame ->
-      val imuReading = _status.value.imu.reading
-      geometricVisionPipeline.processFrame(frame, imuReading)
+      feedVision(simulated = false, frame, _status.value.imu.reading)
     }
 
     camera.onPerceptionResult = { result ->
@@ -500,6 +514,49 @@ class AndroPiController(private val appContext: Context) {
     }
   }
 
+  /** Real and simulated pictures must never mix in one map: only the selected source gets through. */
+  private fun feedVision(
+    simulated: Boolean,
+    frame: io.github.invinciblexray.andropi.core.model.CameraFrame,
+    imu: io.github.invinciblexray.andropi.core.ImuReading?,
+  ) {
+    synchronized(visionLock) {
+      if (simulated == visionSimulated) geometricVisionPipeline.processFrame(frame, imu)
+    }
+  }
+
+  private fun selectVision(simulated: Boolean) {
+    synchronized(visionLock) { visionSimulated = simulated }
+    resetVision(if (simulated) "now using the simulated camera" else "now using the phone camera")
+  }
+
+  /** Forgets position, map and goal. The rover stands still until new pictures arrive. */
+  private fun resetVision(reason: String) {
+    navigator.clearGoal()
+    synchronized(visionLock) {
+      geometricVisionPipeline.reset()
+      localizer.resetOrigin()
+      spatialMapper.clear()
+      latestGeoResult = null
+      latestGeoResultAtMs = 0L
+    }
+    logbook.info(TAG, "Position and map reset: $reason")
+  }
+
+  /** Operator "Reset": the current place becomes the map origin. */
+  fun resetLocalizationAndMap() {
+    navigator.clearGoal()
+    synchronized(visionLock) {
+      localizer.resetOrigin()
+      spatialMapper.clear()
+      if (visionSimulated) simCamera.markOrigin()
+    }
+  }
+
+  private fun applySimCamera(s: NodeSettings) {
+    simCamera.configure(if (s.simulatorMode && _status.value.running) s.simulatorHost else null)
+  }
+
   /** Applies the real rover / simulator choice. Any change stops and drops the current link. */
   private suspend fun applyLinkMode(s: NodeSettings) {
     val desired = s.simulatorMode to s.simulatorHost
@@ -507,18 +564,29 @@ class AndroPiController(private val appContext: Context) {
     // The address alone matters only while the simulator is in use.
     if (desired.first != previous.first || (desired.first && desired.second != previous.second)) {
       navigator.onTransportDisconnected()
+      // Simulated pictures must be gone before a real rover can be linked, and come only after it is unlinked.
+      if (!s.simulatorMode) selectVision(simulated = false)
       transportManager.setSimulatorMode(s.simulatorMode) {
         wifiTransport.configureSimulator(s.simulatorMode, s.simulatorHost)
       }
+      if (s.simulatorMode) selectVision(simulated = true)
       logbook.warn("LINK", if (s.simulatorMode) "Simulator mode ON (${s.simulatorHost})" else "Simulator mode OFF")
     }
     appliedLinkMode = desired
-    _status.update { it.copy(simulatorMode = s.simulatorMode) }
+    _status.update {
+      it.copy(
+        simulatorMode = s.simulatorMode,
+        camera = if (s.simulatorMode) simCamera.state.value.toCameraState() else camera.state.value,
+      )
+    }
+    applySimCamera(s)
     linkModeReady.complete(Unit)
   }
 
-  private fun applySettings(s: NodeSettings) {
-    _settings.value = s
+  private fun applySettings(saved: NodeSettings) {
+    _settings.value = saved
+    // In Simulator mode the phone looks at the operator's room: what it detects there must not steer the rover.
+    val s = if (saved.simulatorMode) saved.copy(phonePerceptionEnabled = false) else saved
     val safePitchOffset = if (kotlin.math.abs(s.pitchOffsetDeg) > 40f) 0f else s.pitchOffsetDeg
     val safeRollOffset = if (kotlin.math.abs(s.rollOffsetDeg) > 40f) 0f else s.rollOffsetDeg
     imu.setMountOffsets(safePitchOffset, safeRollOffset)
@@ -891,6 +959,7 @@ class AndroPiController(private val appContext: Context) {
     } else {
       logbook.warn(TAG, "Camera permission missing — streaming will report NOT AVAILABLE")
     }
+    applySimCamera(s)
 
     transport.open()
 
@@ -923,6 +992,7 @@ class AndroPiController(private val appContext: Context) {
     socket.close()
     videoTransport.stop()
     camera.stop()
+    simCamera.configure(null)
     imu.stop()
     location.stop()
     battery.stop()
@@ -1152,16 +1222,21 @@ class AndroPiController(private val appContext: Context) {
   private fun startNavigationLoop() {
     navJob?.cancel()
     navJob = scope.launch {
+      var tickCount = 0L
       while (isActive) {
+        tickCount++
         val now = System.currentTimeMillis()
         val geo = latestGeoResult
         val activeTransport: io.github.invinciblexray.andropi.robot.transport.RobotTransport =
           (runCatching { transport }.getOrNull() ?: commandSender.transport)
         val isConnected = activeTransport.status.value.isConnected
+        val activeManager = activeTransport as? io.github.invinciblexray.andropi.robot.transport.RoverTransportManager
+        val simulated = activeManager?.simulatorMode == true
+        val simView = if (simulated) simCamera.state.value else null
 
         val currentPose = localizer.localPoseFlow.value
         val semantic = io.github.invinciblexray.andropi.nav.model.ObjectWorldProjection.projectTracks(
-          tracks = _trackedObjects.value,
+          tracks = if (simulated) emptyList() else _trackedObjects.value,
           pose = currentPose,
           nowMs = now,
         )
@@ -1178,7 +1253,11 @@ class AndroPiController(private val appContext: Context) {
           visualConfidence = geo?.motionConfidence ?: 0f,
           // Age of the PERCEPTION evidence, not of this tick: if the camera / vision pipeline
           // stalls, the safety gate's staleness check must trip (0 = no result yet = stale).
-          timestampMs = if (geo != null) latestGeoResultAtMs else 0L,
+          timestampMs = when {
+            geo == null -> 0L
+            simView != null -> simView.evidenceTimeMs(latestGeoResultAtMs, now)
+            else -> latestGeoResultAtMs
+          },
           semanticObjects = semantic,
         )
 
@@ -1186,7 +1265,6 @@ class AndroPiController(private val appContext: Context) {
         _semanticObjects.value = semantic
 
         val currentStatus = _status.value
-        val activeManager = activeTransport as? io.github.invinciblexray.andropi.robot.transport.RoverTransportManager
         val latestTransportTelemetry = activeManager?.latestTelemetry
         val bridgeTelemetry = currentStatus.bridge.telemetry
         val esp32State = if (isConnected) {
@@ -1209,11 +1287,11 @@ class AndroPiController(private val appContext: Context) {
         val visibilityScore = currentStatus.camera.visibility?.score.takeIf { currentStatus.camera.isActive }
 
         val safetyInputs = io.github.invinciblexray.andropi.nav.safety.RoverSafetyInputs.select(
-          simulatorMode = activeManager?.simulatorMode == true,
+          simulatorMode = simulated,
           hasGoal = navigator.activeGoal.value != null,
           worldModel = worldModel,
-          phone = phoneState,
-          visibilityScore = visibilityScore,
+          phone = if (simView != null) simView.phoneState(now) else phoneState,
+          visibilityScore = if (simView != null) simView.visibility?.score else visibilityScore,
           rover = esp32State,
         )
 
@@ -1270,9 +1348,29 @@ class AndroPiController(private val appContext: Context) {
           }
         }
 
+        if (simView != null && tickCount % 2 == 0L) runCatching { reportBelief(worldModel) }
+
         delay(100L) // 10 Hz navigation tick
       }
     }
+  }
+
+  /** Lets the simulator draw what the app believes next to the truth. */
+  private fun reportBelief(worldModel: io.github.invinciblexray.andropi.nav.model.NavigationWorldModel) {
+    val run = simCamera.run ?: return
+    val nav = navigator.stateMachine.snapshot.value
+    simCamera.sendBelief(
+      io.github.invinciblexray.andropi.sim.SimBelief.encode(
+        run = run,
+        originTMs = simCamera.originTMs,
+        pose = worldModel.pose,
+        map = worldModel.spatialMap,
+        goal = navigator.activeGoal.value,
+        path = navigator.activePath.value,
+        navState = nav.state.name,
+        navReason = nav.reason,
+      ),
+    )
   }
 
   private fun onCommand(cmd: CommandFrame) {

@@ -10,6 +10,7 @@ try {
       : 'No LAN address found. Connect this PC to Wi-Fi, then enter its IP in the phone app.',
   );
   console.log(`Port: ${server.tcpPort}`);
+  console.log(`Camera port: ${server.cameraPort}`);
   console.log(`Open this page in the browser: http://127.0.0.1:${server.httpPort}`);
   console.log('Press Ctrl+C to stop.');
 

@@ -1,5 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  createFloorTexture,
+  createWallOuterTexture,
+  createWallInnerTexture,
+  createObstacleTextureSet,
+  createWheelTexture,
+  createPhoneScreenTexture,
+  variantForId,
+} from './textures.js';
 
 const DEFAULT_WORLD = { width: 5, depth: 4, start: { x: 0.6, y: 2.0, theta: 0 }, obstacles: [] };
 const WALL_HEIGHT = 0.5;
@@ -12,9 +21,17 @@ const EYE_HEIGHT = 0.20;
 const EYE_HFOV_DEG = 68;
 const DEFAULT_VFOV_DEG = 50;
 const MAX_TRAIL_POINTS = 320;
+const MAX_PATH_POINTS = 256;
+const MAX_MAP_CELLS = 600;
 const TRAIL_MIN_DIST_SQ = 0.025 * 0.025;
 const JUMP_DIST = 0.35;
 const INTERP_MS = 55;
+
+function setLayerRecursive(obj, layer) {
+  obj.traverse((child) => {
+    child.layers.set(layer);
+  });
+}
 
 function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -26,175 +43,39 @@ function lerpAngle(a, b, t) {
   return a + normalizeAngle(b - a) * t;
 }
 
-function makeFloorTexture() {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-
-  ctx.fillStyle = '#252f3d';
-  ctx.fillRect(0, 0, size, size);
-
-  // Subtle speckle noise
-  let seed = 42;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  for (let i = 0; i < 3200; i += 1) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const shade = rand() > 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.06)';
-    ctx.fillStyle = shade;
-    ctx.fillRect(x, y, 2, 2);
+function wallInnerMeta(obs) {
+  const id = String(obs?.id || '').toLowerCase();
+  const label = String(obs?.label || '').toLowerCase();
+  if (id === 'wall-w' || label.includes('west wall')) {
+    return { faceIndex: 0, length: Number(obs.d) || 4 }; // +x faces room
   }
-
-  // 0.5 m sub-grid lines
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(size / 2, 0);
-  ctx.lineTo(size / 2, size);
-  ctx.moveTo(0, size / 2);
-  ctx.lineTo(size, size / 2);
-  ctx.stroke();
-
-  // 1.0 m border lines
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.42)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(1.5, 1.5, size - 3, size - 3);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  return tex;
-}
-
-function makeObstacleTexture(kind) {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-
-  if (kind === 'wood') {
-    ctx.fillStyle = '#d8d0c5';
-    ctx.fillRect(0, 0, size, size);
-    for (let y = 0; y < size; y += 3) {
-      const wave = Math.sin(y * 0.08) * 10;
-      const alpha = 0.05 + ((y * 17) % 10) * 0.012;
-      ctx.fillStyle = `rgba(60,38,20,${alpha.toFixed(3)})`;
-      ctx.fillRect(0, y, size, 2);
-      if (y % 24 === 0) {
-        ctx.fillStyle = 'rgba(40,25,10,0.08)';
-        ctx.fillRect(wave, y, size, 1.5);
-      }
-    }
-  } else if (kind === 'cardboard') {
-    ctx.fillStyle = '#e5d5bc';
-    ctx.fillRect(0, 0, size, size);
-    for (let x = 0; x < size; x += 6) {
-      ctx.fillStyle = x % 12 === 0 ? 'rgba(90,62,25,0.07)' : 'rgba(255,255,255,0.05)';
-      ctx.fillRect(x, 0, 3, size);
-    }
-    ctx.fillStyle = 'rgba(130,96,52,0.28)';
-    ctx.fillRect(0, size * 0.44, size, size * 0.12);
-    ctx.strokeStyle = 'rgba(80,55,24,0.25)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(4, 4, size - 8, size - 8);
-  } else if (kind === 'concrete') {
-    ctx.fillStyle = '#d2d8e0';
-    ctx.fillRect(0, 0, size, size);
-    let seed = 1337;
-    const rand = () => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
-    for (let i = 0; i < 1800; i += 1) {
-      const x = rand() * size;
-      const y = rand() * size;
-      const s = 1 + rand() * 3;
-      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(20,28,38,0.09)';
-      ctx.fillRect(x, y, s, s);
-    }
-  } else {
-    ctx.fillStyle = '#cdd5df';
-    ctx.fillRect(0, 0, size, size);
-    ctx.strokeStyle = 'rgba(30,41,59,0.12)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(2, 2, size - 4, size - 4);
-    ctx.fillStyle = 'rgba(255,255,255,0.05)';
-    ctx.fillRect(0, 0, size, size * 0.5);
+  if (id === 'wall-e' || label.includes('east wall')) {
+    return { faceIndex: 1, length: Number(obs.d) || 4 }; // -x faces room
   }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  return tex;
-}
-
-function makeWheelTexture() {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#1e242d';
-  ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = '#364152';
-  for (let i = 0; i < 8; i += 1) {
-    ctx.fillRect((i * size) / 8, 0, 7, size);
+  if (id === 'wall-n' || label.includes('north wall')) {
+    return { faceIndex: 4, length: Number(obs.w) || 5 }; // +z faces room
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  if (id === 'wall-s' || label.includes('south wall')) {
+    return { faceIndex: 5, length: Number(obs.w) || 5 }; // -z faces room
+  }
+  return null;
 }
 
-function makePhoneScreenTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#0c1826';
-  ctx.fillRect(0, 0, 128, 256);
-  ctx.fillStyle = '#18334e';
-  ctx.fillRect(10, 18, 108, 36);
-  ctx.fillStyle = '#38bdf8';
-  ctx.fillRect(18, 30, 62, 10);
-  ctx.fillStyle = '#22c55e';
-  ctx.beginPath();
-  ctx.arc(64, 130, 34, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#0c1826';
-  ctx.beginPath();
-  ctx.arc(64, 130, 18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(24, 200, 80, 10);
-  ctx.fillRect(36, 222, 56, 8);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function styleForLabel(label) {
-  const l = String(label || '').toLowerCase();
+function styleForObstacle(obs) {
+  const l = String(obs?.label || '').toLowerCase();
   if (l.includes('table') || l.includes('mez') || l.includes('desk')) {
-    return { color: 0x9c6f46, tex: 'wood' };
+    return { color: 0xffffff, tex: 'wood', variant: 0 };
   }
   if (l.includes('chair') || l.includes('kursi') || l.includes('stool')) {
-    return { color: 0x4c7894, tex: 'panel' };
+    return { color: 0x5c85a0, tex: 'panel', variant: 0 };
   }
   if (l.includes('pillar') || l.includes('column') || l.includes('khamba')) {
-    return { color: 0x7e8a98, tex: 'concrete' };
+    return { color: 0xe6eaee, tex: 'concrete', variant: 0 };
   }
   if (l.includes('box') || l.includes('dabba') || l.includes('crate') || l.includes('drop')) {
-    return { color: 0xc29258, tex: 'cardboard' };
+    return { color: 0xffffff, tex: 'cardboard', variant: variantForId(obs?.id || obs?.x, 4) };
   }
-  return { color: 0x6f7f78, tex: 'panel' };
+  return { color: 0x9aa6b2, tex: 'panel', variant: 0 };
 }
 
 function worldSignature(world) {
@@ -229,6 +110,8 @@ export function createScene(container) {
   scene.background = new THREE.Color(0x0b1018);
 
   const camera = new THREE.PerspectiveCamera(DEFAULT_VFOV_DEG, 1, 0.04, 60);
+  camera.layers.enable(0);
+  camera.layers.enable(1); // Main view sees both real world (0) and helper/belief overlays (1)
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
@@ -237,11 +120,13 @@ export function createScene(container) {
   controls.maxDistance = 16;
   controls.enabled = false;
 
-  // Lighting: one directional light with small shadow map + ambient light
+  // Lighting: enable layer 1 so lights illuminate both layer 0 (world) and layer 1 (rover/ghost)
   const ambient = new THREE.AmbientLight(0xd8e2f0, 2.4);
+  ambient.layers.enable(1);
   scene.add(ambient);
 
   const sun = new THREE.DirectionalLight(0xfff4e0, 3);
+  sun.layers.enable(1);
   sun.position.set(6.2, 8.2, 1.8);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
@@ -257,19 +142,10 @@ export function createScene(container) {
 
   // Shared procedural textures
   const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-  const floorTex = makeFloorTexture();
-  floorTex.anisotropy = maxAniso;
-  const obsTextures = {
-    wood: makeObstacleTexture('wood'),
-    cardboard: makeObstacleTexture('cardboard'),
-    concrete: makeObstacleTexture('concrete'),
-    panel: makeObstacleTexture('panel'),
-  };
-  Object.values(obsTextures).forEach((t) => {
-    t.anisotropy = maxAniso;
-  });
-  const wheelTex = makeWheelTexture();
-  const phoneScreenTex = makePhoneScreenTexture();
+  const wallOuterTex = createWallOuterTexture(maxAniso);
+  const obsTextures = createObstacleTextureSet(maxAniso);
+  const wheelTex = createWheelTexture();
+  const phoneScreenTex = createPhoneScreenTexture();
 
   // Room containers
   const roomGroup = new THREE.Group();
@@ -278,16 +154,22 @@ export function createScene(container) {
   scene.add(obstaclesGroup);
 
   const wallMat = new THREE.MeshStandardMaterial({
-    color: 0x3b4a5e,
-    roughness: 0.85,
-    metalness: 0.05,
-    transparent: true,
-    opacity: 0.62,
+    color: 0x908c84,
+    map: wallOuterTex,
+    roughness: 0.92,
+    metalness: 0.02,
+    transparent: false,
   });
   const wallCapMat = new THREE.MeshStandardMaterial({
-    color: 0x64748b,
-    roughness: 0.7,
-    metalness: 0.1,
+    color: 0x625f58,
+    roughness: 0.78,
+    metalness: 0.05,
+  });
+  const wallSideMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: wallOuterTex,
+    roughness: 0.92,
+    metalness: 0.02,
   });
   const edgeLineMat = new THREE.LineBasicMaterial({
     color: 0x0f172a,
@@ -295,27 +177,51 @@ export function createScene(container) {
     opacity: 0.45,
   });
 
-  // Reusable material cache keyed by color|tex
+  // Reusable material caches
   const obsMaterialCache = new Map();
-  function getObstacleMaterial(label) {
-    const st = styleForLabel(label);
-    const key = `${st.color}|${st.tex}`;
+  function getObstacleMaterial(obs) {
+    const st = styleForObstacle(obs);
+    const key = `${st.color}|${st.tex}|${st.variant}`;
     if (!obsMaterialCache.has(key)) {
+      const map = st.tex === 'cardboard'
+        ? obsTextures.cardboard[st.variant]
+        : obsTextures[st.tex];
       obsMaterialCache.set(
         key,
         new THREE.MeshStandardMaterial({
           color: st.color,
-          map: obsTextures[st.tex],
-          roughness: 0.78,
-          metalness: 0.05,
+          map,
+          roughness: st.tex === 'wood' ? 0.68 : 0.84,
+          metalness: st.tex === 'panel' ? 0.25 : 0.03,
         })
       );
     }
     return obsMaterialCache.get(key);
   }
 
+  const wallMaterialCache = new Map();
+  function getWallMaterials(obs, meta) {
+    const key = `${obs.id}|${meta.faceIndex}|${meta.length}|${obs.h}`;
+    if (!wallMaterialCache.has(key)) {
+      const innerTex = createWallInnerTexture(obs.id || obs.label, meta.length, obs.h, maxAniso);
+      const innerMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: innerTex,
+        roughness: 0.92,
+        metalness: 0.02,
+      });
+      // BoxGeometry faces: 0:+x, 1:-x, 2:+y (top), 3:-y (bottom), 4:+z, 5:-z
+      const mats = [wallSideMat, wallSideMat, wallCapMat, wallSideMat, wallSideMat, wallSideMat];
+      mats[meta.faceIndex] = innerMat;
+      wallMaterialCache.set(key, mats);
+    }
+    return wallMaterialCache.get(key);
+  }
+
   let currentWorld = DEFAULT_WORLD;
   let lastWorldSig = '';
+  let floorTex = null;
+  let floorMat = null;
 
   function clearGroupGeometries(group) {
     const disposed = new Set();
@@ -330,16 +236,25 @@ export function createScene(container) {
 
   function buildRoom(world) {
     clearGroupGeometries(roomGroup);
+    if (floorMat) {
+      floorMat.dispose();
+      floorMat = null;
+    }
+    if (floorTex) {
+      floorTex.dispose();
+      floorTex = null;
+    }
+
     const W = Number(world.width) || 5;
     const D = Number(world.depth) || 4;
     const cx = W / 2;
     const cz = -D / 2;
 
-    floorTex.repeat.set(W, D);
-    const floorMat = new THREE.MeshStandardMaterial({
+    floorTex = createFloorTexture(W, D, maxAniso);
+    floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.92,
-      metalness: 0.02,
+      roughness: 0.88,
+      metalness: 0.04,
     });
     const floorGeo = new THREE.PlaneGeometry(W, D);
     floorGeo.rotateX(-Math.PI / 2);
@@ -348,22 +263,24 @@ export function createScene(container) {
     floor.receiveShadow = true;
     roomGroup.add(floor);
 
-    // Subtle world axis indicator near origin (0,0) -> (0,0) in three
+    // Subtle world axis indicator near origin (layer 1: hidden from robot camera)
     const axisLen = 0.45;
     const axisX = new THREE.Mesh(
       new THREE.BoxGeometry(axisLen, 0.008, 0.014),
       new THREE.MeshBasicMaterial({ color: 0xef4444 })
     );
     axisX.position.set(axisLen / 2, 0.005, -0.02);
+    axisX.layers.set(1);
     roomGroup.add(axisX);
     const axisY = new THREE.Mesh(
       new THREE.BoxGeometry(0.014, 0.008, axisLen),
       new THREE.MeshBasicMaterial({ color: 0x22c55e })
     );
     axisY.position.set(0.02, 0.005, -axisLen / 2);
+    axisY.layers.set(1);
     roomGroup.add(axisY);
 
-    // Low see-through-friendly walls around room perimeter
+    // Low opaque perimeter backing walls (0.5 m high so main view can look right into the room)
     const walls = [
       { w: W + WALL_THICK * 2, d: WALL_THICK, x: cx, z: WALL_THICK / 2 },        // y = 0 edge
       { w: W + WALL_THICK * 2, d: WALL_THICK, x: cx, z: -D - WALL_THICK / 2 },   // y = D edge
@@ -399,12 +316,11 @@ export function createScene(container) {
     for (let i = 0; i < obs.length; i += 1) {
       const o = obs[i];
       const h = Math.max(0.05, Number(o.h) || 0.3);
-      const mat = getObstacleMaterial(o.label);
 
       if (o.kind === 'cylinder') {
         const r = Math.max(0.02, Number(o.r) || 0.15);
         const geo = new THREE.CylinderGeometry(r, r, h, 24);
-        const mesh = new THREE.Mesh(geo, mat);
+        const mesh = new THREE.Mesh(geo, getObstacleMaterial(o));
         mesh.position.set(o.x, h / 2, -o.y);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
@@ -413,11 +329,14 @@ export function createScene(container) {
         const w = Math.max(0.04, Number(o.w) || 0.25);
         const d = Math.max(0.04, Number(o.d) || 0.25);
         const geo = new THREE.BoxGeometry(w, h, d);
+        const meta = wallInnerMeta(o);
+        const mat = meta ? getWallMaterials(o, meta) : getObstacleMaterial(o);
         const mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(o.x, h / 2, -o.y);
-        mesh.castShadow = true;
+        mesh.castShadow = !meta;
         mesh.receiveShadow = true;
         const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeLineMat);
+        edges.layers.set(1); // Edge lines are non-physical helper overlays
         mesh.add(edges);
         obstaclesGroup.add(mesh);
       }
@@ -603,7 +522,10 @@ export function createScene(container) {
   tofDot.visible = false;
   roverGroup.add(tofDot);
 
-  // Path trail (pre-allocated ring-like buffer)
+  // Entire rover (including halo, sensor cones/beams, phone) lives on layer 1
+  setLayerRecursive(roverGroup, 1);
+
+  // Path trail (pre-allocated ring-like buffer, layer 1)
   const trailPositions = new Float32Array(MAX_TRAIL_POINTS * 3);
   const trailGeo = new THREE.BufferGeometry();
   trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
@@ -615,7 +537,325 @@ export function createScene(container) {
   });
   const trailLine = new THREE.Line(trailGeo, trailMat);
   trailLine.frustumCulled = false;
+  trailLine.layers.set(1);
   scene.add(trailLine);
+
+  // --- Belief overlay (what the phone app thinks), pre-allocated on layer 1 ---
+  const beliefGroup = new THREE.Group();
+  beliefGroup.visible = false;
+  scene.add(beliefGroup);
+
+  const ghostMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xc2410c,
+    emissiveIntensity: 0.35,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    roughness: 0.5,
+  });
+  const ghostStrongMat = new THREE.MeshStandardMaterial({
+    color: 0xfb923c,
+    emissive: 0x9a3412,
+    emissiveIntensity: 0.45,
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+    roughness: 0.4,
+  });
+  const ghostHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xf97316,
+    transparent: true,
+    opacity: 0.58,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
+  const ghostGroup = new THREE.Group();
+  ghostGroup.visible = false;
+  const ghostHaloGeo = new THREE.RingGeometry(0.132, 0.148, 36);
+  ghostHaloGeo.rotateX(-Math.PI / 2);
+  const ghostHalo = new THREE.Mesh(ghostHaloGeo, ghostHaloMat);
+  ghostHalo.position.y = 0.011;
+  ghostGroup.add(ghostHalo);
+
+  const ghostBody = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.056, 0.16), ghostMat);
+  ghostBody.position.set(0, 0.062, 0);
+  ghostGroup.add(ghostBody);
+
+  const ghostArrowGeo = new THREE.ConeGeometry(0.028, 0.06, 3);
+  ghostArrowGeo.rotateZ(-Math.PI / 2);
+  const ghostArrow = new THREE.Mesh(ghostArrowGeo, ghostStrongMat);
+  ghostArrow.position.set(0.072, 0.106, 0);
+  ghostGroup.add(ghostArrow);
+
+  const ghostWheelGeo = new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_WIDTH, 16);
+  ghostWheelGeo.rotateX(Math.PI / 2);
+  const ghostWheelL = new THREE.Mesh(ghostWheelGeo, ghostMat);
+  ghostWheelL.position.set(0, WHEEL_RADIUS, -0.10);
+  const ghostWheelR = new THREE.Mesh(ghostWheelGeo, ghostMat);
+  ghostWheelR.position.set(0, WHEEL_RADIUS, 0.10);
+  ghostGroup.add(ghostWheelL, ghostWheelR);
+
+  const ghostPhone = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.135, 0.068), ghostMat);
+  ghostPhone.position.set(-0.015, 0.19, 0);
+  ghostGroup.add(ghostPhone);
+  beliefGroup.add(ghostGroup);
+
+  // Belief trail (orange line)
+  const beliefTrailPositions = new Float32Array(MAX_TRAIL_POINTS * 3);
+  const beliefTrailGeo = new THREE.BufferGeometry();
+  beliefTrailGeo.setAttribute('position', new THREE.BufferAttribute(beliefTrailPositions, 3));
+  beliefTrailGeo.setDrawRange(0, 0);
+  const beliefTrailMat = new THREE.LineBasicMaterial({
+    color: 0xf97316,
+    transparent: true,
+    opacity: 0.85,
+  });
+  const beliefTrailLine = new THREE.Line(beliefTrailGeo, beliefTrailMat);
+  beliefTrailLine.frustumCulled = false;
+  beliefGroup.add(beliefTrailLine);
+
+  // Planned path (amber line)
+  const pathPositions = new Float32Array(MAX_PATH_POINTS * 3);
+  const pathGeo = new THREE.BufferGeometry();
+  pathGeo.setAttribute('position', new THREE.BufferAttribute(pathPositions, 3));
+  pathGeo.setDrawRange(0, 0);
+  const pathMat = new THREE.LineBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.92,
+  });
+  const pathLine = new THREE.Line(pathGeo, pathMat);
+  pathLine.frustumCulled = false;
+  beliefGroup.add(pathLine);
+
+  // Goal flag / pin
+  const goalGroup = new THREE.Group();
+  goalGroup.visible = false;
+  const goalBaseGeo = new THREE.RingGeometry(0.045, 0.075, 24);
+  goalBaseGeo.rotateX(-Math.PI / 2);
+  const goalBase = new THREE.Mesh(
+    goalBaseGeo,
+    new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide })
+  );
+  goalBase.position.y = 0.014;
+  goalGroup.add(goalBase);
+
+  const goalPole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.008, 0.008, 0.36, 10),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.3 })
+  );
+  goalPole.position.y = 0.18;
+  goalGroup.add(goalPole);
+
+  const flagShape = new THREE.Shape();
+  flagShape.moveTo(0, 0);
+  flagShape.lineTo(0.14, -0.045);
+  flagShape.lineTo(0, -0.09);
+  flagShape.closePath();
+  const goalFlag = new THREE.Mesh(
+    new THREE.ShapeGeometry(flagShape),
+    new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide })
+  );
+  goalFlag.position.set(0.006, 0.355, 0);
+  goalGroup.add(goalFlag);
+
+  const goalHead = new THREE.Mesh(
+    new THREE.SphereGeometry(0.022, 12, 10),
+    new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xca8a04, emissiveIntensity: 0.5 })
+  );
+  goalHead.position.y = 0.365;
+  goalGroup.add(goalHead);
+  beliefGroup.add(goalGroup);
+
+  // Map cells: InstancedMesh squares (size cellM, rotated by yaw0, slightly above floor)
+  const cellGeo = new THREE.PlaneGeometry(1, 1);
+  cellGeo.rotateX(-Math.PI / 2);
+
+  const occMat = new THREE.MeshBasicMaterial({
+    color: 0xef4444,
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const occInstanced = new THREE.InstancedMesh(cellGeo, occMat, MAX_MAP_CELLS);
+  occInstanced.count = 0;
+  occInstanced.frustumCulled = false;
+  beliefGroup.add(occInstanced);
+
+  const freeMat = new THREE.MeshBasicMaterial({
+    color: 0x22c55e,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const freeInstanced = new THREE.InstancedMesh(cellGeo, freeMat, MAX_MAP_CELLS);
+  freeInstanced.count = 0;
+  freeInstanced.frustumCulled = false;
+  beliefGroup.add(freeInstanced);
+
+  setLayerRecursive(beliefGroup, 1);
+
+  const cellDummy = new THREE.Object3D();
+  let showBelief = true;
+  let hasBelief = false;
+  let lastRunId = null;
+  let beliefTrailCount = 0;
+  let lastBeliefTrailX = NaN;
+  let lastBeliefTrailY = NaN;
+  let lastBeliefTravelledM = -Infinity;
+
+  function clearBeliefTrail() {
+    beliefTrailCount = 0;
+    lastBeliefTrailX = NaN;
+    lastBeliefTrailY = NaN;
+    lastBeliefTravelledM = -Infinity;
+    beliefTrailGeo.setDrawRange(0, 0);
+  }
+
+  function pushBeliefTrailPoint(x, y) {
+    if (Number.isFinite(lastBeliefTrailX)) {
+      const dx = x - lastBeliefTrailX;
+      const dy = y - lastBeliefTrailY;
+      if (dx * dx + dy * dy < TRAIL_MIN_DIST_SQ) return;
+    }
+    if (beliefTrailCount < MAX_TRAIL_POINTS) {
+      const idx = beliefTrailCount * 3;
+      beliefTrailPositions[idx] = x;
+      beliefTrailPositions[idx + 1] = 0.016;
+      beliefTrailPositions[idx + 2] = -y;
+      beliefTrailCount += 1;
+    } else {
+      beliefTrailPositions.copyWithin(0, 3);
+      const idx = (MAX_TRAIL_POINTS - 1) * 3;
+      beliefTrailPositions[idx] = x;
+      beliefTrailPositions[idx + 1] = 0.016;
+      beliefTrailPositions[idx + 2] = -y;
+    }
+    lastBeliefTrailX = x;
+    lastBeliefTrailY = y;
+    beliefTrailGeo.attributes.position.needsUpdate = true;
+    beliefTrailGeo.setDrawRange(0, beliefTrailCount);
+  }
+
+  function fillCellInstances(mesh, list, cellM, yaw0, yHeight) {
+    if (!Array.isArray(list) || !Number.isFinite(cellM) || cellM <= 0) {
+      mesh.count = 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      return;
+    }
+    const maxN = Math.min(list.length, MAX_MAP_CELLS);
+    let n = 0;
+    for (let i = 0; i < maxN; i += 1) {
+      const pt = list[i];
+      if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+      cellDummy.position.set(pt.x, yHeight, -pt.y);
+      cellDummy.rotation.set(0, yaw0, 0);
+      cellDummy.scale.set(cellM, 1, cellM);
+      cellDummy.updateMatrix();
+      mesh.setMatrixAt(n, cellDummy.matrix);
+      n += 1;
+    }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  function updateBelief(snapshot) {
+    if (snapshot.run != null && snapshot.run !== lastRunId) {
+      lastRunId = snapshot.run;
+      clearBeliefTrail();
+    }
+
+    const belief = snapshot?.app?.belief || null;
+    if (!belief) {
+      hasBelief = false;
+      clearBeliefTrail();
+      beliefGroup.visible = false;
+      ghostGroup.visible = false;
+      goalGroup.visible = false;
+      pathLine.visible = false;
+      pathGeo.setDrawRange(0, 0);
+      if (occInstanced.count !== 0) {
+        occInstanced.count = 0;
+        occInstanced.instanceMatrix.needsUpdate = true;
+      }
+      if (freeInstanced.count !== 0) {
+        freeInstanced.count = 0;
+        freeInstanced.instanceMatrix.needsUpdate = true;
+      }
+      return;
+    }
+
+    hasBelief = true;
+    beliefGroup.visible = showBelief;
+
+    // Ghost rover pose & belief trail
+    const bp = belief.pose;
+    if (bp && Number.isFinite(bp.x) && Number.isFinite(bp.y) && Number.isFinite(bp.theta)) {
+      const travelled = Number(belief.travelledM);
+      const originReset = Number.isFinite(travelled) && travelled + 0.01 < lastBeliefTravelledM;
+      const jumped =
+        Number.isFinite(lastBeliefTrailX) &&
+        Math.hypot(bp.x - lastBeliefTrailX, bp.y - lastBeliefTrailY) > JUMP_DIST;
+      if (originReset || jumped) {
+        clearBeliefTrail();
+      }
+      if (Number.isFinite(travelled)) lastBeliefTravelledM = travelled;
+      pushBeliefTrailPoint(bp.x, bp.y);
+      ghostGroup.position.set(bp.x, 0, -bp.y);
+      ghostGroup.rotation.y = bp.theta;
+      ghostGroup.visible = true;
+    } else {
+      ghostGroup.visible = false;
+    }
+
+    // Goal flag/pin
+    const goal = belief.goal;
+    if (goal && Number.isFinite(goal.x) && Number.isFinite(goal.y)) {
+      goalGroup.position.set(goal.x, 0, -goal.y);
+      goalGroup.visible = true;
+    } else {
+      goalGroup.visible = false;
+    }
+
+    // Planned path line
+    const path = belief.path;
+    let pCount = 0;
+    if (Array.isArray(path)) {
+      const maxP = Math.min(path.length, MAX_PATH_POINTS);
+      for (let i = 0; i < maxP; i += 1) {
+        const pt = path[i];
+        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+        const idx = pCount * 3;
+        pathPositions[idx] = pt.x;
+        pathPositions[idx + 1] = 0.019;
+        pathPositions[idx + 2] = -pt.y;
+        pCount += 1;
+      }
+    }
+    if (pCount >= 2) {
+      pathGeo.attributes.position.needsUpdate = true;
+      pathGeo.setDrawRange(0, pCount);
+      pathLine.visible = true;
+    } else {
+      pathGeo.setDrawRange(0, 0);
+      pathLine.visible = false;
+    }
+
+    // Map cells
+    const cellM = Number(belief.cellM);
+    const yaw0 = Number.isFinite(belief.yaw0) ? belief.yaw0 : 0;
+    fillCellInstances(occInstanced, belief.occ, cellM, yaw0, 0.006);
+    fillCellInstances(freeInstanced, belief.free, cellM, yaw0, 0.004);
+  }
+
+  function setShowBelief(visible) {
+    showBelief = Boolean(visible);
+    beliefGroup.visible = showBelief && hasBelief;
+  }
 
   let trailCount = 0;
   let lastTrailX = NaN;
@@ -887,6 +1127,7 @@ export function createScene(container) {
     }
 
     updateSensors(snapshot);
+    updateBelief(snapshot);
   }
 
   function resize() {
@@ -938,8 +1179,10 @@ export function createScene(container) {
   requestAnimationFrame(animate);
 
   return {
+    scene,
     update,
     setView,
+    setShowBelief,
     resize,
   };
 }

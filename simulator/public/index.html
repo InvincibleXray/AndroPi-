@@ -49,6 +49,19 @@
         <ul id="address-list" class="address-list mono"></ul>
       </div>
 
+      <div id="eye-pip" class="eye-pip" aria-label="Robot camera preview">
+        <div class="eye-pip-header">Robot camera</div>
+        <div id="eye-canvas-host" class="eye-canvas-host"></div>
+        <div id="eye-pip-status" class="eye-pip-status" role="status" aria-live="polite">Phone camera link not connected</div>
+      </div>
+
+      <div id="belief-legend" class="belief-legend">
+        <span class="legend-swatch legend-truth" aria-hidden="true"></span>
+        <span>Solid rover = truth,</span>
+        <span class="legend-swatch legend-ghost" aria-hidden="true"></span>
+        <span>orange ghost = app's estimate</span>
+      </div>
+
       <div id="viewport-hud" class="viewport-hud" aria-hidden="true">
         <span id="hud-view">View: Follow</span>
       </div>
@@ -134,6 +147,53 @@
         <div class="meta-line">
           <span>Seq: <strong id="val-seq" class="mono">--</strong></span>
           <span>Time: <strong id="val-time" class="mono">0.0 s</strong></span>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-head-row">
+          <h2 class="section-title">App's view (what the app thinks)</h2>
+        </div>
+        <p class="app-hint">Keep this page visible (not minimized or behind another tab): it makes the robot's camera picture.</p>
+        <div class="belief-toggle-row">
+          <button type="button" id="btn-show-belief" class="btn is-active" aria-pressed="true">Show app's view</button>
+        </div>
+
+        <div class="kv-grid">
+          <div class="kv-item">
+            <span class="kv-label">Camera to phone</span>
+            <span id="val-cam-fps" class="kv-value mono">--</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Tracking</span>
+            <span id="val-app-tracking" class="kv-value mono">--</span>
+          </div>
+          <div class="kv-item kv-full">
+            <span class="kv-label">App state</span>
+            <span id="val-app-state" class="kv-value kv-wrap mono">--</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Position error</span>
+            <span id="val-pos-err" class="kv-value mono">--</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Heading error</span>
+            <span id="val-yaw-err" class="kv-value mono">--</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Distance driven</span>
+            <span id="val-travelled" class="kv-value mono">--</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Error % of distance</span>
+            <span id="val-err-pct" class="kv-value mono">--</span>
+          </div>
+        </div>
+
+        <div class="map-stats">
+          <div class="map-stats-label">Map</div>
+          <div id="val-map-occ" class="map-stat mono">--</div>
+          <div id="val-map-free" class="map-stat mono">--</div>
         </div>
       </section>
 

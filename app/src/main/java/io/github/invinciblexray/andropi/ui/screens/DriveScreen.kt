@@ -36,6 +36,7 @@ import io.github.invinciblexray.andropi.ui.AndroPiTab
 import io.github.invinciblexray.andropi.ui.AndroPiViewModel
 import io.github.invinciblexray.andropi.ui.components.AutonomousNavCard
 import io.github.invinciblexray.andropi.ui.components.CameraPreviewView
+import io.github.invinciblexray.andropi.ui.components.SimCameraView
 import io.github.invinciblexray.andropi.ui.components.FreeSpaceCard
 import io.github.invinciblexray.andropi.ui.components.LocalMapView
 import io.github.invinciblexray.andropi.ui.components.LocalizationCard
@@ -128,23 +129,27 @@ fun DriveScreen(
                         .border(1.dp, AppOutline, Shapes.Small)
                         .background(Color.Black)
                 ) {
-                    CameraPreviewView(
-                        cameraController = viewModel.camera,
-                        trackedObjects = trackedObjects,
-                        showBoundingBoxes = showBoxes,
-                        showGrid = showGrid,
-                        isTorchEnabled = isTorch,
-                        isDetectionActive = status.phonePerceptionRunning,
-                        selectedTargetId = selectedTargetId,
-                        onToggleBoundingBoxes = { viewModel.toggleBoundingBoxes() },
-                        onToggleGrid = { viewModel.toggleGrid() },
-                        onToggleTorch = { viewModel.toggleTorch() },
-                        onSelectTarget = { viewModel.selectTarget(it) },
-                        fps = status.camera.streamingFps,
-                        latencyMs = status.perceptionLatencyMs,
-                        isCompact = true,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (status.simulatorMode) {
+                        SimCameraView(viewModel.simCameraState, Modifier.fillMaxSize())
+                    } else {
+                        CameraPreviewView(
+                            cameraController = viewModel.camera,
+                            trackedObjects = trackedObjects,
+                            showBoundingBoxes = showBoxes,
+                            showGrid = showGrid,
+                            isTorchEnabled = isTorch,
+                            isDetectionActive = status.phonePerceptionRunning,
+                            selectedTargetId = selectedTargetId,
+                            onToggleBoundingBoxes = { viewModel.toggleBoundingBoxes() },
+                            onToggleGrid = { viewModel.toggleGrid() },
+                            onToggleTorch = { viewModel.toggleTorch() },
+                            onSelectTarget = { viewModel.selectTarget(it) },
+                            fps = status.camera.streamingFps,
+                            latencyMs = status.perceptionLatencyMs,
+                            isCompact = true,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
         }
@@ -167,7 +172,7 @@ fun DriveScreen(
                     tone = if (danger) Tone.DANGER else Tone.WARN,
                 )
             }
-            if (!settings.cameraHeightCalibrated) {
+            if (!settings.cameraHeightCalibrated && !status.simulatorMode) {
                 Banner(
                     title = "Camera height not set",
                     text = "Distances use a 0.20 m placeholder. Measure floor to lens and save it in Settings.",
