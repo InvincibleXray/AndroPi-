@@ -496,5 +496,28 @@ class VisualMotionEstimatorTest {
         assertTrue(uncalibratedMotion.translationConfidence < calibratedMotion.translationConfidence * 0.5f)
         assertEquals(MonocularScaleState.SCALE_UNRELIABLE, uncalibratedMotion.scaleState)
     }
-}
 
+    /** Points on the front of a box [distanceM] ahead, below the camera but above the floor. */
+    private fun boxFlow(g: CameraGeometry, distanceM: Double, stepM: Double, count: Int) = (0 until count).map { i ->
+        val below = g.heightM * (0.45 + 0.02 * i) // metres below the camera
+        val fy = g.focalPxY(480)
+        val y0 = 240 + fy * (below / distanceM).toFloat()
+        val y1 = 240 + fy * (below / (distanceM - stepM)).toFloat()
+        FlowVector(prevX = 200f + 10 * i, prevY = y0, currX = 200f + 10 * i, currY = y1, confidence = 0.9f)
+    }
+
+    private fun step(vectors: List<FlowVector>, g: CameraGeometry) = GroundPlaneOdometry.estimate(
+        vectors = vectors, geometry = g, imuPitchDeg = null, imageWidth = 640, imageHeight = 480, dtSec = 0.06f, isRotationCompensated = true,
+    )
+
+    @Test
+    fun aBoxInFrontDoesNotDoubleTheMeasuredStep() {
+        val g = CameraGeometry(heightM = 0.2f, mountPitchDeg = 0f, hfovDeg = 68f, vfovDeg = 53.69f, isCalibrated = true)
+        val box = boxFlow(g, distanceM = 0.6, stepM = 0.013, count = 16)
+        val seen = step(box + groundFlow(g, 640, 480, 0.013f, count = 9), g)!!
+        assertEquals("the floor counts, not the box", 0.013f, seen.forwardDisplacementM, 0.001f)
+        assertEquals("too little floor to measure", null, step(box + groundFlow(g, 640, 480, 0.013f, count = 4), g))
+        val back = step(boxFlow(g, 0.6, -0.013, 16) + groundFlow(g, 640, 480, -0.013f, count = 9), g)!!
+        assertEquals(-0.013f, back.forwardDisplacementM, 0.001f)
+    }
+}

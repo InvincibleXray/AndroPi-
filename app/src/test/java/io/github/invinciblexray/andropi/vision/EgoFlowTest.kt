@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.vision
 
+import io.github.invinciblexray.andropi.core.ImuReading
 import io.github.invinciblexray.andropi.core.model.CameraFrame
 import java.nio.ByteBuffer
 import kotlin.math.cos
@@ -63,5 +64,27 @@ class EgoFlowTest {
             hypot(d[0] - 14f, d[1] - 6f)
         }.sorted()
         assertEquals("typical error in px", 0f, errors[10], 2f)
+    }
+
+    private fun agreement(vectors: List<FlowVector>, gyroTurnDeg: Float): VisualImuConsistency {
+        val res = EgoFlowFilter.filter(vectors, yawFlow(gyroTurnDeg), w / 2f, h / 2f)
+        val rate = Math.toRadians(gyroTurnDeg / 0.06).toFloat()
+        val imu = ImuReading(isAvailable = true, gyroZ = rate, yawRateDps = gyroTurnDeg / 0.06f)
+        return VisualImuConsistencyChecker().check(res.inliers, res.consensusDx, res.consensusDy, imu, rigidFit = res.inlierRatio).state
+    }
+
+    @Test
+    fun passingANearThing_isNoConflictWithTheGyro_butAWrongTurnIsNotTrusted() {
+        val nearOnTheRight = (0 until 12).map { i -> // sideways flow, driving straight on
+            val x = 420f + (i % 4) * 50f; val y = 150f + (i / 4) * 90f
+            FlowVector(x, y, x + (x - w / 2f) * 0.04f, y + (y - h / 2f) * 0.04f, confidence = 0.9f)
+        }
+        assertTrue(agreement(nearOnTheRight, 0f) != VisualImuConsistency.CONFLICTING)
+        // Hardly a point fits then, so the scene is not trusted.
+        val distrust = setOf(VisualImuConsistency.CONFLICTING, VisualImuConsistency.INSUFFICIENT_DATA)
+        for ((seenDeg, gyroDeg) in listOf(1.5f to 0f, 0.5f to 0f, -1.5f to 1.5f)) {
+            val state = agreement(scene(0.01f, seenDeg), gyroDeg)
+            assertTrue("seen $seenDeg, gyro $gyroDeg: $state", state in distrust)
+        }
     }
 }

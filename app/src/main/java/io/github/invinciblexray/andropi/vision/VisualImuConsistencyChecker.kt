@@ -32,6 +32,31 @@ class VisualImuConsistencyChecker(
         meanDy: Float,
         imu: ImuReading?,
         isFreshImu: Boolean = true,
+        /**
+         * Share of vectors that fit one rigid scene once the gyro turn is taken out (null = not
+         * checked). Near things also move sideways in the picture while driving straight on, so
+         * sideways motion alone does not contradict the gyro; a scene that does not fit does.
+         */
+        rigidFit: Float? = null,
+    ): ConsistencyResult {
+        val result = checkRotation(inlierVectors, meanDx, meanDy, imu, isFreshImu)
+        if (result.state != VisualImuConsistency.CONFLICTING || rigidFit == null || rigidFit < MIN_RIGID_FIT) return result
+        return result.copy(
+            state = VisualImuConsistency.PARTIALLY_CONSISTENT,
+            explanation = "Sideways flow is explained by driving; the gyro turn fits the scene",
+        )
+    }
+
+    private companion object {
+        const val MIN_RIGID_FIT = 0.7f
+    }
+
+    private fun checkRotation(
+        inlierVectors: List<FlowVector>,
+        meanDx: Float,
+        meanDy: Float,
+        imu: ImuReading?,
+        isFreshImu: Boolean,
     ): ConsistencyResult {
         // Check for insufficient data
         if (inlierVectors.size < minFeatureCount) {

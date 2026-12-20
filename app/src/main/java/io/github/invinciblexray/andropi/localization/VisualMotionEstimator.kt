@@ -61,6 +61,7 @@ object GroundPlaneOdometry {
     const val MAX_IMU_PITCH_CORRECTION_DEG = 15.0f
     const val UNCOMPENSATED_CONFIDENCE_SCALE = 0.6f
 
+    private const val MIN_FLOOR_GROUP = 4
     private const val MAD_TO_SIGMA = 1.4826f
     private const val MIN_SIGMA_M = 0.003f
     private const val OUTLIER_SIGMAS = 3.0f
@@ -115,6 +116,25 @@ object GroundPlaneOdometry {
         }
         if (displacements.size < MIN_GROUND_POINTS) return null
 
+        val floor = lowestAgreement(displacements)
+        if (floor != null) {
+            val step = median(floor)
+            // Larger steps are explained (points above the floor); smaller ones are not.
+            val explained = displacements.count { abs(it) >= abs(step) * 0.8f && it * step > 0f }
+            val share = explained.toFloat() / displacements.size
+            if (floor.size < MIN_GROUND_POINTS || share < MIN_INLIER_FRACTION) return null
+            if (abs(step) / dtSec > MAX_PLAUSIBLE_SPEED_MPS) return null
+            return GroundPlaneOdometryResult(
+                forwardDisplacementM = step,
+                inlierCount = floor.size,
+                groundPointCount = displacements.size,
+                spreadM = MAD_TO_SIGMA * median(floor.map { abs(it - step) }),
+                confidence = share * (floor.size / FULL_CONFIDENCE_POINTS).coerceIn(0.4f, 1.0f) *
+                    (if (isRotationCompensated) 1.0f else UNCOMPENSATED_CONFIDENCE_SCALE),
+                isGeometryCalibrated = geometry.isCalibrated,
+            )
+        }
+
         val firstMedian = median(displacements)
         val mad = median(displacements.map { abs(it - firstMedian) })
         val sigma = (MAD_TO_SIGMA * mad).coerceAtLeast(MIN_SIGMA_M)
@@ -145,6 +165,25 @@ object GroundPlaneOdometry {
             confidence = confidence,
             isGeometryCalibrated = geometry.isCalibrated,
         )
+    }
+
+    /**
+     * A point above the floor (a box in front of the rover) always shows a LARGER step than the
+     * floor: it is nearer than the floor seen at the same picture row. So when some points agree
+     * closely on a step clearly below the common one, those are the floor and the rest is an
+     * obstacle. Returns them (too few to measure with: the caller gives up instead of believing
+     * the obstacle), or null when there is no such group.
+     */
+    private fun lowestAgreement(steps: List<Float>): List<Float>? {
+        val common = median(steps)
+        val sorted = steps.filter { it * common > 0f && abs(it) >= MIN_SIGMA_M }.sortedBy { abs(it) }
+        for (i in sorted.indices) {
+            if (abs(sorted[i]) > 0.7f * abs(common)) return null
+            val limit = abs(sorted[i]) * 1.2f + 0.0015f
+            val group = sorted.drop(i).takeWhile { abs(it) <= limit }
+            if (group.size >= MIN_FLOOR_GROUP && abs(median(group)) <= 0.7f * abs(common)) return group
+        }
+        return null
     }
 
     private fun median(values: List<Float>): Float {

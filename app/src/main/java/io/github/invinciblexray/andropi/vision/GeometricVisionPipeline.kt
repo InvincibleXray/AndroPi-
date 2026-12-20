@@ -223,6 +223,7 @@ class GeometricVisionPipeline(
             meanDy = ransacResult.consensusDy,
             imu = imuReading,
             isFreshImu = isFreshImu,
+            rigidFit = if (freshGyro) ransacResult.inlierRatio else null,
         )
 
         // Step 7: Estimate FOE on rotation-compensated inlier flow
