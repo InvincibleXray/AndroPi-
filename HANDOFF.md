@@ -129,7 +129,7 @@ Logs: F7 ke baad app se export karke agent ko do.
 ```
 
 ### 2026-12-20 (d) — Claude Code
-- Kiya: **ruk-ruk kar chalna** theek (user ki haan). Wajahein, ilaaj, naap: `reports/SMOOTH_DRIVE_2026-12-20.md`.
+- Kiya: **ruk-ruk kar chalna** theek (user ki haan). Wajahein, ilaaj, naap: `reports/SMOOTH_DRIVE_2026-12-20.md`. Chitron wali samjhaish (browser mein kholo): `reports/ANDROPI_KAISE_KAAM_KARTA_HAI.html`.
 - Jaanch mein pata chala ki `andropi-sim-4` **sirf camera par** chalte-chalte rakhe dabbe ko 3/3 chhoo leta tha (pehle ke naap ultrasonic ON ke the). Naya: `mapping/ObstacleMemory.kt`, dekhi hui cheez yaad rehti hai. Ab 10 camera-only runs mein 0 takkar, 8 goal; ek baar faasla sirf 4 cm.
 - Autonomous jaanchte waqt **hamesha sirf camera ke saath bhi** chalao (simulator mein `us_front` OFF): asli robot par abhi range sensor pakka nahi.
 - 1 purane test ki ummeed badli: andaaze wala khatra nishaan nakshe mein "pata nahi" hai, "dabba" nahi.
