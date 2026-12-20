@@ -45,6 +45,8 @@ class PoseComplementaryFilter(
         commandedMotion: CommandedMotion? = null,
         /** Wall-clock now, same clock as [CommandedMotion.sentAtMs] (System.currentTimeMillis()). */
         nowMs: Long = System.currentTimeMillis(),
+        /** Turn since the previous picture from all gyro samples (rad, left positive), null = unknown. */
+        gyroTurnRad: Float? = null,
     ): LocalPose {
         val dt = dtSec.coerceIn(0.01f, 0.5f)
 
@@ -74,7 +76,11 @@ class PoseComplementaryFilter(
         val deltaYawRad: Float
         val rotConf: Float
 
-        if (hasUsableImu && visualMotion.isValid) {
+        if (hasUsableImu && gyroTurnRad != null) {
+            // Every gyro sample is in: the picture-to-picture guess of vision can only add error.
+            deltaYawRad = gyroTurnRad
+            rotConf = if (visualMotion.isValid) 0.95f else 0.65f
+        } else if (hasUsableImu && visualMotion.isValid) {
             // Nominal fusion: Gyro provides responsive short-term rate, vision eliminates long-term drift
             deltaYawRad = (1.0f - alphaVisualYaw) * deltaGyroYawRad + alphaVisualYaw * visualMotion.deltaYawRad
             rotConf = (0.7f * 0.95f + 0.3f * visualMotion.rotationConfidence).coerceIn(0.1f, 1.0f)
@@ -93,7 +99,11 @@ class PoseComplementaryFilter(
         }
 
         // Clamp delta yaw to protect against wild rotational spikes
-        val maxRotRad = Math.toRadians(maxStepRotationDeg.toDouble()).toFloat()
+        // (an integrated gyro turn is measured, so only its rate must be possible at all).
+        val maxRotRad = Math.toRadians(
+            if (hasUsableImu && gyroTurnRad != null) maxOf(maxStepRotationDeg, MAX_TURN_RATE_DPS * dtSec).toDouble()
+            else maxStepRotationDeg.toDouble()
+        ).toFloat()
         val clampedDeltaYawRad = deltaYawRad.coerceIn(-maxRotRad, maxRotRad)
 
         // 4. Update Heading
@@ -127,9 +137,10 @@ class PoseComplementaryFilter(
             wasClamped = true
         }
 
-        // 6. Transform body translation into world coordinates using mid-point/new heading
-        val cosH = cos(newYawRad.toDouble()).toFloat()
-        val sinH = sin(newYawRad.toDouble()).toFloat()
+        // 6. Transform body translation into world coordinates using the mid-point heading
+        val midYawRad = (currentYawRad + clampedDeltaYawRad / 2f).toDouble()
+        val cosH = cos(midYawRad).toFloat()
+        val sinH = sin(midYawRad).toFloat()
         val worldDx = bodyDx * cosH - bodyDy * sinH
         val worldDy = bodyDx * sinH + bodyDy * cosH
 
@@ -163,6 +174,11 @@ class PoseComplementaryFilter(
             scaleState = visualMotion.scaleState,
             trackingState = trackingState,
         )
+    }
+
+    private companion object {
+        /** Faster than any turn of this rover (and the simulator's 225 deg/s). */
+        const val MAX_TURN_RATE_DPS = 500f
     }
 
     private fun normalizeRad(rad: Float): Float {

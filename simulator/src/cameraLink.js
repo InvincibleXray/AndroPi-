@@ -154,6 +154,8 @@ export function createCameraLink({ getRun, isBlocked, onConnect, onDisconnect, o
       cam_height_m: CAM_HEIGHT_M,
       mount_pitch_deg: MOUNT_PITCH_DEG,
       yaw_rate_dps: snap.w * RAD_TO_DEG,
+      // A phone gyro runs at ~200 Hz: its samples added up give the turn also between pictures.
+      gyro_yaw_deg: snap.pose.theta * RAD_TO_DEG,
       pitch_deg: 0,
       roll_deg: 0,
       fwd_accel_mps2: snap.fwdAccel,

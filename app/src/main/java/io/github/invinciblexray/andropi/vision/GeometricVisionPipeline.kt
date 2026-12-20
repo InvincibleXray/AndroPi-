@@ -58,6 +58,10 @@ class GeometricVisionPipeline(
     private var lastYawRate = 0f
     private var previousPoints: List<FeaturePoint> = emptyList()
 
+    /** Turn between two picture times (rad, left positive) from all gyro samples, null = unknown. */
+    @Volatile
+    var gyroTurnProvider: ((fromNs: Long, toNs: Long) -> Double?)? = null
+
     /** Callback for detailed geometric and visual-inertial diagnostics. */
     var onGeometricResult: ((GeometricVisionResult) -> Unit)? = null
 
@@ -157,7 +161,9 @@ class GeometricVisionPipeline(
         val yawRateNow = if (freshGyro) (imuReading!!.gyroZ ?: Math.toRadians(imuReading.yawRateDps.toDouble()).toFloat()) else 0f
         val stepSec = ((frame.timestampNs - prev.timestampNs) / 1e9f).coerceIn(0f, 0.5f)
         val focal = geoNow?.focalPxX(frame.width) ?: 550f
-        val yawFlow = YawFlow((yawRateNow + lastYawRate) / 2f * stepSec, focal, frame.width / 2f, frame.height / 2f)
+        // Exact turn between the two pictures; without it the mean of two rate readings has to do.
+        val gyroTurnRad = if (freshGyro) gyroTurnProvider?.invoke(prev.timestampNs, frame.timestampNs)?.toFloat() else null
+        val yawFlow = YawFlow(gyroTurnRad ?: ((yawRateNow + lastYawRate) / 2f * stepSec), focal, frame.width / 2f, frame.height / 2f)
         lastYawRate = yawRateNow
         val smallPrev = previousSmall ?: SmallImage.of(prev)
         val smallNow = SmallImage.of(frame)
@@ -423,6 +429,7 @@ class GeometricVisionPipeline(
             ransacResult = ransacResult,
             foe = foe,
             compensatedFlow = compensatedFlow.copy(compensatedVectors = motionVectors),
+            gyroTurnRad = gyroTurnRad,
             motionState = motionEstimate.motionState,
             geometryTrust = geometryTrust.trustLevel,
             imageWidth = frame.width,

@@ -152,6 +152,7 @@ test('camera port sends idle on connect and frames back to back with exact bytes
   assert.equal(f1.header.cam_height_m, 0.2);
   assert.equal(f1.header.mount_pitch_deg, 0);
   assert.ok(Number.isFinite(f1.header.yaw_rate_dps));
+  assert.equal(f1.header.gyro_yaw_deg, (snap1.pose.theta * 180) / Math.PI);
   assert.equal(f1.header.pitch_deg, 0);
   assert.equal(f1.header.roll_deg, 0);
   assert.ok(Number.isFinite(f1.header.fwd_accel_mps2));
@@ -316,7 +317,7 @@ test('camera link drops frames when socket writableLength exceeds 400 KB', async
   });
 
   const big = makeJpeg(0x44, 300 * 1024);
-  const snap = { run: 1, t: 100, v: 0, w: 0, fwdAccel: 0 };
+  const snap = { run: 1, t: 100, v: 0, pose: { x: 0, y: 0, theta: 0 }, w: 0, fwdAccel: 0 };
   let dropped = false;
   for (let i = 0; i < 100; i++) {
     if (!link.sendFrame(big, snap)) {

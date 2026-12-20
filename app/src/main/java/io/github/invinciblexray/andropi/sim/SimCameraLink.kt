@@ -20,6 +20,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
@@ -42,6 +43,8 @@ class SimFrame(
     val rollDeg: Float,
     val forwardAccelMps2: Float,
     val lateralAccelMps2: Float,
+    /** Every gyro sample added up since the start of this run, left positive; null from an older simulator. */
+    val gyroYawDeg: Double?,
     val jpeg: ByteArray,
 )
 
@@ -76,6 +79,7 @@ internal object SimFrameCodec {
             cameraHeightM = number("cam_height_m"), mountPitchDeg = number("mount_pitch_deg"),
             yawRateDps = number("yaw_rate_dps"), pitchDeg = number("pitch_deg"), rollDeg = number("roll_deg"),
             forwardAccelMps2 = number("fwd_accel_mps2"), lateralAccelMps2 = number("lat_accel_mps2"),
+            gyroYawDeg = value("gyro_yaw_deg")?.doubleOrNull?.takeIf { it.isFinite() },
             jpeg = jpeg,
         )
     }

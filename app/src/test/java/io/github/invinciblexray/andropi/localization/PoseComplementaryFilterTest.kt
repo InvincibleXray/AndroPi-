@@ -326,5 +326,27 @@ class PoseComplementaryFilterTest {
         )
         assertEquals(0.02f, pose.xM, 0.001f)
     }
-}
 
+    private fun turn(gyroTurnDeg: Float?, rateDps: Float, forwardM: Float = 0f) = filter.update(
+        prevPose = LocalPose.ORIGIN,
+        visualMotion = VisualRelativeMotion.ZERO.copy(deltaXM = forwardM, deltaYawRad = 0.3f, translationConfidence = 0.9f, rotationConfidence = 1f, overallConfidence = 0.9f, isValid = true),
+        imu = ImuReading(isAvailable = true, yawRateDps = rateDps, timestampNs = 1_000_000_000L),
+        isFreshImu = true,
+        dtSec = 0.2f,
+        timestampNs = 1_000_000_000L,
+        gyroTurnRad = gyroTurnDeg?.let { Math.toRadians(it.toDouble()).toFloat() },
+    )
+
+    @Test
+    fun addedUpGyroTurn_isUsedAsItIs_alsoWhenTheTurnIsOverOrFast() {
+        assertEquals("turn already over: rate reads zero", 12f, turn(12f, 0f).yawDeg, 0.01f)
+        assertEquals("a fast pivot is not cut at 30 deg", 42f, turn(42f, 210f).yawDeg, 0.01f)
+        assertEquals("impossible rate", 100f, turn(170f, 0f).yawDeg, 0.01f)
+    }
+
+    @Test
+    fun drivingAnArc_movesAlongTheMiddleHeading() {
+        val pose = turn(40f, 200f, forwardM = 0.1f)
+        assertEquals(20.0, Math.toDegrees(kotlin.math.atan2(pose.yM, pose.xM).toDouble()), 0.1)
+    }
+}

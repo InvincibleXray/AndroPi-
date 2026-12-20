@@ -129,6 +129,16 @@ class SimCamera(
 
     fun sendBelief(line: String) = link.send(line)
 
+    // Gyro heading of the last pictures handed to the pipeline: (timestampNs, rad).
+    private val headings = ArrayDeque<Pair<Long, Double>>()
+
+    /** Turn between two pictures (rad, left positive) from every simulated gyro sample, or null. */
+    fun turnBetween(fromNs: Long, toNs: Long): Double? = synchronized(headings) {
+        val from = headings.firstOrNull { it.first == fromNs } ?: return null
+        val to = headings.firstOrNull { it.first == toNs } ?: return null
+        to.second - from.second
+    }
+
     /** Call when the app's position was reset by the operator. */
     fun markOrigin() {
         originTMs = lastTMs
@@ -156,6 +166,7 @@ class SimCamera(
             onRestart()
             originTMs = frame.tMs
             recentTMs.clear()
+            synchronized(headings) { headings.clear() }
             lastVisibilityTMs = 0L
             run = frame.run
         }
@@ -182,6 +193,12 @@ class SimCamera(
             timestamp = now,
             timestampNs = timestampNs,
         )
+        frame.gyroYawDeg?.let { deg ->
+            synchronized(headings) {
+                headings.addLast(timestampNs to Math.toRadians(deg))
+                while (headings.size > 4) headings.removeFirst()
+            }
+        }
         var visibility = _state.value.visibility
         if (visibility == null || lastVisibilityTMs == 0L || frame.tMs - lastVisibilityTMs >= 1_000L) {
             visibility = VisibilityEstimator.fromLuminance(buffer, frame.width, frame.height, frame.width, 1, now) ?: visibility

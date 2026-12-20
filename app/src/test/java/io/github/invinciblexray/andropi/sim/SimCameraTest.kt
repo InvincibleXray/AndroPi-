@@ -114,6 +114,17 @@ class SimCameraTest {
                 assertTrue(camera.state.value.isStreaming())
                 assertFalse("silence must not count as streaming", camera.state.value.isStreaming(System.currentTimeMillis() + 2_000))
 
+                assertNull("an older simulator sends no gyro heading", camera.turnBetween(1_200_000_000L, 1_200_000_000L))
+                suspend fun pushTurned(t: Long, deg: Double, expected: Int) {
+                    val line = header(t, 2).replace("\"yaw_rate_dps\"", "\"gyro_yaw_deg\":$deg,\"yaw_rate_dps\"")
+                    out.write(line.toByteArray() + jpeg); out.flush()
+                    until("frame $t") { seen.size == expected }
+                }
+                pushTurned(1_300, 350.0, 4)
+                pushTurned(1_400, 372.5, 5)
+                assertEquals(22.5, Math.toDegrees(camera.turnBetween(1_300_000_000L, 1_400_000_000L)!!), 1e-9)
+                assertNull(camera.turnBetween(1_200_000_000L, 1_400_000_000L))
+
                 camera.sendBelief("{\"type\":\"belief\"}")
                 assertEquals("{\"type\":\"belief\"}", phone.getInputStream().bufferedReader().readLine())
 

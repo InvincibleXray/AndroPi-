@@ -414,6 +414,9 @@ class AndroPiController(private val appContext: Context) {
     geometricVisionPipeline.cameraGeometryProvider = {
       if (visionSimulated) simCamera.geometry else currentCameraGeometry()
     }
+    geometricVisionPipeline.gyroTurnProvider = { from, to ->
+      if (visionSimulated) simCamera.turnBetween(from, to) else imu.turnBetween(from, to)
+    }
     geometricVisionPipeline.commandedMotionProvider = { commandSender.lastSentMotion }
 
     geometricVisionPipeline.onGeometricResult = { geoResult ->

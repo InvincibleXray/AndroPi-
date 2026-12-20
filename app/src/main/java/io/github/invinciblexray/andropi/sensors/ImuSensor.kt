@@ -82,6 +82,22 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
 
   @Volatile private var gyro: FloatArray? = null
 
+  /** Every gyro sample goes in here, on its own thread, so that a busy screen loses none. */
+  private val yawTrack = GyroYawTrack()
+  private var gyroThread: android.os.HandlerThread? = null
+  private val gyroListener = object : SensorEventListener {
+    override fun onSensorChanged(event: SensorEvent) {
+      val g = floatArrayOf(event.values[0], event.values[1], event.values[2])
+      gyro = g
+      yawTrack.add(event.timestamp, bodyRates(g).first.toDouble())
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+  }
+
+  /** Turn of the rover between two camera pictures (rad, left positive), or null when unknown. */
+  fun turnBetween(fromNs: Long, toNs: Long): Double? = yawTrack.turnBetween(fromNs, toNs)
+
   @Volatile private var magValues: FloatArray? = null
   @Volatile private var accelValues: FloatArray? = null
   @Volatile private var lastAzimuthRad: Float = 0f
@@ -175,7 +191,11 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
     running = true
     accelerometer?.let { mgr.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
     linearAccel?.let { mgr.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
-    gyroscope?.let { mgr.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+    gyroscope?.let {
+      val thread = android.os.HandlerThread("andropi-gyro").also { t -> t.start() }
+      gyroThread = thread
+      mgr.registerListener(gyroListener, it, GYRO_PERIOD_US, android.os.Handler(thread.looper))
+    }
     magnetometer?.let { mgr.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
   }
 
@@ -183,6 +203,10 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
     if (!running) return
     running = false
     manager?.unregisterListener(this)
+    manager?.unregisterListener(gyroListener)
+    gyroThread?.quitSafely()
+    gyroThread = null
+    yawTrack.clear()
     haveAccelSample = false
     gravityLpPrimed = false
     peakAccelG = 0f
@@ -253,12 +277,6 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
         linAz = e.values[2]
         notePeak()
       }
-      Sensor.TYPE_GYROSCOPE -> {
-        gyro = floatArrayOf(e.values[0], e.values[1], e.values[2])
-        if (haveAccelSample) {
-          publish()
-        }
-      }
     }
   }
 
@@ -302,6 +320,17 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
     }
   }
 
+  /** Phone gyro axes -> rover (yaw, pitch, roll) rates for the way the phone is mounted. */
+  private fun bodyRates(g: FloatArray): Triple<Float, Float, Float> =
+    if (abs(rawAx) > 5.0f) {
+      // Landscape mount: short edge (X) is vehicle yaw, long edge (Y) is vehicle pitch, screen normal (Z) is vehicle roll
+      val sign = if (rawAx > 5.0f) 1.0f else -1.0f
+      Triple(sign * g[0], sign * g[1], -g[2])
+    } else {
+      // Portrait or level orientation fallback
+      Triple(g[2], g[0], g[1])
+    }
+
   private fun publish() {
     if (!haveAccelSample) return
     val (rawPitch, rawRoll) = computeOrientationAngles()
@@ -310,15 +339,7 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
 
     val g = gyro
     val (bodyYawRateRad, bodyPitchRateRad, bodyRollRateRad) = when {
-      g != null && abs(rawAx) > 5.0f -> {
-        // Landscape mount: short edge (X) is vehicle yaw, long edge (Y) is vehicle pitch, screen normal (Z) is vehicle roll
-        val sign = if (rawAx > 5.0f) 1.0f else -1.0f
-        Triple(sign * g[0], sign * g[1], -g[2])
-      }
-      g != null -> {
-        // Portrait or level orientation fallback
-        Triple(g[2], g[0], g[1])
-      }
+      g != null -> bodyRates(g)
       gyroscope == null -> {
         // Degraded compass derivative for yaw, zero for pitch/roll
         Triple(syntheticYawRateRps, 0.0f, 0.0f)
@@ -369,5 +390,9 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
   }
 
   private fun fmt(v: Float) = String.format(java.util.Locale.US, "%.1f", v)
+
+  private companion object {
+    const val GYRO_PERIOD_US = 5_000 // 200 Hz, the fastest rate that needs no extra permission
+  }
 }
 

@@ -75,6 +75,8 @@ class VisualInertialLocalizer(
         commandedMotion: CommandedMotion? = null,
         /** Wall clock (System.currentTimeMillis()) used to age [commandedMotion]. */
         nowMs: Long = System.currentTimeMillis(),
+        /** Turn since the previous picture from all gyro samples (rad, left positive), null = unknown. */
+        gyroTurnRad: Float? = null,
     ): LocalPose {
         var currentLocal = _localPoseFlow.value
 
@@ -121,6 +123,7 @@ class VisualInertialLocalizer(
             timestampNs = timestampNs,
             commandedMotion = commandedMotion,
             nowMs = nowMs,
+            gyroTurnRad = gyroTurnRad,
         )
 
         // 4. Update visual landmark tracking
