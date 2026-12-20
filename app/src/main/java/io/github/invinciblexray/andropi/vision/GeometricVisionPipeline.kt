@@ -484,7 +484,7 @@ class GeometricVisionPipeline(
         )
         onGeometricResult?.invoke(geoResult)
         if (frame.sequenceNumber % 10L == 0L) {
-            android.util.Log.i("AndroPiGeo", "Pipeline pass #${frame.sequenceNumber}: detected=${currentPointsToTrack.size}, tracked=${rawVectors.size}, inliers=${inlierVectors.size}, motion=${motionEstimate.motionState}, trust=${geometryTrust.trustLevel}, sync=${consistency.state}")
+            android.util.Log.i("AndroPiGeo", "Pipeline pass #${frame.sequenceNumber}: ${System.currentTimeMillis() - startTimeMs} ms, detected=${currentPointsToTrack.size}, tracked=${rawVectors.size}, inliers=${inlierVectors.size}, motion=${motionEstimate.motionState}, trust=${geometryTrust.trustLevel}, sync=${consistency.state}")
         }
 
         // Step 15: Map TTC risks into ObstacleObservation and FreeSpaceObservation

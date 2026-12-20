@@ -422,13 +422,18 @@ class AndroPiController(private val appContext: Context) {
     geometricVisionPipeline.onGeometricResult = { geoResult ->
       latestGeoResult = geoResult
       latestGeoResultAtMs = System.currentTimeMillis()
+      // Pictures really processed during the last second, not what the processing time would allow.
+      val nowMs = android.os.SystemClock.elapsedRealtime()
+      visionTimesMs.addLast(nowMs)
+      while (nowMs - visionTimesMs.first() >= 1_000L) visionTimesMs.removeFirst()
+      val fps = visionTimesMs.size.toFloat()
       _status.update {
         it.copy(
           geometricVisionResult = geoResult,
           localPose = geoResult.localPose,
           localMapState = geoResult.mapState,
           perceptionLatencyMs = geoResult.processingTimeMs,
-          perceptionFps = if (geoResult.processingTimeMs > 0) (1000f / geoResult.processingTimeMs).coerceAtMost(30f) else it.perceptionFps,
+          perceptionFps = fps,
         )
       }
     }
@@ -510,6 +515,8 @@ class AndroPiController(private val appContext: Context) {
   }
 
   /** Real and simulated pictures must never mix in one map: only the selected source gets through. */
+  private val visionTimesMs = ArrayDeque<Long>() // used under visionLock only
+
   private fun feedVision(
     simulated: Boolean,
     frame: io.github.invinciblexray.andropi.core.model.CameraFrame,

@@ -1,9 +1,7 @@
 package io.github.invinciblexray.andropi.vision
 
 import io.github.invinciblexray.andropi.core.model.CameraFrame
-import java.nio.ByteBuffer
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.sqrt
 
 /**
@@ -44,13 +42,11 @@ class LucasKanadeOpticalFlow(
         prevPoints: List<FeaturePoint>,
         guess: ((FeaturePoint) -> FloatArray)?,
     ): List<FlowVector> {
-        val prevBuf = prevFrame.yBuffer ?: return emptyList()
-        val currBuf = currFrame.yBuffer ?: return emptyList()
+        val prevBuf = prevFrame.luma ?: return emptyList()
+        val currBuf = currFrame.luma ?: return emptyList()
 
         val width = prevFrame.width
         val height = prevFrame.height
-        val rowStride = prevFrame.yRowStride
-        val pixelStride = prevFrame.yPixelStride
 
         val vectors = ArrayList<FlowVector>(prevPoints.size)
         val w = windowRadius
@@ -80,11 +76,11 @@ class LucasKanadeOpticalFlow(
                     val x = px + dx
                     val y = py + dy
 
-                    val intensity = sampleSubpixel(prevBuf, width, height, rowStride, pixelStride, x, y)
-                    val ix = (sampleSubpixel(prevBuf, width, height, rowStride, pixelStride, x + 1f, y) -
-                            sampleSubpixel(prevBuf, width, height, rowStride, pixelStride, x - 1f, y)) * 0.5f
-                    val iy = (sampleSubpixel(prevBuf, width, height, rowStride, pixelStride, x, y + 1f) -
-                            sampleSubpixel(prevBuf, width, height, rowStride, pixelStride, x, y - 1f)) * 0.5f
+                    val intensity = sampleSubpixel(prevBuf, width, height, x, y)
+                    val ix = (sampleSubpixel(prevBuf, width, height, x + 1f, y) -
+                            sampleSubpixel(prevBuf, width, height, x - 1f, y)) * 0.5f
+                    val iy = (sampleSubpixel(prevBuf, width, height, x, y + 1f) -
+                            sampleSubpixel(prevBuf, width, height, x, y - 1f)) * 0.5f
 
                     iArray[idx] = intensity
                     ixArray[idx] = ix
@@ -132,7 +128,7 @@ class LucasKanadeOpticalFlow(
                     for (dx in -w..w) {
                         val cx = curX + dx
                         val cy = curY + dy
-                        val curVal = sampleSubpixel(currBuf, width, height, rowStride, pixelStride, cx, cy)
+                        val curVal = sampleSubpixel(currBuf, width, height, cx, cy)
                         val it = curVal - iArray[idx]
 
                         val ix = ixArray[idx]
@@ -171,7 +167,7 @@ class LucasKanadeOpticalFlow(
                 for (dx in -w..w) {
                     val cx = finalX + dx
                     val cy = finalY + dy
-                    val curVal = sampleSubpixel(currBuf, width, height, rowStride, pixelStride, cx, cy)
+                    val curVal = sampleSubpixel(currBuf, width, height, cx, cy)
                     val diff = abs(curVal - iArray[idx])
                     ssd += diff
                     idx++
@@ -189,37 +185,29 @@ class LucasKanadeOpticalFlow(
 
     companion object {
         /**
-         * Fast sub-pixel bilinear sampling on luminance Y-buffer.
+         * Fast sub-pixel bilinear sampling on a width x height brightness array.
          */
         fun sampleSubpixel(
-            buffer: ByteBuffer,
+            luma: ByteArray,
             width: Int,
             height: Int,
-            rowStride: Int,
-            pixelStride: Int,
             x: Float,
             y: Float
         ): Float {
             val clampedX = x.coerceIn(0.0f, (width - 2).toFloat())
             val clampedY = y.coerceIn(0.0f, (height - 2).toFloat())
 
-            val x0 = floor(clampedX).toInt()
-            val y0 = floor(clampedY).toInt()
-            val x1 = x0 + 1
-            val y1 = y0 + 1
+            val x0 = clampedX.toInt()
+            val y0 = clampedY.toInt()
 
             val fx = clampedX - x0
             val fy = clampedY - y0
 
-            val offset00 = y0 * rowStride + x0 * pixelStride
-            val offset10 = y0 * rowStride + x1 * pixelStride
-            val offset01 = y1 * rowStride + x0 * pixelStride
-            val offset11 = y1 * rowStride + x1 * pixelStride
-
-            val v00 = buffer.get(offset00).toInt() and 0xFF
-            val v10 = buffer.get(offset10).toInt() and 0xFF
-            val v01 = buffer.get(offset01).toInt() and 0xFF
-            val v11 = buffer.get(offset11).toInt() and 0xFF
+            val o = y0 * width + x0
+            val v00 = luma[o].toInt() and 0xFF
+            val v10 = luma[o + 1].toInt() and 0xFF
+            val v01 = luma[o + width].toInt() and 0xFF
+            val v11 = luma[o + width + 1].toInt() and 0xFF
 
             val top = v00 * (1.0f - fx) + v10 * fx
             val bottom = v01 * (1.0f - fx) + v11 * fx

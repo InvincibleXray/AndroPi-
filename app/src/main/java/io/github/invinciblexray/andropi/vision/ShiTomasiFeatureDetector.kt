@@ -31,11 +31,9 @@ class ShiTomasiFeatureDetector(
 ) : FeatureDetector {
 
     override fun detect(frame: CameraFrame, maxFeatures: Int): List<FeaturePoint> {
-        val yBuf = frame.yBuffer ?: return emptyList()
+        val luma = frame.luma ?: return emptyList()
         val width = frame.width
         val height = frame.height
-        val rowStride = frame.yRowStride
-        val pixelStride = frame.yPixelStride
 
         if (width < borderMargin * 2 || height < borderMargin * 2) return emptyList()
 
@@ -56,34 +54,36 @@ class ShiTomasiFeatureDetector(
         val buckets = Array(numRows * numCols) { ArrayList<FeaturePoint>() }
 
         val r = patchRadius
+        val side = 2 * r + 1
+
+        // Gradient products summed over the patch height for every column. Moving on by sampleStep
+        // columns then only needs a short row of sums instead of the whole patch again.
+        // Whole numbers (4 x the real value) keep the result exact.
+        val sxx = IntArray(width)
+        val sxy = IntArray(width)
+        val syy = IntArray(width)
 
         var y = startY
         while (y < endY) {
+            for (px in startX - r until endX + r) {
+                var xx = 0; var xy = 0; var yy = 0
+                var o = (y - r) * width + px
+                repeat(side) {
+                    val ix = (luma[o + 1].toInt() and 0xFF) - (luma[o - 1].toInt() and 0xFF)
+                    val iy = (luma[o + width].toInt() and 0xFF) - (luma[o - width].toInt() and 0xFF)
+                    xx += ix * ix; xy += ix * iy; yy += iy * iy
+                    o += width
+                }
+                sxx[px] = xx; sxy[px] = xy; syy[px] = yy
+            }
             var x = startX
             while (x < endX) {
-                // Compute 2x2 structure tensor M over patch
-                var m00 = 0.0f
-                var m01 = 0.0f
-                var m11 = 0.0f
-
-                for (dy in -r..r) {
-                    val py = y + dy
-                    val lineOffset = py * rowStride
-                    for (dx in -r..r) {
-                        val px = x + dx
-                        val pOffset = lineOffset + px * pixelStride
-
-                        // Central differences
-                        val ix = ((yBuf.get(pOffset + pixelStride).toInt() and 0xFF) -
-                                (yBuf.get(pOffset - pixelStride).toInt() and 0xFF)) * 0.5f
-                        val iy = ((yBuf.get(pOffset + rowStride).toInt() and 0xFF) -
-                                (yBuf.get(pOffset - rowStride).toInt() and 0xFF)) * 0.5f
-
-                        m00 += ix * ix
-                        m01 += ix * iy
-                        m11 += iy * iy
-                    }
-                }
+                // 2x2 structure tensor M over the patch
+                var xx = 0; var xy = 0; var yy = 0
+                for (px in x - r..x + r) { xx += sxx[px]; xy += sxy[px]; yy += syy[px] }
+                val m00 = xx * 0.25f
+                val m01 = xy * 0.25f
+                val m11 = yy * 0.25f
 
                 // Minimum eigenvalue of [m00 m01; m01 m11]
                 val trace = m00 + m11

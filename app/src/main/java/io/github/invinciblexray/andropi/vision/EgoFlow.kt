@@ -1,7 +1,6 @@
 package io.github.invinciblexray.andropi.vision
 
 import io.github.invinciblexray.andropi.core.model.CameraFrame
-import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -91,14 +90,14 @@ internal class SmallImage(val w: Int, val h: Int, val px: FloatArray) {
     companion object {
         const val SCALE = 4
         fun of(frame: CameraFrame): SmallImage? {
-            val b: ByteBuffer = frame.yBuffer ?: return null
+            val b = frame.luma ?: return null
             val w = frame.width / SCALE; val h = frame.height / SCALE
             val out = FloatArray(w * h)
             for (y in 0 until h) for (x in 0 until w) {
                 var s = 0
                 for (j in 0 until SCALE) {
-                    val o = (y * SCALE + j) * frame.yRowStride + x * SCALE * frame.yPixelStride
-                    for (i in 0 until SCALE) s += b.get(o + i * frame.yPixelStride).toInt() and 0xFF
+                    val o = (y * SCALE + j) * frame.width + x * SCALE
+                    for (i in 0 until SCALE) s += b[o + i].toInt() and 0xFF
                 }
                 out[y * w + x] = s / 16f
             }

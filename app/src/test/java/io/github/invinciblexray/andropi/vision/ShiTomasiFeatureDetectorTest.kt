@@ -77,5 +77,32 @@ class ShiTomasiFeatureDetectorTest {
 
         assertTrue("Should not exceed max features", features.size <= 5)
     }
-}
 
+    /** The plain definition: gradients of the whole 5x5 patch, read pixel by pixel. */
+    private fun plainScore(b: ByteBuffer, stride: Int, x: Int, y: Int): Float {
+        var a = 0f; var c = 0f; var d = 0f
+        for (dy in -2..2) for (dx in -2..2) {
+            val o = (y + dy) * stride + x + dx
+            fun p(i: Int) = b.get(i).toInt() and 0xFF
+            val ix = (p(o + 1) - p(o - 1)) * 0.5f
+            val iy = (p(o + stride) - p(o - stride)) * 0.5f
+            a += ix * ix; c += ix * iy; d += iy * iy
+        }
+        return (a + d - kotlin.math.sqrt((a - d) * (a - d) + 4f * c * c)) * 0.5f
+    }
+
+    @Test
+    fun runningSums_giveExactlyThePlainScore_alsoWithPaddedRows() {
+        val w = 160; val h = 120; val stride = 176
+        val random = java.util.Random(7)
+        val buffer = ByteBuffer.allocateDirect(stride * h)
+        for (i in 0 until stride * h) buffer.put(random.nextInt(256).toByte())
+        buffer.flip()
+        val frame = CameraFrame(sequenceNumber = 1, timestampNs = 1, width = w, height = h, yBuffer = buffer.asReadOnlyBuffer(), yRowStride = stride)
+        val points = ShiTomasiFeatureDetector().detect(frame, 120)
+        org.junit.Assert.assertTrue("found ${points.size}", points.size > 60)
+        for (p in points) org.junit.Assert.assertEquals(plainScore(buffer, stride, p.x.toInt(), p.y.toInt()), p.response, 0f)
+        val best = (12 until 28 step 2).maxOf { y -> (12 until 29 step 2).maxOf { x -> plainScore(buffer, stride, x, y) } }
+        org.junit.Assert.assertEquals("the strongest corner of the first bucket comes first", best, points[0].response, 0f)
+    }
+}

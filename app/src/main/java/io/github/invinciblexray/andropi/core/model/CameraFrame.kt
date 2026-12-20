@@ -30,6 +30,25 @@ data class CameraFrame(
         JPEG_ONLY,
     }
 
+    /**
+     * Brightness as a plain width x height array, copied once when first needed. Reading single
+     * pixels from a direct [ByteBuffer] is several times slower on a phone. Null without [yBuffer].
+     */
+    val luma: ByteArray? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val source = yBuffer?.duplicate() ?: return@lazy null
+        source.clear()
+        val out = ByteArray(width * height)
+        if (yPixelStride == 1) {
+            for (y in 0 until height) {
+                source.position(y * yRowStride)
+                source.get(out, y * width, width)
+            }
+        } else {
+            for (y in 0 until height) for (x in 0 until width) out[y * width + x] = source.get(y * yRowStride + x * yPixelStride)
+        }
+        out
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (javaClass != other?.javaClass) return false
