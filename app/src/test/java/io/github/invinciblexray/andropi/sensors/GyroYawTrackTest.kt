@@ -47,4 +47,17 @@ class GyroYawTrackTest {
     assertNull(t.deg(1_000, 9_900))
     assertEquals(90.0, t.deg(8_900, 9_900)!!, 0.5)
   }
+
+  @Test
+  fun `turn since a picture goes up to the newest sample, and is unknown when the gyro went silent`() {
+    val track = GyroYawTrack()
+    for (t in 0L..300L step 5L) track.add(1_000_000_000L + t * ms, Math.toRadians(100.0))
+    val picture = 1_100_000_000L
+    assertEquals(20.0, Math.toDegrees(track.turnSince(picture, 1_310_000_000L)!!), 0.01)
+    assertNull(track.turnSince(picture, 1_600_000_000L))
+    assertNull("a picture from before the samples", track.turnSince(500_000_000L, 1_310_000_000L))
+    val pose = io.github.invinciblexray.andropi.localization.LocalPose(yawDeg = 170f)
+    assertEquals(-170f, pose.turnedBy(track.turnSince(picture, 1_310_000_000L)).yawDeg, 0.01f)
+    assertEquals(170f, pose.turnedBy(null).yawDeg, 0f)
+  }
 }

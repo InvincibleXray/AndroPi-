@@ -12,6 +12,7 @@ export const MAX_CAMERA_BACKLOG = 400 * 1024;
 export const MAX_LINE_BYTES = 64 * 1024;
 export const IDLE_INTERVAL_MS = 1000;
 const IDLE_CHECK_MS = 200;
+export const GYRO_INTERVAL_MS = 20;
 const FPS_WINDOW_MS = 2000;
 const RAD_TO_DEG = 180 / Math.PI;
 
@@ -39,7 +40,7 @@ class RateCounter {
   }
 }
 
-export function createCameraLink({ getRun, isBlocked, onConnect, onDisconnect, onBelief }) {
+export function createCameraLink({ getRun, getGyro, isBlocked, onConnect, onDisconnect, onBelief }) {
   const sockets = new Set();
   let currentSocket = null;
   let closed = false;
@@ -63,6 +64,15 @@ export function createCameraLink({ getRun, isBlocked, onConnect, onDisconnect, o
     }
   }, IDLE_CHECK_MS);
   idleTimer.unref?.();
+
+  // A phone reads its own gyro all the time, not only when a picture arrives.
+  const gyroTimer = setInterval(() => {
+    const socket = currentSocket;
+    if (!getGyro || !socket || socket.destroyed || !socket.writable || socket.writableLength > 0) return;
+    const g = getGyro();
+    socket.write(JSON.stringify({ type: 'gyro', sim: true, run: g.run, t_ms: g.t, gyro_yaw_deg: g.theta * RAD_TO_DEG }) + '\n');
+  }, GYRO_INTERVAL_MS);
+  gyroTimer.unref?.();
 
   const server = net.createServer((socket) => {
     socket.setNoDelay(true);
@@ -177,6 +187,7 @@ export function createCameraLink({ getRun, isBlocked, onConnect, onDisconnect, o
   const destroyAll = () => {
     closed = true;
     clearInterval(idleTimer);
+    clearInterval(gyroTimer);
     currentSocket = null;
     for (const s of sockets) s.destroy();
     sockets.clear();

@@ -43,6 +43,16 @@ class GyroYawTrack {
     return to - from
   }
 
+  /** How far the rover has turned since then, by the newest sample; null when the samples are older than [nowNs] allows. */
+  @Synchronized
+  fun turnSince(fromNs: Long, nowNs: Long): Double? {
+    if (count == 0) return null
+    val newest = (next + CAPACITY - 1) % CAPACITY
+    if (nowNs - times[newest] > MAX_GAP_NS || fromNs > times[newest]) return null
+    val from = yawAt(fromNs) ?: return null
+    return yaws[newest] - from
+  }
+
   private fun yawAt(timestampNs: Long): Double? {
     if (count == 0) return null
     var newer = (next + CAPACITY - 1) % CAPACITY

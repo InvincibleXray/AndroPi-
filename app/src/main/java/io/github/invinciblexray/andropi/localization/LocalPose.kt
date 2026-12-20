@@ -81,6 +81,16 @@ data class LocalPose(
     val scaleState: MonocularScaleState = MonocularScaleState.SCALE_UNKNOWN,
     val trackingState: TrackingQuality = TrackingQuality.INITIALIZING,
 ) {
+    /**
+     * This pose with the turn the gyro measured since its picture. A picture is 0.1-0.3 s old when
+     * it has been worked through, and the rover turns up to 60 degrees in that time.
+     */
+    fun turnedBy(turnRad: Double?): LocalPose {
+        if (turnRad == null || !turnRad.isFinite()) return this
+        val yaw = Math.IEEEremainder(yawDeg + Math.toDegrees(turnRad), 360.0)
+        return copy(yawDeg = yaw.toFloat())
+    }
+
     /** Formatted human-readable HUD string. */
     fun toSummaryString(): String {
         val xStr = String.format("%.2f", xM)

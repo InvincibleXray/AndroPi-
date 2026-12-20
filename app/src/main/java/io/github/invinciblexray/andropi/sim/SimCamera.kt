@@ -111,6 +111,7 @@ class SimCamera(
         },
         onIdle = { _state.update { it.copy(fps = 0f) } }, // also makes observers re-check isStreaming
         onFrame = ::process,
+        onGyro = ::takeGyro,
         onLog = onLog,
     )
 
@@ -137,6 +138,23 @@ class SimCamera(
         val from = headings.firstOrNull { it.first == fromNs } ?: return null
         val to = headings.firstOrNull { it.first == toNs } ?: return null
         to.second - from.second
+    }
+
+    @Volatile private var lastGyro: SimGyro? = null
+    @Volatile private var lastGyroAtNs = 0L
+
+    private fun takeGyro(sample: SimGyro) {
+        lastGyro = sample
+        lastGyroAtNs = System.nanoTime()
+    }
+
+    /** Turn from one of the last pictures until now (rad, left positive), or null when unknown. */
+    fun turnSince(fromNs: Long): Double? {
+        val newest = lastGyro ?: return null
+        if (newest.run != run || System.nanoTime() - lastGyroAtNs > MAX_GYRO_AGE_NS) return null
+        if (newest.tMs * 1_000_000L < fromNs) return null
+        val from = synchronized(headings) { headings.firstOrNull { it.first == fromNs } } ?: return null
+        return Math.toRadians(newest.yawDeg) - from.second
     }
 
     /** Call when the app's position was reset by the operator. */
@@ -240,5 +258,6 @@ class SimCamera(
         const val G = 9.80665f
         const val FPS_WINDOW = 10
         const val HALF_SOURCE_INTERVAL_MS = 25L
+        const val MAX_GYRO_AGE_NS = 150_000_000L
     }
 }

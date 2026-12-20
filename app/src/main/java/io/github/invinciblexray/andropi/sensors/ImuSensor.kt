@@ -98,6 +98,9 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
   /** Turn of the rover between two camera pictures (rad, left positive), or null when unknown. */
   fun turnBetween(fromNs: Long, toNs: Long): Double? = yawTrack.turnBetween(fromNs, toNs)
 
+  /** Turn of the rover from a camera picture until now (rad, left positive), or null when unknown. */
+  fun turnSince(fromNs: Long): Double? = yawTrack.turnSince(fromNs, android.os.SystemClock.elapsedRealtimeNanos())
+
   @Volatile private var magValues: FloatArray? = null
   @Volatile private var accelValues: FloatArray? = null
   @Volatile private var lastAzimuthRad: Float = 0f

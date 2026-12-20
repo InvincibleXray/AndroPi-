@@ -1244,7 +1244,13 @@ class AndroPiController(private val appContext: Context) {
         )
 
         val worldModel = io.github.invinciblexray.andropi.nav.model.NavigationWorldModel(
-          pose = currentPose,
+          // Steer by where the rover points now, not by where it pointed when the picture was taken.
+          // Without a gyro the loop must go on: it also carries every stop.
+          pose = currentPose.turnedBy(
+            runCatching {
+              if (simulated) simCamera.turnSince(currentPose.timestampNs) else imu.turnSince(currentPose.timestampNs)
+            }.getOrNull(),
+          ),
           // Planner works on a consistent copy; the camera thread keeps writing the live map.
           spatialMap = spatialMapper.spatialMap.snapshot(),
           mapSummary = spatialMapper.mapStateFlow.value,

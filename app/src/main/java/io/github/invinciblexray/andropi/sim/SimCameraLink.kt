@@ -48,18 +48,37 @@ class SimFrame(
     val jpeg: ByteArray,
 )
 
+/** The simulated gyro between two pictures: every sample added up since the start of [run], left positive. */
+class SimGyro(val run: Int, val tMs: Long, val yawDeg: Double)
+
 /** Wire format of the simulator's camera port: one JSON line, then `len` JPEG bytes for a frame. */
 internal object SimFrameCodec {
     const val MAX_HEADER_BYTES = 4_096
     const val MAX_JPEG_BYTES = 1_048_576
 
-    /** Next frame, or null for an idle line. Throws when the peer is not a simulator or breaks the format. */
-    fun read(input: InputStream): SimFrame? {
+    /** Next frame, or null for an idle line; gyro lines in between go to [onGyro]. Throws when the peer is not a simulator or breaks the format. */
+    fun read(input: InputStream, onGyro: (SimGyro) -> Unit = {}): SimFrame? {
+        while (true) {
+            val json = header(input)
+            if ((json["type"] as? JsonPrimitive)?.content != "gyro") return frame(json, input)
+            val run = (json["run"] as? JsonPrimitive)?.intOrNull
+            val tMs = (json["t_ms"] as? JsonPrimitive)?.longOrNull
+            val yaw = (json["gyro_yaw_deg"] as? JsonPrimitive)?.doubleOrNull
+            if (run == null || tMs == null || yaw == null || !yaw.isFinite()) throw IOException("Bad gyro line")
+            onGyro(SimGyro(run, tMs, yaw))
+        }
+    }
+
+    private fun header(input: InputStream): JsonObject {
         val json = Json.parseToJsonElement(readLine(input)) as? JsonObject ?: throw IOException("Bad header")
+        if ((json["sim"] as? JsonPrimitive)?.booleanOrNull != true) throw IOException("Peer is not a simulator")
+        return json
+    }
+
+    private fun frame(json: JsonObject, input: InputStream): SimFrame? {
         fun value(key: String) = json[key] as? JsonPrimitive
         fun number(key: String) = value(key)?.floatOrNull?.takeIf { it.isFinite() } ?: throw IOException("Missing $key")
         fun whole(key: String) = value(key)?.longOrNull ?: throw IOException("Missing $key")
-        if (value("sim")?.booleanOrNull != true) throw IOException("Peer is not a simulator")
         if (value("type")?.content != "frame") return null
         val len = value("len")?.intOrNull ?: throw IOException("Missing len")
         val width = whole("w")
@@ -106,6 +125,7 @@ internal class SimCameraLink(
     private val onConnected: (Boolean) -> Unit,
     private val onIdle: () -> Unit,
     private val onFrame: (SimFrame) -> Unit,
+    private val onGyro: (SimGyro) -> Unit = {},
     private val onLog: (String) -> Unit = {},
 ) {
     private var host: String? = null
@@ -168,7 +188,7 @@ internal class SimCameraLink(
             val input = BufferedInputStream(sock.getInputStream(), 1 shl 16)
             while (true) {
                 ensureActive()
-                val frame = SimFrameCodec.read(input)
+                val frame = SimFrameCodec.read(input, onGyro)
                 ensureActive()
                 if (!connected) {
                     connected = true

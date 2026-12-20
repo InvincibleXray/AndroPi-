@@ -327,3 +327,18 @@ test('camera link drops frames when socket writableLength exceeds 400 KB', async
   }
   assert.equal(dropped, true);
 });
+
+test('gyro lines come also without pictures and follow the rover', async (t) => {
+  const s = await start(t);
+  const c = await connectCam(s.cameraPort);
+  t.after(() => c.s.destroy());
+  const gyros = () => c.messages.filter((m) => m.header.type === 'gyro').map((m) => m.header);
+  await until(() => gyros().length >= 5);
+  const [a, b] = [gyros()[0], gyros()[4]];
+  assert.deepEqual(Object.keys(a).sort(), ['gyro_yaw_deg', 'run', 'sim', 't_ms', 'type']);
+  assert.equal(a.sim, true);
+  assert.equal(a.run, 1);
+  assert.ok(b.t_ms > a.t_ms);
+  const snap = await firstSnapshot(s.httpPort);
+  assert.ok(Math.abs(b.gyro_yaw_deg - (snap.pose.theta * 180) / Math.PI) < 1e-6);
+});

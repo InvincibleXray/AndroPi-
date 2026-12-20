@@ -181,4 +181,19 @@ class SimCameraTest {
         assertEquals(2, json["goal"]!!.jsonArray.size)
         assertEquals(0, json["path"]!!.jsonArray.size)
     }
+
+    @Test
+    fun `gyro lines between pictures are handed on and never taken for a picture`() {
+        val seen = mutableListOf<Pair<Long, Double>>()
+        fun gyro(t: Long, yaw: String, sim: String = "true") =
+            "{\"type\":\"gyro\",\"sim\":$sim,\"run\":1,\"t_ms\":$t,\"gyro_yaw_deg\":$yaw}\n".toByteArray()
+        val stream = ByteArrayInputStream(gyro(90, "1.5") + frame(100) + gyro(110, "2.5") + gyro(130, "-3") + frame(150))
+        val first = SimFrameCodec.read(stream) { seen += it.tMs to it.yawDeg }!!
+        assertEquals(100L, first.tMs)
+        assertEquals(150L, SimFrameCodec.read(stream) { seen += it.tMs to it.yawDeg }!!.tMs)
+        assertEquals(listOf(90L to 1.5, 110L to 2.5, 130L to -3.0), seen)
+        for (bad in listOf(gyro(1, "1", sim = "false"), gyro(1, "\"x\""))) {
+            assertThrows(IOException::class.java) { SimFrameCodec.read(ByteArrayInputStream(bad + frame(5))) }
+        }
+    }
 }

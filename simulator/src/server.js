@@ -173,6 +173,7 @@ export async function startServer({
 
   const cameraLink = createCameraLink({
     getRun: () => simulator.run,
+    getGyro: () => ({ run: simulator.run, t: Math.trunc(simulator.now), theta: simulator.physics.pose.theta }),
     isBlocked: () => simulator.snapshot().link.blocked,
     onConnect: (remote) => simulator.cameraConnect(remote),
     onDisconnect: () => simulator.cameraDisconnect(),
