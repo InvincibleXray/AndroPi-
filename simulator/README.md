@@ -38,7 +38,7 @@ Uske baad browser me ye kholiye: `http://localhost:8090`
 - **Obstacle par rukna**: deewar ki taraf chalein ya page se **Drop box ahead** dabayein. App 1.5 m par raftaar kam karti hai aur **0.5 m par aage jaana rok deti hai**; peeche aur mudna chalta rehta hai. Uske baad firmware ka apna aakhri bachaav 0.15 m par hai, jo app ke rokne ki wajah se aam taur par dikhega nahi.
 - **Sensors ON/OFF**: sensor band karke behavior check karein.
 - **Cut Wi-Fi**: simulator page se link block karke dekhein ki safety kaise kaam karti hai.
-- **Autonomous**: app mein **Start** dabayein, phir Drive > **Autonomous** aur goal chunein. PC page par solid robot = sach, orange = app ka andaza; **App's view** mein galti cm mein dikhti hai. Goal kisi cheez se kam se kam ~25 cm door chunein. Aakhri naap: `reports/AUTONOMY_FIX_2026-12-20.md`.
+- **Autonomous**: app mein **Start** dabayein, phir Drive > **Autonomous** aur goal chunein. PC page par solid robot = sach, orange = app ka andaza; **App's view** mein galti cm mein dikhti hai. Goal kisi cheez se kam se kam ~25 cm door chunein. Aakhri naap: `reports/SMOOTH_DRIVE_2026-12-20.md`.
 - **Break (sensor)**: `us_front`, `tof_front`, `enc`, ya `imu_ext` ka fault toggle karke dekhein.
 
 ## Kya sabit NAHI hota

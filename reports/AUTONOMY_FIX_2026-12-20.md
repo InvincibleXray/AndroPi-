@@ -2,6 +2,8 @@
 
 **Nateeja:** Redmi Note 7 Pro (asli app) + PC ka nakli robot: **dabbe ke paar 5/5, side goal 6/6, seedha goal 2/2, ek bhi takkar nahi.** Pehle dabba 0/2 tha. E-STOP ki paanchon galtiyan (S1–S5) theek.
 
+> **Sudhaar (usi din, baad mein):** ye naap ultrasonic ON ke saath the. Sirf camera par yahi version chalte-chalte rakhe dabbe ko 3/3 chhoo gaya. Theek kiya hua version aur naap: [`SMOOTH_DRIVE_2026-12-20.md`](SMOOTH_DRIVE_2026-12-20.md).
+
 > **Ye asli robot ka saboot nahi hai.** Simulator mein farsh samtal, roshni achhi, phone hilta nahi aur gyro bina galti ka hai. Physical gates G1–G6 waise hi baaki hain.
 
 ![Dabbe wala goal](images/phone-2026-12-20-box-goal.jpg)

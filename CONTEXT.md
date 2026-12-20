@@ -112,6 +112,7 @@ Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
   - Poora `testDebugUnitTest` aur `assembleDebug` sirf checkpoint par.
   - Robolectric, emulator, instrumented tests avoid karo.
 - **Existing tests delete mat karo.** Behaviour jaan-boojhkar badla ho (jaise safety fix) to test ki expectation update karo aur commit message mein wajah likho.
+- **Autonomous ka har badlaav sirf camera ke saath bhi jaancho** (simulator mein range sensors OFF), sirf ultrasonic ke saath nahi. Ultrasonic ne ek baar camera-only takkar chhupa di thi (2026-12-20).
 - **Firmware backward compatible rakho** — V1 ke purane commands chalte rahein.
 - **Language:** docs aur user ko replies **Hinglish (Roman script)** mein. Code, identifiers, commit messages aur **screen par dikhne wala har text (app, simulator, terminal)** English mein.
 - **Har session ke end par `HANDOFF.md` update karo** (template wahan hai).

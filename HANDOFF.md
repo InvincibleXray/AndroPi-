@@ -4,8 +4,8 @@
 > **Har session ke end par is file ko update karna mandatory hai** (neeche "Session log" mein entry + task status).
 
 **Last updated:** 2026-12-20 · **By:** Claude Code
-**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ab phone + simulator mein chalta hai** (dabba 5/5, side 6/6), E-STOP ki 5 galtiyan theek; sab local commit, push pending. Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
-**Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md) · [`reports/SIMULATOR_STEP1_2026-12-19.md`](reports/SIMULATOR_STEP1_2026-12-19.md) · [`reports/SIMULATOR_AUTONOMY_2026-12-20.md`](reports/SIMULATOR_AUTONOMY_2026-12-20.md) · [`reports/PHONE_TEST_2026-12-20.md`](reports/PHONE_TEST_2026-12-20.md) · [`reports/AUTONOMY_FIX_2026-12-20.md`](reports/AUTONOMY_FIX_2026-12-20.md)
+**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ab phone + simulator mein bina ruk-ruk ke chalta hai** (seedha 1.5 m 7.9 s, dabba 5/5; sirf camera par 10 runs mein 0 takkar, 8 goal), E-STOP ki 5 galtiyan theek; sab local commit, push pending. **`andropi-sim-4` APK asli robot par Autonomous mein mat chalao** (sirf camera par dabbe ko chhoo leta tha); `andropi-sim-5` lo. Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
+**Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md) · [`reports/SIMULATOR_STEP1_2026-12-19.md`](reports/SIMULATOR_STEP1_2026-12-19.md) · [`reports/SIMULATOR_AUTONOMY_2026-12-20.md`](reports/SIMULATOR_AUTONOMY_2026-12-20.md) · [`reports/PHONE_TEST_2026-12-20.md`](reports/PHONE_TEST_2026-12-20.md) · [`reports/AUTONOMY_FIX_2026-12-20.md`](reports/AUTONOMY_FIX_2026-12-20.md) · [`reports/SMOOTH_DRIVE_2026-12-20.md`](reports/SMOOTH_DRIVE_2026-12-20.md)
 
 ---
 
@@ -32,6 +32,8 @@
 | E-STOP / drive button ke 5 sudhaar (S1–S5) | ✅ Code + tests + phone par (nakli robot). Do ungli wala test baaki | `reports/AUTONOMY_FIX_2026-12-20.md` |
 | Autonomous algorithm ke sudhaar | ✅ App mein. Phone + simulator: dabba 5/5, side 6/6, 0 takkar. Asli robot par **nahi** | `reports/AUTONOMY_FIX_2026-12-20.md` |
 | Debug APK (sudhaar ke saath) | ✅ `releases/andropi-sim-4/AndroPi-debug.apk`; app 539 tests 0 fail, simulator 67/67 | `assembleDebug` |
+| Ruk-ruk kar chalna + camera-only takkar | ✅ Theek, phone + simulator par naapa. Asli robot par **nahi** | `reports/SMOOTH_DRIVE_2026-12-20.md` |
+| Debug APK (aakhri) | ✅ `releases/andropi-sim-5/AndroPi-debug.apk`; app 560 tests 0 fail, simulator 68/68 | `assembleDebug` |
 | Debug APK (simulator camera) | ✅ `releases/andropi-sim-3/AndroPi-debug.apk` (sudhaar ke bina) | `assembleDebug` |
 | Firmware compile | ❌ **Nahi hua** (arduino-cli / compiler nahi). User Arduino IDE se compile + flash kare | — |
 | Physical tests | ❌ Koi nahi | section 4 |
@@ -125,6 +127,16 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Next: ...
 - Blockers / questions: ...
 ```
+
+### 2026-12-20 (d) — Claude Code
+- Kiya: **ruk-ruk kar chalna** theek (user ki haan). Wajahein, ilaaj, naap: `reports/SMOOTH_DRIVE_2026-12-20.md`.
+- Jaanch mein pata chala ki `andropi-sim-4` **sirf camera par** chalte-chalte rakhe dabbe ko 3/3 chhoo leta tha (pehle ke naap ultrasonic ON ke the). Naya: `mapping/ObstacleMemory.kt`, dekhi hui cheez yaad rehti hai. Ab 10 camera-only runs mein 0 takkar, 8 goal; ek baar faasla sirf 4 cm.
+- Autonomous jaanchte waqt **hamesha sirf camera ke saath bhi** chalao (simulator mein `us_front` OFF): asli robot par abhi range sensor pakka nahi.
+- 1 purane test ki ummeed badli: andaaze wala khatra nishaan nakshe mein "pata nahi" hai, "dabba" nahi.
+- Tests: app 560, 0 fail, 3 skip; live simulator 2/2; simulator 68/68. Redmi mein `andropi-sim-5`, Simulator mode ON, Manual.
+- Physical: pending. Asli motor par dekhna: 0.1 s ka ghoomne wala jhatka (`TURN_STEP_MS`) robot ko hilata hai ya nahi.
+- Baaki: dabbe ke paas 5–11 baar rukta hai; "goal blocked" saaf nahi bolta; backend ka manual command STOP tak laga rehta hai; Simulator mode mein phone ka camera bekaar chalta hai; do ungli wala E-STOP test (user).
+- **Next:** (1) physical gates G1–G6; (2) ARCore ka haath-mein test (open question 8).
 
 ### 2026-12-20 (c) — Claude Code
 - Kiya: user ki haan par **safety S1–S5** aur **Autonomous ke sudhaar**. Commits: `278e2a0` (E-STOP), `c271ad3` (hold-to-drive), `08f0e53` (algorithm patch), `2911895` (gyro ki har reading), `f77069a` (duri farsh se), aur vision ki speed.
