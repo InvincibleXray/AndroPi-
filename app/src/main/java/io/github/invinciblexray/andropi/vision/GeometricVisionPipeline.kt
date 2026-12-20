@@ -1,5 +1,8 @@
 package io.github.invinciblexray.andropi.vision
 
+import io.github.invinciblexray.andropi.mapping.MapCoordinateTransformer
+import io.github.invinciblexray.andropi.mapping.ObstacleMemory
+import io.github.invinciblexray.andropi.mapping.ObstaclePoint
 import io.github.invinciblexray.andropi.core.ImuReading
 import io.github.invinciblexray.andropi.core.model.CameraFrame
 import io.github.invinciblexray.andropi.core.model.CameraGeometry
@@ -286,8 +289,9 @@ class GeometricVisionPipeline(
         lastMeasuredForwardSpeedMps = measuredForwardSpeedMps
 
         // Step 8: Estimate Regional TTC on rotation-compensated vectors
+        val floor = splitFloor(motionVectors, cameraGeometry, measuredForwardSpeedMps, measuredDtSec, foe.x, foe.y, frame.width, frame.height)
         val rawTtc = ttcEstimator.estimate(
-            vectors = aboveFloor(motionVectors, cameraGeometry, measuredForwardSpeedMps, measuredDtSec, foe.x, foe.y, frame.width, frame.height),
+            vectors = floor.aboveFloor,
             foeX = foe.x,
             foeY = foe.y,
             isDivergent = foe.isDivergent,
@@ -326,8 +330,9 @@ class GeometricVisionPipeline(
         val movingConf = (foe.confidence * motionEstimate.confidence).coerceIn(0f, 1f)
         val safeTtcSec = ttcEstimator.cautionTtcSec
 
-        val leftDecision = SectorClearancePolicy.decide(
+        val leftNow = SectorClearancePolicy.decide(
             sectorTtc = ttc.left,
+            floorSeenToM = floor.left,
             sectorInlierCount = sectorLeftFeatures,
             isStationaryBootstrap = isStationaryBootstrap,
             stationaryConfidence = (stationaryBaseConf * 0.85f).coerceIn(0f, 1f),
@@ -335,8 +340,9 @@ class GeometricVisionPipeline(
             measuredForwardSpeedMps = measuredForwardSpeedMps,
             safeTtcThresholdSec = safeTtcSec,
         )
-        val centerDecision = SectorClearancePolicy.decide(
+        val centerNow = SectorClearancePolicy.decide(
             sectorTtc = ttc.center,
+            floorSeenToM = floor.center,
             sectorInlierCount = sectorCenterFeatures,
             isStationaryBootstrap = isStationaryBootstrap,
             stationaryConfidence = stationaryBaseConf,
@@ -344,8 +350,9 @@ class GeometricVisionPipeline(
             measuredForwardSpeedMps = measuredForwardSpeedMps,
             safeTtcThresholdSec = safeTtcSec,
         )
-        val rightDecision = SectorClearancePolicy.decide(
+        val rightNow = SectorClearancePolicy.decide(
             sectorTtc = ttc.right,
+            floorSeenToM = floor.right,
             sectorInlierCount = sectorRightFeatures,
             isStationaryBootstrap = isStationaryBootstrap,
             stationaryConfidence = (stationaryBaseConf * 0.85f).coerceIn(0f, 1f),
@@ -353,6 +360,18 @@ class GeometricVisionPipeline(
             measuredForwardSpeedMps = measuredForwardSpeedMps,
             safeTtcThresholdSec = safeTtcSec,
         )
+        // Standing still measures no distance: what was seen before stays in the way.
+        val memory = spatialMapper?.obstacles
+        val poseBefore = localizer?.localPoseFlow?.value
+        fun remembered(decision: SectorClearanceDecision, sector: CorridorSector): SectorClearanceDecision {
+            if (memory == null || poseBefore == null) return decision
+            val nearestM = memory.nearestAheadM(poseBefore, MapCoordinateTransformer.azimuthDeg(sector), startTimeMs)
+            return SectorClearancePolicy.withMemory(decision, nearestM)
+        }
+        val leftDecision = remembered(leftNow, CorridorSector.LEFT)
+        val centerDecision = remembered(centerNow, CorridorSector.CENTER)
+        val rightDecision = remembered(rightNow, CorridorSector.RIGHT)
+
         val leftConf = leftDecision.confidence
         val leftClearance = leftDecision.clearanceM
         val leftFeatCount = leftDecision.featureCount
@@ -446,9 +465,17 @@ class GeometricVisionPipeline(
             nowMs = System.currentTimeMillis(),
         )
 
+        if (localPose != null && memory != null && measuredForwardSpeedMps != null && abs(yawRateNow) <= MAX_MEMORY_TURN_RAD_S) {
+            floor.left?.let { memory.floorSeen(localPose, MapCoordinateTransformer.azimuthDeg(CorridorSector.LEFT), it) }
+            floor.center?.let { memory.floorSeen(localPose, 0f, it) }
+            floor.right?.let { memory.floorSeen(localPose, MapCoordinateTransformer.azimuthDeg(CorridorSector.RIGHT), it) }
+            memory.add(floor.obstacles, localPose, startTimeMs)
+        }
+
         val mapState = if (localPose != null && spatialMapper != null) {
             spatialMapper.updateFromVision(
-                occupancyCells = occupancyGrid.cells,
+                // The cells keep what the last pictures showed. In a fast turn that is another direction.
+                occupancyCells = if (abs(yawRateNow) <= MAX_MEMORY_TURN_RAD_S) occupancyGrid.cells else emptyList(),
                 roverPose = localPose,
                 landmarks = localizer.landmarkManager.activeLandmarks,
                 timestampNs = frame.timestampNs,
@@ -551,31 +578,72 @@ class GeometricVisionPipeline(
         occupancyGrid.reset()
     }
 
+    /** Points above the floor, and how far the floor was seen to be empty per sector (null = not seen). */
+    private class FloorSplit(
+        val aboveFloor: List<FlowVector>, val left: Float?, val center: Float?, val right: Float?,
+        /** Measured places of the points above the floor. */
+        val obstacles: List<ObstaclePoint> = emptyList(),
+    )
+
     /**
-     * Drops points that lie on the floor. With a measured forward step the expansion of a point
+     * Separates points that lie on the floor. With a measured forward step the expansion of a point
      * gives its distance; the floor seen at that image row has a known distance too. Without a
-     * measured speed nothing is dropped.
+     * measured speed nothing counts as floor.
+     *
+     * Where the floor is seen nothing stands in between, so floor points are evidence of free space
+     * up to their distance. The third farthest one counts, with the tolerance of the test taken off.
      */
-    private fun aboveFloor(
+    private fun splitFloor(
         vectors: List<FlowVector>, geometry: io.github.invinciblexray.andropi.core.model.CameraGeometry?,
         speedMps: Float?, dtSec: Float?, foeX: Float, foeY: Float, width: Int, height: Int,
-    ): List<FlowVector> {
-        if (geometry == null || speedMps == null || dtSec == null || speedMps < SectorClearancePolicy.MIN_MEASURED_SPEED_MPS) return vectors
+    ): FloorSplit {
+        if (geometry == null || speedMps == null || dtSec == null || speedMps < SectorClearancePolicy.MIN_MEASURED_SPEED_MPS) {
+            return FloorSplit(vectors, null, null, null)
+        }
         val fy = geometry.focalPxY(height)
-        return vectors.filter { v ->
+        val fx = geometry.focalPxX(width)
+        val obstacles = ArrayList<ObstaclePoint>()
+        val floorRanges = Array(3) { ArrayList<Float>() }
+        val above = vectors.filter { v ->
             val decl = Math.toRadians(geometry.mountPitchDeg.toDouble()) + kotlin.math.atan(((v.prevY - height / 2f) / fy).toDouble())
-            if (decl < Math.toRadians(3.0)) return@filter true
-            val floorM = geometry.heightM / kotlin.math.tan(decl)
             val rx = v.prevX - foeX; val ry = v.prevY - foeY
             val r = kotlin.math.hypot(rx, ry)
             if (r < 8f) return@filter true
             val rDot = (v.dx * rx + v.dy * ry) / r
             if (rDot < 0.25f) return@filter true
-            speedMps * dtSec * r / rDot < 0.8 * floorM
+            val rangeM = speedMps * dtSec * r / rDot
+            val looksDown = decl >= Math.toRadians(3.0)
+            val floorM = if (looksDown) geometry.heightM / kotlin.math.tan(decl) else Double.MAX_VALUE
+            val isAbove = rangeM < FLOOR_TOLERANCE * floorM
+            val topM = geometry.heightM - rangeM * kotlin.math.tan(decl)
+            if (isAbove && rDot >= 0.5f && rangeM <= ObstacleMemory.MAX_RANGE_M && topM in MIN_OBSTACLE_HEIGHT_M..MAX_OBSTACLE_HEIGHT_M) {
+                // The rover drove on during the two pictures.
+                obstacles.add(ObstaclePoint(rangeM - speedMps * dtSec, -(v.prevX - width / 2f) / fx * rangeM))
+            }
+            if (!looksDown) return@filter true
+            // A move of less than half a pixel is too small to tell the floor from a box.
+            if (!isAbove && rangeM <= floorM / FLOOR_TOLERANCE && rDot >= 0.5f) {
+                val sector = if (v.prevX < width * 0.33f) 0 else if (v.prevX > width * 0.67f) 2 else 1
+                floorRanges[sector].add((FLOOR_TOLERANCE * floorM).toFloat())
+            }
+            isAbove
         }
+        // Close to a wall no floor is in view and the measured speed comes from the wall itself. Some
+        // wall points then look like floor, but only in a narrow band of distances.
+        val all = floorRanges.flatMap { it }.sorted()
+        if (all.size < 5 || all[all.size - 2] < MIN_FLOOR_SPAN * all[1]) return FloorSplit(above, null, null, null, obstacles)
+        fun emptyUpTo(ranges: List<Float>) = ranges.sortedDescending().getOrNull(2)
+        return FloorSplit(above, emptyUpTo(floorRanges[0]), emptyUpTo(floorRanges[1]), emptyUpTo(floorRanges[2]), obstacles)
     }
 
     private companion object {
+        const val FLOOR_TOLERANCE = 0.8
+        const val MIN_OBSTACLE_HEIGHT_M = 0.03
+        const val MAX_OBSTACLE_HEIGHT_M = 0.60
+        /** Turning faster than this, the distances of single points are too rough to remember. */
+        const val MAX_MEMORY_TURN_RAD_S = 0.3f
+        /** More than the band a wall can fake, which is 1 / (FLOOR_TOLERANCE squared) = 1.56. */
+        const val MIN_FLOOR_SPAN = 1.6f
         const val MIN_MEASURED_DT_SEC = 0.01f
         const val MAX_MEASURED_DT_SEC = 0.5f
         const val MIN_SPEED_MEASUREMENT_CONFIDENCE = 0.3f
@@ -613,6 +681,8 @@ object SectorClearancePolicy {
     const val CREEP_ZONE_M = 0.5f
     /** Max clearance derived from TTC x measured speed (outer edge of the local grid). */
     const val MAX_MEASURED_CLEARANCE_M = 4.0f
+    /** Empty floor alone allows creeping, not full speed. */
+    const val MAX_FLOOR_CLEARANCE_M = 1.0f
     /** Same hazard TTC limit used by LocalVisualOccupancyGrid / GeometricFreeSpaceEstimator. */
     const val HAZARD_TTC_SEC = 2.5f
     /** Inliers needed in a sector before it may be called clear. */
@@ -645,6 +715,16 @@ object SectorClearancePolicy {
         return minOf(legacy, measured)
     }
 
+    /** Something remembered nearer than this leaves no room to creep. */
+    const val MIN_ROOM_M = 0.50f
+
+    /** A place known to be occupied ([nearestM] ahead) takes back every claim of free space. */
+    fun withMemory(now: SectorClearanceDecision, nearestM: Float?): SectorClearanceDecision = when {
+        nearestM == null -> now
+        nearestM < MIN_ROOM_M -> SectorClearanceDecision(confidence = 0f, clearanceM = 0f, featureCount = now.featureCount)
+        else -> now.copy(clearanceM = minOf(now.clearanceM, nearestM))
+    }
+
     fun decide(
         sectorTtc: SectorTtc,
         sectorInlierCount: Int,
@@ -653,6 +733,8 @@ object SectorClearancePolicy {
         movingConfidence: Float,
         measuredForwardSpeedMps: Float?,
         safeTtcThresholdSec: Float,
+        /** The floor was seen to be empty up to here (null = not seen). */
+        floorSeenToM: Float? = null,
     ): SectorClearanceDecision {
         val hazard = isHazard(sectorTtc.risk, sectorTtc.minTtcSec)
 
@@ -681,9 +763,23 @@ object SectorClearancePolicy {
             // Range unknown → do not claim any free space (cells stay UNCERTAIN).
             return SectorClearanceDecision(confidence = 0.0f, clearanceM = 0.0f, featureCount = sectorTtc.featureCount)
         }
-        val ttcBoundSec = minOf(safeTtcThresholdSec, sectorTtc.minTtcSec ?: safeTtcThresholdSec)
-        val clearance = (ttcBoundSec * v).coerceIn(0.0f, MAX_MEASURED_CLEARANCE_M)
-        return SectorClearanceDecision(conf, clearance, sectorTtc.featureCount)
+        val nearestTtcSec = sectorTtc.minTtcSec ?: sectorTtc.fewPointsTtcSec
+        if (nearestTtcSec != null && nearestTtcSec <= HAZARD_TTC_SEC) {
+            // One or two near points: maybe an obstacle with little texture. Not clear, not measured.
+            return SectorClearanceDecision(confidence = 0.0f, clearanceM = 0.0f, featureCount = sectorTtc.featureCount)
+        }
+        val ttcClearanceM = (minOf(safeTtcThresholdSec, nearestTtcSec ?: safeTtcThresholdSec) * v).coerceIn(0.0f, MAX_MEASURED_CLEARANCE_M)
+        if (floorSeenToM == null) return SectorClearanceDecision(conf, ttcClearanceM, sectorTtc.featureCount)
+
+        // The empty floor is a distance by itself, also when the rover is slow. Nothing above the
+        // floor may be nearer than that.
+        val floorClearanceM = minOf(floorSeenToM, MAX_FLOOR_CLEARANCE_M, nearestTtcSec?.let { it * v } ?: Float.MAX_VALUE)
+        val enoughTtcPoints = sectorTtc.minTtcSec != null
+        return SectorClearanceDecision(
+            confidence = conf,
+            clearanceM = if (enoughTtcPoints) maxOf(ttcClearanceM, floorClearanceM) else floorClearanceM,
+            featureCount = maxOf(sectorTtc.featureCount, sectorInlierCount),
+        )
     }
 }
 

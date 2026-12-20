@@ -196,4 +196,31 @@ class MotionControlAndKinematicsTest {
         assertTrue("Must keep driving forward, got $intent", intent.linearVelocityMps > 0.05f)
         assertEquals(0.0f, intent.angularVelocityRadS, 0.05f)
     }
+
+    @Test
+    fun testCreepingWithASmallTurn_StaysAboveTheFirmwaresPivotSpeed() {
+        val path = PlannedPath(waypoints = listOf(Waypoint(0.0f, 0.0f), Waypoint(1.0f, 0.0f)), totalLengthM = 1.0f)
+        val goal = LocalGoal(targetX = 1.0f, targetY = 0.0f, positionToleranceM = 0.10f)
+        for (yaw in listOf(5f, 34f)) {
+            val intent = controller.computeMotion(path, LocalPose(xM = 0.85f, yawDeg = yaw), goal, speedLimitMps = 0.12f)
+            assertTrue("v=${intent.linearVelocityMps}", intent.linearVelocityMps in 0.051f..0.12f)
+        }
+        val stopped = controller.computeMotion(path, LocalPose(xM = 0.85f, yawDeg = 5f), goal, speedLimitMps = 0f)
+        assertEquals("a limit of zero stays zero", 0f, stopped.linearVelocityMps, 0f)
+    }
+
+    @Test
+    fun wayClosedByACorner_turnsToTheNearestOpenDirection() {
+        // As measured on the phone: facing along the path, a box corner 0.2 m to the right sticks into the rover's width.
+        val pose = LocalPose(xM = 0.34f, yM = 0.35f, trackingState = TrackingQuality.TRACKING)
+        val path = PlannedPath(listOf(Waypoint(0.25f, 0.25f), Waypoint(0.5f, 0.5f), Waypoint(1.0f, 0.5f)), 1f)
+        val corner = listOf(0.65f to 0.15f, 0.75f to 0.15f)
+        val controller = DifferentialDriveController()
+        assertEquals("nothing in the way: already faces the path", null, controller.turnTowards(path, pose.copy(yawDeg = 13f), 0L))
+        val turn = controller.turnTowards(path, pose, 0L, corner)!!
+        assertTrue("away from the corner", turn.angularVelocityRadS > 0f)
+        assertEquals(0f, turn.linearVelocityMps, 0f)
+        val wall = (-20..20).map { 0.7f to 0.35f + it * 0.1f }
+        assertEquals("closed all over: stand still", null, controller.turnTowards(path, pose, 0L, wall))
+    }
 }

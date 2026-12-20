@@ -1278,6 +1278,11 @@ class AndroPiController(private val appContext: Context) {
         val esp32State = if (isConnected) {
           latestTransportTelemetry ?: bridgeTelemetry?.toSensorState()
         } else null
+        if (esp32State != null && now - esp32State.timestampMs in -1_000L..500L) {
+          spatialMapper.obstacles.addRange(
+            listOfNotNull(esp32State.ultrasonicFrontM, esp32State.tofFrontM).minOrNull(), worldModel.pose, now,
+          )
+        }
 
         val imuState = currentStatus.imu
         sensorRegistry.onPhoneImu(

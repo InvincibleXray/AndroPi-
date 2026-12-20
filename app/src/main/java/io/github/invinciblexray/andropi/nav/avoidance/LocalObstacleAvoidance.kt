@@ -12,7 +12,8 @@ import io.github.invinciblexray.andropi.vision.RecommendedCorridor
 sealed interface AvoidanceAction {
     data object Clear : AvoidanceAction
     data class SlowDown(val reason: String, val speedLimitMps: Float = 0.20f) : AvoidanceAction
-    data class Stop(val reason: String) : AvoidanceAction
+    /** [turnAllowed]: only the way ahead is closed, so turning on the spot towards a free path is fine. */
+    data class Stop(val reason: String, val turnAllowed: Boolean = false) : AvoidanceAction
     data class EmergencyBrake(val reason: String) : AvoidanceAction
     data class ReplanRequired(val reason: String) : AvoidanceAction
 }
@@ -55,17 +56,21 @@ class LocalObstacleAvoidance(
                     "Critical TTC collision danger: ${"%.2f".format(minTtc)}s <= $CRITICAL_TTC_SEC s",
                 )
             }
+        }
+
+        // 3. Recommended Corridor Evaluation. Before the caution slow-down: nothing is driven into
+        // space that no corridor calls free, however slowly.
+        if (worldModel.recommendedCorridor == RecommendedCorridor.NONE_AVAILABLE) {
+            return AvoidanceAction.Stop("All visual corridors (Left/Center/Right) obstructed", turnAllowed = true)
+        }
+
+        if (minTtc != null) {
             if (minTtc <= CAUTION_TTC_SEC) {
                 return AvoidanceAction.SlowDown(
                     "Caution TTC obstacle proximity: ${"%.2f".format(minTtc)}s <= $CAUTION_TTC_SEC s",
                     speedLimitMps = 0.15f,
                 )
             }
-        }
-
-        // 3. Recommended Corridor Evaluation
-        if (worldModel.recommendedCorridor == RecommendedCorridor.NONE_AVAILABLE) {
-            return AvoidanceAction.Stop("All visual corridors (Left/Center/Right) obstructed")
         }
 
         // 4. Path Obstruction Validation

@@ -76,7 +76,13 @@ class LocalSpatialMapTest {
         )
 
         assertTrue(summary.freeCellsCount >= 1)
-        assertTrue(summary.occupiedCellsCount >= 1)
+        // The distance of a hazard mark is a guess: the place is unknown (never driven), not an obstacle.
+        assertEquals(0, summary.occupiedCellsCount)
+        assertEquals(MapCellState.UNCERTAIN, spatialMap.cells[16][12].state)
+        // What was measured is one.
+        repeat(2) { mapper.obstacles.add(List(2) { ObstaclePoint(0.8f, 0f) }, LocalPose.ORIGIN, System.currentTimeMillis()) }
+        assertEquals(1, mapper.updateFromVision(cells, LocalPose.ORIGIN, emptyList(), 2000L).occupiedCellsCount)
+        assertEquals(MapCellState.OCCUPIED, spatialMap.cells[16][12].state)
     }
 
     @Test
@@ -123,5 +129,27 @@ class LocalSpatialMapTest {
         val rightBody = transformer.polarToBody(CorridorSector.RIGHT, ringIndex = 1)
         assertTrue(rightBody.yM < 0.0f)
     }
-}
 
+    @Test
+    fun theGroundUnderTheRoverIsFree_butAMeasuredObstacleThereStays() {
+        val mapper = LocalSpatialMapper(spatialMap = spatialMap, transformer = transformer)
+        spatialMap.updateCell(12, 13, MapCellState.OCCUPIED, confidence = 0.9f, timestampMs = 1L)
+        val pose = LocalPose(xM = 0.10f, yM = 0.08f)
+        repeat(20) { mapper.updateFromVision(emptyList(), pose, emptyList(), timestampNs = it * 100_000_000L) }
+        assertEquals(MapCellState.FREE, spatialMap.cells[12][12].state)
+        assertEquals("0.17 m away, under the rover", MapCellState.FREE, spatialMap.cells[13][12].state)
+        assertEquals(MapCellState.OCCUPIED, spatialMap.cells[12][13].state)
+        assertEquals("0.23 m away, not under it", MapCellState.UNCERTAIN, spatialMap.cells[13][13].state)
+    }
+
+    @Test
+    fun aPictureThatMeasuredNothing_doesNotEraseWhatWasSeenFree() {
+        val mapper = LocalSpatialMapper(spatialMap = spatialMap, transformer = transformer)
+        fun ahead(state: OccupancyCellState) = listOf(
+            OccupancyCell(sector = CorridorSector.CENTER, ringIndex = 0, minDistanceM = 0.2f, maxDistanceM = 0.7f, state = state, confidence = 0.9f),
+        )
+        mapper.updateFromVision(ahead(OccupancyCellState.FREE), LocalPose(), emptyList(), timestampNs = 0L)
+        repeat(20) { mapper.updateFromVision(ahead(OccupancyCellState.UNCERTAIN), LocalPose(), emptyList(), timestampNs = 1L) }
+        assertEquals(MapCellState.FREE, spatialMap.cells[14][12].state)
+    }
+}

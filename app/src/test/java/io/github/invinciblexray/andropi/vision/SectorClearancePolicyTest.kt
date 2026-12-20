@@ -146,4 +146,47 @@ class SectorClearancePolicyTest {
         val d = movingDecision(ttc, speedMps = null)
         assertTrue(d.clearanceM <= 1.8f)
     }
+
+    private fun withFloor(ttc: SectorTtc, speedMps: Float?, floorM: Float?, inliers: Int = 12) = SectorClearancePolicy.decide(
+        sectorTtc = ttc, sectorInlierCount = inliers, isStationaryBootstrap = false, stationaryConfidence = 0f,
+        movingConfidence = 0.9f, measuredForwardSpeedMps = speedMps, safeTtcThresholdSec = safeTtcSec, floorSeenToM = floorM,
+    )
+
+    @Test
+    fun anEmptyFloorIsClear_asFarAsItWasSeen_alsoWhenSlow() {
+        for (v in listOf(0.05f, 0.18f)) {
+            val d = withFloor(noHazardTtc(), v, floorM = 0.7f)
+            assertEquals("at $v m/s", 0.7f, d.clearanceM, 1e-4f)
+            assertTrue("counts as seen", d.featureCount >= 3 && d.confidence > 0.4f)
+        }
+        assertEquals("floor alone never allows full speed", 1.0f, withFloor(noHazardTtc(), 0.3f, 2.2f).clearanceM, 1e-4f)
+        assertEquals("no measured speed, no claim", 0f, withFloor(noHazardTtc(), null, 0.7f).clearanceM, 0f)
+    }
+
+    @Test
+    fun somethingOnTheFloorLimitsOrRemovesTheClaim() {
+        val farther = SectorTtc("CENTER", null, null, SectorRisk.SAFE, 2, fewPointsTtcSec = 3f)
+        assertEquals("not beyond the nearest point", 0.6f, withFloor(farther, 0.2f, 0.9f).clearanceM, 1e-4f)
+        val near = SectorTtc("CENTER", null, null, SectorRisk.SAFE, 1, fewPointsTtcSec = 1.2f)
+        for (floor in listOf(0.9f, null)) {
+            val d = withFloor(near, 0.2f, floor)
+            assertEquals(0f, d.clearanceM, 0f)
+            assertEquals(0f, d.confidence, 0f)
+        }
+        val hazard = SectorTtc("CENTER", 1.5f, 1.2f, SectorRisk.WARNING, 8)
+        assertTrue("a real hazard stays one", withFloor(hazard, 0.2f, 0.9f).clearanceM <= 0.25f)
+    }
+
+    @Test
+    fun standingInFrontOfSomethingSeenBefore_claimsNoFreeSpace() {
+        val standing = SectorClearancePolicy.decide(
+            sectorTtc = noHazardTtc(), sectorInlierCount = 30, isStationaryBootstrap = true, stationaryConfidence = 0.9f,
+            movingConfidence = 0f, measuredForwardSpeedMps = null, safeTtcThresholdSec = safeTtcSec,
+        )
+        assertEquals(SectorClearancePolicy.CREEP_ZONE_M, SectorClearancePolicy.withMemory(standing, null).clearanceM, 0f)
+        assertEquals(SectorClearancePolicy.CREEP_ZONE_M, SectorClearancePolicy.withMemory(standing, 0.8f).clearanceM, 0f)
+        val blocked = SectorClearancePolicy.withMemory(standing, 0.35f)
+        assertEquals(0f, blocked.clearanceM, 0f)
+        assertEquals(0f, blocked.confidence, 0f)
+    }
 }

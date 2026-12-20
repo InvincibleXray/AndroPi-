@@ -1,6 +1,5 @@
 package io.github.invinciblexray.andropi.nav.planner
 
-import io.github.invinciblexray.andropi.mapping.MapCellState
 import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -38,7 +37,7 @@ class PathValidator(
         }
 
         val map = worldModel.spatialMap
-        val inflationCells = (worldModel.inflationRadiusM / map.resolutionM).toInt().coerceAtLeast(1)
+        val blocked = map.obstacleMask((worldModel.inflationRadiusM / map.resolutionM).toInt().coerceAtLeast(1))
 
         val stepSizeM = map.resolutionM * 0.5f
 
@@ -50,7 +49,7 @@ class PathValidator(
             if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) {
                 return PathValidationResult(false, "Waypoint 0 outside map bounds", 0)
             }
-            if (isOccupiedWithFootprint(gx, gy, inflationCells, map)) {
+            if (blocked[gx][gy]) {
                 return PathValidationResult(false, "Obstacle detected near waypoint 0 at ($gx, $gy)", 0)
             }
         } else {
@@ -72,7 +71,7 @@ class PathValidator(
                         return PathValidationResult(false, "Path segment $i outside map bounds", i)
                     }
 
-                    if (isOccupiedWithFootprint(gx, gy, inflationCells, map)) {
+                    if (blocked[gx][gy]) {
                         return PathValidationResult(
                             false,
                             "Obstacle detected along path segment $i at ($gx, $gy)",
@@ -85,27 +84,4 @@ class PathValidator(
 
         return PathValidationResult(true)
     }
-
-    private fun isOccupiedWithFootprint(
-        gx: Int,
-        gy: Int,
-        inflationCells: Int,
-        map: io.github.invinciblexray.andropi.mapping.LocalSpatialMap,
-    ): Boolean {
-        for (ix in -inflationCells..inflationCells) {
-            for (iy in -inflationCells..inflationCells) {
-                if (hypot(ix.toDouble(), iy.toDouble()) <= inflationCells) {
-                    val nx = gx + ix
-                    val ny = gy + iy
-                    if (nx in 0 until map.gridWidth && ny in 0 until map.gridHeight) {
-                        if (map.cells[nx][ny].state == MapCellState.OCCUPIED) {
-                            return true
-                        }
-                    }
-                }
-            }
-        }
-        return false
-    }
 }
-

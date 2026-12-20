@@ -41,6 +41,45 @@ class LocalSpatialMap(
     var lastDecayTimeMs: Long = 0L
 
     /**
+     * Measured obstacle positions (x, y) in metres, finer than the cells. Written by the mapper
+     * together with the cells they lie in, which are OCCUPIED.
+     */
+    var obstaclePoints: List<Pair<Float, Float>> = emptyList()
+
+    /**
+     * Cells the middle of the rover must stay out of because of obstacles. An occupied cell keeps
+     * [inflationCells] cells around it clear. Where the obstacle was measured to the decimetre the
+     * distance counts from there: a quarter-metre cell on each side would close a gap that the
+     * rover fits through.
+     */
+    fun obstacleMask(inflationCells: Int): Array<BooleanArray> {
+        val mask = Array(gridWidth) { BooleanArray(gridHeight) }
+        val measured = Array(gridWidth) { BooleanArray(gridHeight) }
+        val reach = kotlin.math.ceil(POINT_CLEARANCE_M / resolutionM).toInt() + 1
+        for ((x, y) in obstaclePoints) {
+            val px = Math.round(x / resolutionM) + gridWidth / 2
+            val py = Math.round(y / resolutionM) + gridHeight / 2
+            for (gx in px - reach..px + reach) for (gy in py - reach..py + reach) {
+                if (gx !in 0 until gridWidth || gy !in 0 until gridHeight) continue
+                if (gx == px && gy == py) measured[gx][gy] = true
+                if (kotlin.math.hypot(cells[gx][gy].mapXM - x, cells[gx][gy].mapYM - y) <= POINT_CLEARANCE_M) mask[gx][gy] = true
+            }
+        }
+        for (gx in 0 until gridWidth) for (gy in 0 until gridHeight) {
+            if (cells[gx][gy].state != MapCellState.OCCUPIED) continue
+            mask[gx][gy] = true
+            if (measured[gx][gy]) continue
+            for (ix in -inflationCells..inflationCells) for (iy in -inflationCells..inflationCells) {
+                if (kotlin.math.hypot(ix.toDouble(), iy.toDouble()) > inflationCells) continue
+                val nx = gx + ix
+                val ny = gy + iy
+                if (nx in 0 until gridWidth && ny in 0 until gridHeight) mask[nx][ny] = true
+            }
+        }
+        return mask
+    }
+
+    /**
      * Updates an individual cell with fresh observation.
      */
     fun updateCell(gridX: Int, gridY: Int, state: MapCellState, confidence: Float, timestampMs: Long) {
@@ -209,6 +248,7 @@ class LocalSpatialMap(
                 dst.lastUpdatedMs = src.lastUpdatedMs
             }
         }
+        copy.obstaclePoints = obstaclePoints
         copy.keyframes.addAll(keyframes)
         copy.nextKeyframeId = nextKeyframeId
         copy.lastDecayTimeMs = lastDecayTimeMs
@@ -223,9 +263,15 @@ class LocalSpatialMap(
                 cells[x][y].lastUpdatedMs = 0L
             }
         }
+        obstaclePoints = emptyList()
         keyframes.clear()
         nextKeyframeId = 1
         lastDecayTimeMs = 0L
+    }
+
+    companion object {
+        /** Half the length of the rover (0.225 m), 0.05 m for the 10 cm points, and room for cutting corners of the path. */
+        const val POINT_CLEARANCE_M = 0.34f
     }
 }
 

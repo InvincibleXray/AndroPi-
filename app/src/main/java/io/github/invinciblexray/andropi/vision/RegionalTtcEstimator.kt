@@ -99,7 +99,7 @@ class RegionalTtcEstimator(
 
     private fun assessSector(name: String, ttcValues: List<Float>): SectorTtc {
         if (ttcValues.size < minSectorFeatures) {
-            return SectorTtc(name, null, null, SectorRisk.SAFE, ttcValues.size)
+            return SectorTtc(name, null, null, SectorRisk.SAFE, ttcValues.size, fewPointsTtcSec = ttcValues.minOrNull())
         }
 
         val sorted = ttcValues.sorted()

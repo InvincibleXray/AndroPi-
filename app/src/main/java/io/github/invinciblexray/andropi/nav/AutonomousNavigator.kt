@@ -137,6 +137,70 @@ class AutonomousNavigator(
         }
     }
 
+    // Looking around while the known-free space does not lead on: what to look at next.
+    private var lookWaitStartMs: Long? = null
+    private var lookIndex = 0
+    private var lookTurning = false
+    private var lookX = 0f
+    private var lookY = 0f
+    private var lookGoal: LocalGoal? = null
+
+    /**
+     * The camera sees only ahead. When no known-free cell leads on, wait a moment, then turn on the
+     * spot towards the goal, then to both sides of it. Never drives forward: unknown stays unknown
+     * until it was seen. Each place is looked at from once; after that the rover waits.
+     */
+    private fun lookAround(worldModel: NavigationWorldModel, goal: LocalGoal, nowMs: Long): MotionCommand? {
+        val pose = worldModel.pose
+        if (goal !== lookGoal || hypot(pose.xM - lookX, pose.yM - lookY) > LOOK_NEW_PLACE_M) {
+            lookGoal = goal
+            lookX = pose.xM
+            lookY = pose.yM
+            lookIndex = 0
+            lookTurning = false
+            lookWaitStartMs = null
+        }
+        if (lookIndex >= LOOK_OFFSETS_DEG.size) return null
+        val since = lookWaitStartMs ?: nowMs.also { lookWaitStartMs = it }
+        val goalBearingDeg = Math.toDegrees(kotlin.math.atan2((goal.targetY - pose.yM).toDouble(), (goal.targetX - pose.xM).toDouble()))
+        val errorDeg = Math.IEEEremainder(goalBearingDeg + LOOK_OFFSETS_DEG[lookIndex] - pose.yawDeg, 360.0)
+        if (kotlin.math.abs(errorDeg) <= LOOK_TOLERANCE_DEG) {
+            // Facing it: give the camera time before the next direction.
+            if (lookTurning) {
+                lookTurning = false
+                lookWaitStartMs = nowMs
+            } else if (nowMs - since >= LOOK_WAIT_MS) {
+                lookIndex++
+                lookWaitStartMs = nowMs - LOOK_WAIT_MS
+            }
+            return null
+        }
+        if (!lookTurning && nowMs - since < LOOK_WAIT_MS) return null
+        lookTurning = true
+        return MotionCommand(
+            angularVelocityRadS = if (errorDeg > 0) LOOK_TURN_RAD_S else -LOOK_TURN_RAD_S,
+            source = "LOOK_AROUND",
+            timestampNs = nowMs * 1_000_000L,
+        )
+    }
+
+    private var turnStepStartMs: Long? = null
+
+    /**
+     * The rover turns on the spot at about 200 degrees a second whatever rate is asked, and its
+     * heading arrives some 0.3 s late: a continuous turn swings past its target again and again.
+     * So turn in short steps and stand still in between, until the camera and heading are current.
+     */
+    private fun inSteps(command: MotionCommand?, nowMs: Long): MotionCommand? {
+        if (command == null || command.linearVelocityMps != 0f || command.angularVelocityRadS == 0f) return command
+        val sinceMs = turnStepStartMs?.let { nowMs - it }
+        if (sinceMs == null || sinceMs !in 0 until TURN_STEP_MS + TURN_PAUSE_MS) {
+            turnStepStartMs = nowMs
+            return command
+        }
+        return if (sinceMs < TURN_STEP_MS) command else MotionCommand.STOP.copy(source = "TURN_PAUSE", timestampNs = nowMs * 1_000_000L)
+    }
+
     private fun resetStallWindow() {
         stallWindowStartMs = null
     }
@@ -328,18 +392,27 @@ class AutonomousNavigator(
                     // Hold STOP; the goal stays active so the next tick re-plans as the map grows.
                     val reason = waitingReason ?: "No path available"
                     val isWaiting = reason.startsWith(WAITING_FOR_PERCEPTION)
-                    stateMachine.transition(NavigationState.STOPPING, if (isWaiting) reason else "NO_PATH: $reason", nowMs)
-                    autonomousProposed = MotionCommand.STOP.copy(source = if (isWaiting) WAITING_FOR_PERCEPTION else "NO_PATH")
+                    val look = if (isWaiting) lookAround(worldModel, currentGoal, nowMs) else null
+                    stateMachine.transition(
+                        NavigationState.STOPPING,
+                        if (look != null) LOOKING_AROUND else if (isWaiting) reason else "NO_PATH: $reason",
+                        nowMs,
+                    )
+                    autonomousProposed = look
+                        ?: MotionCommand.STOP.copy(source = if (isWaiting) WAITING_FOR_PERCEPTION else "NO_PATH")
                 } else if (isAtPartialPathEnd(_activePath.value, worldModel)) {
                     // At the edge of known-free space: wait for perception instead of spinning on
                     // a sub-lookahead target or entering unknown cells.
+                    val look = lookAround(worldModel, currentGoal, nowMs)
                     stateMachine.transition(
                         NavigationState.STOPPING,
-                        "$WAITING_FOR_PERCEPTION: at nearest known-free cell, goal still behind unknown space",
+                        if (look != null) LOOKING_AROUND
+                        else "$WAITING_FOR_PERCEPTION: at nearest known-free cell, goal still behind unknown space",
                         nowMs,
                     )
-                    autonomousProposed = MotionCommand.STOP.copy(source = WAITING_FOR_PERCEPTION)
+                    autonomousProposed = look ?: MotionCommand.STOP.copy(source = WAITING_FOR_PERCEPTION)
                 } else {
+                    lookWaitStartMs = null
                     // Tactical Avoidance & Corridor Assessment
                     val avoidanceAction = avoidance.evaluate(worldModel, _activePath.value, nowMs)
                     var effectiveSpeedLimit = controller.maxLinearVelocityMps
@@ -355,6 +428,8 @@ class AutonomousNavigator(
                         is AvoidanceAction.Stop -> {
                             stateMachine.transition(NavigationState.STOPPING, avoidanceAction.reason, nowMs)
                             effectiveSpeedLimit = 0.0f
+                            // The map may know by now what closed the way: look for a path around it.
+                            if (avoidanceAction.turnAllowed) _activePath.value = planWithFrontierFallback(worldModel, currentGoal).path
                         }
                         is AvoidanceAction.EmergencyBrake -> {
                             stateMachine.transition(NavigationState.STOPPING, avoidanceAction.reason, nowMs)
@@ -391,7 +466,10 @@ class AutonomousNavigator(
                         autonomousProposed = intent.toMotionCommand()
                     } else {
                         val isWaiting = stateMachine.snapshot.value.reason.contains(WAITING_FOR_PERCEPTION)
-                        autonomousProposed = MotionCommand.STOP.copy(
+                        val turn = if ((avoidanceAction as? AvoidanceAction.Stop)?.turnAllowed == true && activeOrReplannedPath != null) {
+                            controller.turnTowards(activeOrReplannedPath, worldModel.pose, nowMs, worldModel.spatialMap.obstaclePoints)
+                        } else null
+                        autonomousProposed = turn ?: MotionCommand.STOP.copy(
                             source = if (isWaiting) WAITING_FOR_PERCEPTION else "STOPPED_${stateMachine.currentState}",
                         )
                     }
@@ -415,7 +493,7 @@ class AutonomousNavigator(
             localizationQuality = worldModel.pose.trackingState,
             manualEmergencyStop = manualEmergencyStop || estopActive,
             manualCommand = manualCommand,
-            autonomousCommand = if (currentGoal != null) autonomousProposed else null,
+            autonomousCommand = if (currentGoal != null) inSteps(autonomousProposed, nowMs) else null,
             nowMs = nowMs,
         )
         _lastArbitratedCommand.value = arbitrated
@@ -508,6 +586,16 @@ class AutonomousNavigator(
         const val FRONTIER_CREEP_SPEED_MPS = 0.12f
         /** N2: closer than this to the partial path end => wait for perception. */
         const val FRONTIER_ARRIVAL_M = 0.15f
+
+        const val LOOKING_AROUND = "Turning on the spot to see more of the way to the goal"
+        const val LOOK_WAIT_MS = 1_000L
+        /** One 10 Hz tick of turning, then a pause longer than the delay of heading and picture. */
+        const val TURN_STEP_MS = 90L
+        const val TURN_PAUSE_MS = 400L
+        const val LOOK_TURN_RAD_S = 0.6f
+        const val LOOK_TOLERANCE_DEG = 25.0
+        const val LOOK_NEW_PLACE_M = 0.15f
+        private val LOOK_OFFSETS_DEG = doubleArrayOf(0.0, 60.0, -60.0)
     }
 }
 

@@ -17,6 +17,14 @@ class LocalSpatialMapper(
     val transformer: MapCoordinateTransformer = MapCoordinateTransformer(),
 ) : MappingEngine {
 
+    /** Where something was seen standing on the floor; kept while the rover stands still. */
+    val obstacles = ObstacleMemory()
+
+    private companion object {
+        /** Half the length of the rover (NavigationWorldModel.roverLengthM). */
+        const val FOOTPRINT_RADIUS_M = 0.225f
+    }
+
     private val _mapStateFlow = MutableStateFlow(LocalMapState())
     val mapStateFlow: StateFlow<LocalMapState> = _mapStateFlow.asStateFlow()
 
@@ -44,10 +52,27 @@ class LocalSpatialMapper(
             )
         }
 
+        // The rover turns on the spot inside this circle, so nothing stands there. A cell that was
+        // measured as occupied stays occupied.
+        val res = transformer.gridResolutionM
+        for (dx in -1..1) for (dy in -1..1) {
+            val cell = transformer.mapToGrid(io.github.invinciblexray.andropi.fusion.Point2D(roverPose.xM + dx * res, roverPose.yM + dy * res)) ?: continue
+            val (gx, gy) = cell
+            val centerX = (gx - transformer.originGridX) * res
+            val centerY = (gy - transformer.originGridY) * res
+            if (kotlin.math.hypot(centerX - roverPose.xM, centerY - roverPose.yM) > FOOTPRINT_RADIUS_M) continue
+            if (spatialMap.cells[gx][gy].state == MapCellState.OCCUPIED) continue
+            spatialMap.updateCell(gx, gy, MapCellState.FREE, confidence = 0.95f, timestampMs = nowMs)
+        }
+
         // 2. Transform each Phase 4 egocentric polar cell to persistent local map frame
         for (i in occupancyCells.indices) {
             val cell = occupancyCells[i]
-            val mapState = transformer.mapCellState(cell.state)
+            // A hazard mark says "something in this direction"; how far is a guess, and as an obstacle
+            // it stood in the map where nothing was, even on the goal. It makes the place unknown, so
+            // the rover stays out. What was measured becomes an obstacle below.
+            val mapState = transformer.mapCellState(cell.state).let { if (it == MapCellState.OCCUPIED) MapCellState.UNCERTAIN else it }
+            val isHazard = cell.state == io.github.invinciblexray.andropi.vision.OccupancyCellState.OCCUPIED
 
             // Continuously sample along the radial range of the cell
             var r = cell.minDistanceM
@@ -57,6 +82,11 @@ class LocalSpatialMapper(
                 val gridCoords = transformer.mapToGrid(mapPt)
                 if (gridCoords != null) {
                     val (gx, gy) = gridCoords
+                    // Nothing measured does not take back what was seen free; only time or a hazard does.
+                    if (!isHazard && mapState == MapCellState.UNCERTAIN && spatialMap.cells[gx][gy].state == MapCellState.FREE) {
+                        r += transformer.gridResolutionM
+                        continue
+                    }
                     spatialMap.updateCell(
                         gridX = gx,
                         gridY = gy,
@@ -67,6 +97,13 @@ class LocalSpatialMapper(
                 }
                 r += transformer.gridResolutionM
             }
+        }
+
+        // Remembered obstacles do not fade, so that the planner keeps leading around them.
+        spatialMap.obstaclePoints = obstacles.positions(roverPose, nowMs)
+        for ((x, y) in spatialMap.obstaclePoints) {
+            val (gx, gy) = transformer.mapToGrid(io.github.invinciblexray.andropi.fusion.Point2D(x, y)) ?: continue
+            spatialMap.updateCell(gx, gy, MapCellState.OCCUPIED, confidence = 0.9f, timestampMs = nowMs)
         }
 
         // 2. Apply temporal decay to fade stale dynamic evidence
@@ -96,6 +133,7 @@ class LocalSpatialMapper(
     override fun clear() {
         synchronized(spatialMap) {
             spatialMap.clear()
+            obstacles.clear()
             _mapStateFlow.value = LocalMapState()
         }
     }

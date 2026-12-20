@@ -19,6 +19,8 @@ data class SectorTtc(
     val minTtcSec: Float?,
     val risk: SectorRisk,
     val featureCount: Int,
+    /** Shortest time of one or two points: too few to call it a hazard, enough to not call it clear. */
+    val fewPointsTtcSec: Float? = null,
 )
 
 /**

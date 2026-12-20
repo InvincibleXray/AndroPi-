@@ -193,4 +193,57 @@ class OdometryStallAndFrontierTest {
         assertFalse(GoalValidator.validate(goal, wm).isValid)
         assertFalse(AutonomousNavigator(commandSender = sender).setGoal(goal, wm).isValid)
     }
+
+    // ------------------------------------------------------------------ looking around
+
+    @Test
+    fun nothingKnownFreeLeadsOn_turnsOnTheSpotToLook_andNeverDrivesForward() = runBlocking {
+        markFree(12..12, 12..12) // only the place it stands on; the goal is to the left
+        val navigator = AutonomousNavigator(commandSender = sender)
+        val base = System.currentTimeMillis()
+        var yaw = 0f
+        fun wm(now: Long) = world(now).copy(pose = LocalPose(yawDeg = yaw, trackingState = TrackingQuality.TRACKING))
+        navigator.setGoal(LocalGoal(targetX = 0.0f, targetY = 1.0f), wm(base))
+        val faced = mutableListOf<Float>()
+        var turned = 0
+        for (k in 0..250) {
+            val now = base + k * 100L
+            val cmd = navigator.tick(wm(now), safety(now), isTransportConnected = true, nowMs = now).command
+            assertEquals("never forward into the unknown", 0f, cmd.linearVelocityMps, 0f)
+            if (k < 10) assertEquals("first waits for the camera", 0f, cmd.angularVelocityRadS, 0f)
+            if (k == 10) assertTrue("turns left, towards the goal", cmd.angularVelocityRadS > 0f)
+            turned = if (cmd.angularVelocityRadS != 0f) turned + 1 else 0
+            assertTrue("turns in short steps and looks in between", turned <= 1)
+            if (cmd.angularVelocityRadS == 0f) faced += yaw
+            yaw += Math.toDegrees(cmd.angularVelocityRadS.toDouble()).toFloat() * 0.1f * 6f // the rover turns faster than asked
+        }
+        for (direction in listOf(0f, 90f, 150f, 30f)) {
+            assertTrue("looked towards $direction", faced.any { kotlin.math.abs(it - direction) <= 25f })
+        }
+        assertTrue("never swings far past the outermost look", faced.all { it in -1f..176f })
+        assertEquals("then it waits", 0f, navigator.lastArbitratedCommand.value!!.command.angularVelocityRadS, 0f)
+        assertTrue(navigator.stateMachine.snapshot.value.reason.startsWith(AutonomousNavigator.WAITING_FOR_PERCEPTION))
+        assertNotNull(navigator.activeGoal.value)
+    }
+
+    // ------------------------------------------------------------------ way ahead closed
+
+    @Test
+    fun noFreeCorridor_stopsEvenWhenTheObstacleIsStillSomeSecondsAway_andMayTurnToThePath() = runBlocking {
+        markFree(10..20, 10..20)
+        val base = System.currentTimeMillis()
+        val ttc = io.github.invinciblexray.andropi.vision.SectorTtc("CENTER", 2f, 2f, io.github.invinciblexray.andropi.vision.SectorRisk.WARNING, 9)
+        val clear = io.github.invinciblexray.andropi.vision.SectorTtc("LEFT", null, null, io.github.invinciblexray.andropi.vision.SectorRisk.SAFE, 0)
+        fun closed(now: Long) = world(now).copy(
+            recommendedCorridor = io.github.invinciblexray.andropi.vision.RecommendedCorridor.NONE_AVAILABLE,
+            ttcResult = io.github.invinciblexray.andropi.vision.RegionalTtcResult(left = clear, center = ttc, right = clear, minTtcSec = 2f),
+        )
+        for ((goal, turns) in listOf(LocalGoal(targetX = 1.5f, targetY = 0f) to false, LocalGoal(targetX = 0f, targetY = 1.5f) to true)) {
+            val navigator = AutonomousNavigator(commandSender = sender)
+            assertTrue(navigator.setGoal(goal, closed(base)).isValid)
+            val cmd = navigator.tick(closed(base), safety(base), isTransportConnected = true, nowMs = base).command
+            assertEquals("never ahead", 0f, cmd.linearVelocityMps, 0f)
+            assertEquals("turns only when the path leads elsewhere", turns, cmd.angularVelocityRadS > 0f)
+        }
+    }
 }

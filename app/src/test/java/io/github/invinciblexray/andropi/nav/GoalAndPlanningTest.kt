@@ -317,4 +317,50 @@ class GoalAndPlanningTest {
         val wm = createWorldModel()
         assertTrue(planner.planFrontierSubgoal(wm, LocalGoal(targetX = 10.0f, targetY = 0.0f)) is PlanningResult.Failure)
     }
+
+    @Test
+    fun testFrontierSubgoal_GoesSidewaysAroundAnObstacle_whenThatIsTheWayToTheGoal() {
+        // As measured on the phone: rover at (0.18, 0), box at 0.75 m ahead and to the right.
+        val start = LocalPose(xM = 0.18f, trackingState = TrackingQuality.TRACKING)
+        markFreeCorridor(12, 13, 11, 14)
+        markFreeCorridor(14, 14, 13, 14)
+        for (y in 11..12) { map.cells[15][y].state = MapCellState.OCCUPIED; map.cells[15][y].confidence = 0.9f }
+        val result = planner.planFrontierSubgoal(createWorldModel(pose = start), LocalGoal(targetX = 1.75f, targetY = 0f))
+        assertTrue("$result", result is PlanningResult.Success)
+        val path = (result as PlanningResult.Success).path
+        assertTrue(path.isPartial)
+        assertTrue("passes on the left: ${path.waypoints}", path.waypoints.last().yM >= 0.25f)
+        val blocked = planner.buildInflatedCollisionGrid(createWorldModel(pose = start))
+        assertTrue(path.waypoints.drop(1).all { !blocked[it.gridX][it.gridY] })
+    }
+
+    @Test
+    fun testMeasuredObstacles_leaveAGapOpenThatTheCellsWouldClose() {
+        // As measured on the phone: a box edge at y = -0.15 and another thing at y = -0.95, both 0.5 m ahead.
+        markFreeCorridor(11, 20, 8, 13)
+        for (y in listOf(11, 8)) map.cells[14][y].state = MapCellState.OCCUPIED
+        assertTrue("whole cells close it", planner.buildInflatedCollisionGrid(createWorldModel())[14].slice(8..11).all { it })
+        map.obstaclePoints = listOf(0.45f to -0.15f, 0.55f to -0.15f, 0.45f to -0.95f, 0.55f to -0.95f)
+        val blocked = planner.buildInflatedCollisionGrid(createWorldModel())
+        assertFalse("0.8 m wide: the middle is open", blocked[14][10])
+        for ((x, y) in map.obstaclePoints) for (gx in 0 until 24) for (gy in 0 until 24) {
+            val c = map.cells[gx][gy]
+            if (!blocked[gx][gy]) assertTrue(kotlin.math.hypot(c.mapXM - x, c.mapYM - y) > 0.30f)
+        }
+        assertTrue("unknown stays closed", blocked[14][5])
+    }
+
+    @Test
+    fun testFrontierSubgoal_staysOnTheSideTheRoverFaces() {
+        // Box straight ahead, both sides equally far: no turning back and forth.
+        markFreeCorridor(12, 13, 9, 15)
+        map.cells[15][12].state = MapCellState.OCCUPIED
+        for (yaw in listOf(60f, -60f)) {
+            val wm = createWorldModel(pose = LocalPose(yawDeg = yaw, trackingState = TrackingQuality.TRACKING))
+            val result = planner.planFrontierSubgoal(wm, LocalGoal(targetX = 2.0f, targetY = 0f))
+            assertTrue("$result", result is PlanningResult.Success)
+            val end = (result as PlanningResult.Success).path.waypoints.last()
+            assertTrue("yaw $yaw leads to ${end.yM}", end.yM * yaw > 0f)
+        }
+    }
 }

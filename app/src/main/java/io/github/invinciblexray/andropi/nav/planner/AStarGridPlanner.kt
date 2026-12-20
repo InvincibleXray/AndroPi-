@@ -191,8 +191,10 @@ class AStarGridPlanner(
         if (obstacleOnly[goalGx][goalGy]) {
             return PlanningResult.Failure("Goal is inside an obstacle or safety-inflated footprint buffer")
         }
-        val (optimisticGoal, _) = aStarSearch(map, obstacleOnly, startGx, startGy, goalGx, goalGy, w * h * 4)
-        if (optimisticGoal == null) {
+        // Way still to go from every cell, around the known obstacles. Going around one starts
+        // sideways, which the straight distance to the goal would count as no progress.
+        val wayToGo = distancesTo(goalGx, goalGy, obstacleOnly, startGx, startGy)
+        if (wayToGo[startGy * w + startGx] == Double.MAX_VALUE) {
             return PlanningResult.Failure("Goal is walled off by obstacles (not only by unknown space)")
         }
 
@@ -206,8 +208,14 @@ class AStarGridPlanner(
         queue.addLast(idx(startGx, startGy))
 
         var bestIdx = idx(startGx, startGy)
-        var bestDist = hypot((startGx - goalGx).toDouble(), (startGy - goalGy).toDouble())
-        val startDist = bestDist
+        val startDist = wayToGo[bestIdx]
+        var bestDist = startDist
+        // Both sides of an obstacle are often equally far. Turning takes time too, so stay with the
+        // side the rover already faces instead of changing it with every new picture.
+        fun turnCost(gx: Int, gy: Int): Double {
+            val bearing = Math.toDegrees(kotlin.math.atan2((gy - startGy).toDouble(), (gx - startGx).toDouble()))
+            return Math.abs(Math.IEEEremainder(bearing - worldModel.pose.yawDeg, 360.0)) / 180.0 * HALF_TURN_COST_CELLS
+        }
         var expanded = 0
 
         while (queue.isNotEmpty()) {
@@ -229,9 +237,10 @@ class AStarGridPlanner(
                 visited[nIdx] = true
                 parent[nIdx] = cur
                 queue.addLast(nIdx)
-                val d = hypot((nx - goalGx).toDouble(), (ny - goalGy).toDouble())
+                if (startDist - wayToGo[nIdx] < 1.0) continue // no real progress
+                val d = wayToGo[nIdx] + turnCost(nx, ny)
                 // BFS order => on equal distance the first (shortest-hop) cell wins.
-                if (d < bestDist - 1e-6) {
+                if (bestIdx == idx(startGx, startGy) || d < bestDist - 1e-6) {
                     bestDist = d
                     bestIdx = nIdx
                 }
@@ -240,7 +249,7 @@ class AStarGridPlanner(
 
         val elapsed = System.currentTimeMillis() - startTime
         // 4. Require real progress (>= 1 cell closer to the goal than the rover cell).
-        if (bestIdx == idx(startGx, startGy) || startDist - bestDist < 1.0) {
+        if (bestIdx == idx(startGx, startGy)) {
             return PlanningResult.Failure(
                 "WAITING_FOR_PERCEPTION: no reachable known-FREE cell closer to the goal",
                 expandedNodes = expanded,
@@ -344,33 +353,45 @@ class AStarGridPlanner(
         uncertainIsBlocked: Boolean = true,
     ): Array<BooleanArray> {
         val map = worldModel.spatialMap
-        val blocked = Array(map.gridWidth) { BooleanArray(map.gridHeight) }
         val inflationCells = (worldModel.inflationRadiusM / map.resolutionM).toInt().coerceAtLeast(1)
-
-        // 1. Mark obstacles & unknown regions as untraversable
-        for (gx in 0 until map.gridWidth) {
-            for (gy in 0 until map.gridHeight) {
-                val cell = map.cells[gx][gy]
-                if (cell.state == MapCellState.OCCUPIED) {
-                    // Inflate obstacle by footprint radius
-                    for (ix in -inflationCells..inflationCells) {
-                        for (iy in -inflationCells..inflationCells) {
-                            if (hypot(ix.toDouble(), iy.toDouble()) <= inflationCells) {
-                                val nx = gx + ix
-                                val ny = gy + iy
-                                if (nx in 0 until map.gridWidth && ny in 0 until map.gridHeight) {
-                                    blocked[nx][ny] = true
-                                }
-                            }
-                        }
-                    }
-                } else if (uncertainIsBlocked && cell.state == MapCellState.UNCERTAIN) {
-                    // UNKNOWN IS NOT SAFE: unknown cells are blocked
-                    blocked[gx][gy] = true
-                }
+        val blocked = map.obstacleMask(inflationCells)
+        if (uncertainIsBlocked) {
+            // UNKNOWN IS NOT SAFE: unknown cells are blocked
+            for (gx in 0 until map.gridWidth) for (gy in 0 until map.gridHeight) {
+                if (map.cells[gx][gy].state == MapCellState.UNCERTAIN) blocked[gx][gy] = true
             }
         }
         return blocked
+    }
+
+    /** Dijkstra from the goal over everything that is not a known obstacle. Analysis only, never driven. */
+    private fun distancesTo(goalGx: Int, goalGy: Int, blocked: Array<BooleanArray>, startGx: Int, startGy: Int): DoubleArray {
+        val w = blocked.size
+        val h = blocked[0].size
+        val dist = DoubleArray(w * h) { Double.MAX_VALUE }
+        // The rover may stand inside the margin of an obstacle; it still has to get out.
+        fun isBlocked(x: Int, y: Int) = blocked[x][y] && !(x == startGx && y == startGy)
+        val queue = java.util.PriorityQueue<Pair<Double, Int>>(compareBy { it.first })
+        dist[goalGy * w + goalGx] = 0.0
+        queue.add(0.0 to goalGy * w + goalGx)
+        while (queue.isNotEmpty()) {
+            val (d, cur) = queue.poll()!!
+            if (d > dist[cur]) continue
+            val cx = cur % w
+            val cy = cur / w
+            for (i in 0 until 8) {
+                val nx = cx + NEIGHBOR_DX[i]
+                val ny = cy + NEIGHBOR_DY[i]
+                if (nx !in 0 until w || ny !in 0 until h || isBlocked(nx, ny)) continue
+                if (i >= 4 && (isBlocked(nx, cy) || isBlocked(cx, ny))) continue
+                val next = d + if (i >= 4) 1.414 else 1.0
+                if (next < dist[ny * w + nx]) {
+                    dist[ny * w + nx] = next
+                    queue.add(next to ny * w + nx)
+                }
+            }
+        }
+        return dist
     }
 
     /**
@@ -430,6 +451,8 @@ class AStarGridPlanner(
 
     private companion object {
         // 8-connected neighbor offsets (first 4 axial, last 4 diagonal)
+        /** A half turn counts like four cells (1 m) of driving: about what it takes in time. */
+        const val HALF_TURN_COST_CELLS = 4.0
         val NEIGHBOR_DX = intArrayOf(0, 0, 1, -1, 1, 1, -1, -1)
         val NEIGHBOR_DY = intArrayOf(1, -1, 0, 0, 1, -1, 1, -1)
         val MOVE_COSTS = floatArrayOf(1.0f, 1.0f, 1.0f, 1.0f, 1.4142f, 1.4142f, 1.4142f, 1.4142f)

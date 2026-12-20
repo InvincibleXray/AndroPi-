@@ -24,11 +24,16 @@ class MapCoordinateTransformer(
     private val ringDistancesM = floatArrayOf(0.45f, 1.10f, 2.00f, 3.25f)
 
     // Sector azimuth angles relative to rover forward (+X forward, +Y left, CCW positive)
-    private val sectorAnglesDeg = mapOf(
-        CorridorSector.LEFT to 22.5f,
-        CorridorSector.CENTER to 0.0f,
-        CorridorSector.RIGHT to -22.5f,
-    )
+    private val sectorAnglesDeg = CorridorSector.values().associateWith { azimuthDeg(it) }
+
+    companion object {
+        /** Middle of a sector, degrees to the left of straight ahead. */
+        fun azimuthDeg(sector: CorridorSector): Float = when (sector) {
+            CorridorSector.LEFT -> 22.5f
+            CorridorSector.CENTER -> 0.0f
+            CorridorSector.RIGHT -> -22.5f
+        }
+    }
 
     /**
      * Transforms a polar sector and range ring into body-frame coordinates.
