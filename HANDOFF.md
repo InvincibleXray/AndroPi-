@@ -3,9 +3,9 @@
 > Pehle [`CONTEXT.md`](CONTEXT.md) padho (stable rules + decisions). Ye file batati hai **abhi kahan hain aur aage kya karna hai.**
 > **Har session ke end par is file ko update karna mandatory hai** (neeche "Session log" mein entry + task status).
 
-**Last updated:** 2026-12-19 · **By:** Claude Code
-**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1** local commit (push pending), phone par test baaki. Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
-**Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md) · [`reports/SIMULATOR_STEP1_2026-12-19.md`](reports/SIMULATOR_STEP1_2026-12-19.md)
+**Last updated:** 2026-12-20 · **By:** Claude Code
+**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ka algorithm simulator mein fail hua; sudhaar ka patch user ki manzoori ka intezaar kar raha hai.** Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
+**Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md) · [`reports/SIMULATOR_STEP1_2026-12-19.md`](reports/SIMULATOR_STEP1_2026-12-19.md) · [`reports/SIMULATOR_AUTONOMY_2026-12-20.md`](reports/SIMULATOR_AUTONOMY_2026-12-20.md)
 
 ---
 
@@ -27,6 +27,9 @@
 | AndroPi rename + APK 1.3.0 | ✅ `releases/andropi-1.3.0/AndroPi-debug.apk` (local commit, push pending) | `assembleDebug` |
 | Simulator Step 1 + app Simulator mode | ✅ Code-complete, phone par test baaki. Simulator 55/55; app suite 500, 0 fail | `reports/SIMULATOR_STEP1_2026-12-19.md` |
 | Debug APK (simulator) | ✅ `releases/andropi-sim-2/AndroPi-debug.apk` | `assembleDebug` |
+| Simulator Step 2: nakli camera + Autonomous ki jaanch | ✅ Bana aur PC par naapa; phone par test baaki. App 506 tests 0 fail, simulator 67/67 | `reports/SIMULATOR_AUTONOMY_2026-12-20.md` |
+| Autonomous algorithm ke sudhaar | ⏸ **User ki manzoori baaki.** Repo mein lagaye nahi | `reports/patches/autonomy-fixes-PROPOSED.patch` |
+| Debug APK (simulator camera) | ✅ `releases/andropi-sim-3/AndroPi-debug.apk` (sudhaar ke bina) | `assembleDebug` |
 | Firmware compile | ❌ **Nahi hua** (arduino-cli / compiler nahi). User Arduino IDE se compile + flash kare | — |
 | Physical tests | ❌ Koi nahi | section 4 |
 
@@ -102,6 +105,7 @@ Logs: F7 ke baad app se export karke agent ko do.
 4. V1 ka backend (FastAPI telemetry, video upload, login) aage chahiye ya nahi?
 5. Mi 11X par Wireless debugging (Developer options) try kiya? Kaam kare to logs/APK install aasaan.
 6. "Robo Remote" = future Remote Control app (abhi bana nahi). Assumption: wo baad mein Arbiter ke manual/remote channel se judega. Sahi hai?
+7. **Autonomous ke sudhaar (2026-12-20):** patch lagayein? Ye asli robot par bhi lagu honge, aur "Unknown = not safe" wale goal ka niyam badlega (goal anjaan jagah ho sakta hai, chalna sirf dekhi hui khaali jagah par). E-STOP ke khud khulne wala bug bhi isi mein hai.
 
 ---
 
@@ -117,6 +121,16 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Next: ...
 - Blockers / questions: ...
 ```
+
+### 2026-12-20 — Claude Code (Gemini worker ke saath)
+- Kiya: **Simulator Step 2.** PC robot ki aankh ka video aur nakli gyro phone ko bhejta hai (TCP 8091); app Simulator mode mein usi ko camera maanti hai (`app/.../sim/`); Autonomous Simulator mode mein khula, saari safety checks ke saath; PC page par app ka andaza vs sach. Asli robot ka raasta aur navigation algorithm **nahi** badle.
+- **Nateeja: maujooda algorithm se Autonomous nahi chalta.** 0.97 m chala to app ne 0.00 m samjha; 1.5 m ka goal mana; 0.5 m ke goal par robot hila nahi. Wajah, number aur galtiyan: `reports/SIMULATOR_AUTONOMY_2026-12-20.md`.
+- **Safety bug (abhi app mein hai):** E-STOP laga na ho tab Clear dabane se agla E-STOP ~0.1 s mein khud khul jaata hai. Sudhaar patch mein hai.
+- Sudhaar alag copy mein aazmaye → `reports/patches/autonomy-fixes-PROPOSED.patch`. **User ke haan bole bina mat lagao.** Patch par purane 4 tests fail hote hain (wajah report mein).
+- Chhupa hua browser page video ko ~1 fps kar deta hai aur robot takraya; ab aisi haalat mein Autonomous rukta hai (`SimCamera.isSteady`, test ke saath).
+- Tests: app 506, 0 fail, 1 skip (live simulator ke saath); simulator 67 pass. Build: `assembleDebug` OK → `releases/andropi-sim-3/AndroPi-debug.apk`.
+- Physical: pending. Asli phone par bhi ye APK **nahi** chalaya.
+- **Next:** (1) user se patch par haan/na; (2) haan ho to patch + 4 tests ka update + E-STOP ke liye naya test, phir poori jaanch; (3) baaki kamzori: dabbe wale goal mein 26–38 cm ki galti, side wala goal 0/2.
 
 ### 2026-12-19 — Claude Code (Gemini worker ke saath)
 - **User rule:** jab tak user chat mein "shuru karo" na bole, code mat likho. Pehle plan batao. Bada code Gemini (`agy`, Antigravity CLI) likhe; safety code, tests aur review Claude kare.

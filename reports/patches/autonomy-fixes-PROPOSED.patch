@@ -1,0 +1,611 @@
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/fusion/GeometricFreeSpaceEstimator.kt b/app/src/main/java/io/github/invinciblexray/andropi/fusion/GeometricFreeSpaceEstimator.kt
+index ee7c9ef..c66be86 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/fusion/GeometricFreeSpaceEstimator.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/fusion/GeometricFreeSpaceEstimator.kt
+@@ -81,6 +81,10 @@ class GeometricFreeSpaceEstimator(
+                 rightClearance.clearDistanceM >= cautionDistanceM -> RecommendedCorridor.RIGHT_DETOUR
+             leftClearance.clearDistanceM >= rightClearance.clearDistanceM && leftClearance.clearDistanceM >= cautionDistanceM -> RecommendedCorridor.LEFT_DETOUR
+             rightClearance.clearDistanceM >= cautionDistanceM -> RecommendedCorridor.RIGHT_DETOUR
++            centerClearance.clearance == FreeSpaceClearance.CLEAR_WITH_CONFIDENCE &&
++                centerClearance.clearDistanceM >= 0.45f && centerClearance.confidence >= 0.4f &&
++                motionState != MotionState.UNKNOWN &&
++                motionState != MotionState.VISUAL_TRACKING_LOST -> RecommendedCorridor.CENTER_CREEP
+             else -> RecommendedCorridor.NONE_AVAILABLE
+         }
+ 
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/localization/VisualMotionEstimator.kt b/app/src/main/java/io/github/invinciblexray/andropi/localization/VisualMotionEstimator.kt
+index d219cca..0e90690 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/localization/VisualMotionEstimator.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/localization/VisualMotionEstimator.kt
+@@ -225,7 +225,7 @@ class VisualMotionEstimator(
+         val boundedDt = dtSec.coerceIn(0.02f, 0.5f)
+ 
+         // 1. Visual delta yaw: negative horizontal displacement divided by focal length
+-        val deltaYawRad = (-(ransacResult.consensusDx / fx)).coerceIn(-0.5f, 0.5f)
++        val deltaYawRad = (ransacResult.consensusDx / fx).coerceIn(-0.5f, 0.5f)
+ 
+         // 2. Ground-plane odometry (the only source of metric translation).
+         //    UNTRUSTED scene geometry → do not attempt (scale unknown).
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/nav/AutonomousNavigator.kt b/app/src/main/java/io/github/invinciblexray/andropi/nav/AutonomousNavigator.kt
+index 97271c4..f053ce8 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/nav/AutonomousNavigator.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/nav/AutonomousNavigator.kt
+@@ -140,13 +140,14 @@ class AutonomousNavigator(
+ 
+     fun triggerEmergencyStop(reason: String = "Operator Emergency Stop") {
+         manualEmergencyStop = true
++        pendingClearEstop = false
+         _activeGoal.value = null
+         _activePath.value = null
+         stateMachine.transition(NavigationState.ESTOP, reason)
+     }
+ 
+     fun clearEmergencyStop() {
+-        pendingClearEstop = true
++        pendingClearEstop = manualEmergencyStop || stateMachine.currentState == NavigationState.ESTOP
+     }
+ 
+     /** Drops the old teleoperation slot when leaving Manual mode. */
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/nav/avoidance/LocalObstacleAvoidance.kt b/app/src/main/java/io/github/invinciblexray/andropi/nav/avoidance/LocalObstacleAvoidance.kt
+index e0aaae6..3fd8dfd 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/nav/avoidance/LocalObstacleAvoidance.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/nav/avoidance/LocalObstacleAvoidance.kt
+@@ -78,6 +78,10 @@ class LocalObstacleAvoidance(
+             }
+         }
+ 
++        if (worldModel.recommendedCorridor == RecommendedCorridor.CENTER_CREEP) {
++            return AvoidanceAction.SlowDown("Only the near zone is confirmed clear: creeping", speedLimitMps = 0.12f)
++        }
++
+         // 5. Degraded geometry speed clamp
+         if (worldModel.geometryTrust == GeometryTrustLevel.DEGRADED) {
+             return AvoidanceAction.SlowDown(
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/nav/model/LocalGoal.kt b/app/src/main/java/io/github/invinciblexray/andropi/nav/model/LocalGoal.kt
+index a0c61bd..1c8a61c 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/nav/model/LocalGoal.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/nav/model/LocalGoal.kt
+@@ -2,6 +2,7 @@ package io.github.invinciblexray.andropi.nav.model
+ 
+ import io.github.invinciblexray.andropi.mapping.MapCellState
+ import kotlin.math.hypot
++import kotlin.math.roundToInt
+ 
+ /**
+  * Local 2D navigation goal defined in the rover's local spatial frame (meters).
+@@ -52,8 +53,8 @@ object GoalValidator {
+ 
+         // 2. Map bounds check
+         val map = worldModel.spatialMap
+-        val gx = ((goal.targetX / map.resolutionM) + map.gridWidth / 2f).toInt()
+-        val gy = ((goal.targetY / map.resolutionM) + map.gridHeight / 2f).toInt()
++        val gx = ((goal.targetX / map.resolutionM) + map.gridWidth / 2f).roundToInt()
++        val gy = ((goal.targetY / map.resolutionM) + map.gridHeight / 2f).roundToInt()
+ 
+         if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) {
+             return GoalValidationResult(false, "Goal ($gx, $gy) lies outside supported 6m x 6m local grid")
+@@ -74,9 +75,6 @@ object GoalValidator {
+         if (targetCell.state == MapCellState.OCCUPIED) {
+             return GoalValidationResult(false, "Goal lies within an occupied obstacle cell")
+         }
+-        if (targetCell.state == MapCellState.UNCERTAIN) {
+-            return GoalValidationResult(false, "Goal lies within an unknown/uncertain cell: UNKNOWN IS NOT SAFE")
+-        }
+ 
+         return GoalValidationResult(true)
+     }
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/nav/planner/AStarGridPlanner.kt b/app/src/main/java/io/github/invinciblexray/andropi/nav/planner/AStarGridPlanner.kt
+index b739de8..074d65e 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/nav/planner/AStarGridPlanner.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/nav/planner/AStarGridPlanner.kt
+@@ -7,6 +7,7 @@ import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
+ import java.util.PriorityQueue
+ import kotlin.math.abs
+ import kotlin.math.hypot
++import kotlin.math.roundToInt
+ 
+ /**
+  * 2D spatial waypoint along a planned route.
+@@ -90,13 +91,13 @@ class AStarGridPlanner(
+         val startTime = System.currentTimeMillis()
+         val map = worldModel.spatialMap
+ 
+-        val startGx = ((worldModel.pose.xM / map.resolutionM) + map.gridWidth / 2f).toInt()
++        val startGx = ((worldModel.pose.xM / map.resolutionM) + map.gridWidth / 2f).roundToInt()
+             .coerceIn(0, map.gridWidth - 1)
+-        val startGy = ((worldModel.pose.yM / map.resolutionM) + map.gridHeight / 2f).toInt()
++        val startGy = ((worldModel.pose.yM / map.resolutionM) + map.gridHeight / 2f).roundToInt()
+             .coerceIn(0, map.gridHeight - 1)
+ 
+-        val goalGx = ((goal.targetX / map.resolutionM) + map.gridWidth / 2f).toInt()
+-        val goalGy = ((goal.targetY / map.resolutionM) + map.gridHeight / 2f).toInt()
++        val goalGx = ((goal.targetX / map.resolutionM) + map.gridWidth / 2f).roundToInt()
++        val goalGy = ((goal.targetY / map.resolutionM) + map.gridHeight / 2f).roundToInt()
+ 
+         if (goalGx !in 0 until map.gridWidth || goalGy !in 0 until map.gridHeight) {
+             return PlanningResult.Failure(
+@@ -173,10 +174,10 @@ class AStarGridPlanner(
+         val w = map.gridWidth
+         val h = map.gridHeight
+ 
+-        val startGx = ((worldModel.pose.xM / map.resolutionM) + w / 2f).toInt().coerceIn(0, w - 1)
+-        val startGy = ((worldModel.pose.yM / map.resolutionM) + h / 2f).toInt().coerceIn(0, h - 1)
+-        val goalGx = ((goal.targetX / map.resolutionM) + w / 2f).toInt()
+-        val goalGy = ((goal.targetY / map.resolutionM) + h / 2f).toInt()
++        val startGx = ((worldModel.pose.xM / map.resolutionM) + w / 2f).roundToInt().coerceIn(0, w - 1)
++        val startGy = ((worldModel.pose.yM / map.resolutionM) + h / 2f).roundToInt().coerceIn(0, h - 1)
++        val goalGx = ((goal.targetX / map.resolutionM) + w / 2f).roundToInt()
++        val goalGy = ((goal.targetY / map.resolutionM) + h / 2f).roundToInt()
+ 
+         if (goalGx !in 0 until w || goalGy !in 0 until h) {
+             return PlanningResult.Failure("Goal ($goalGx, $goalGy) outside map bounds")
+@@ -418,8 +419,8 @@ class AStarGridPlanner(
+             val xm = w1.xM + (w2.xM - w1.xM) * t
+             val ym = w1.yM + (w2.yM - w1.yM) * t
+ 
+-            val gx = ((xm / map.resolutionM) + map.gridWidth / 2f).toInt()
+-            val gy = ((ym / map.resolutionM) + map.gridHeight / 2f).toInt()
++            val gx = ((xm / map.resolutionM) + map.gridWidth / 2f).roundToInt()
++            val gy = ((ym / map.resolutionM) + map.gridHeight / 2f).roundToInt()
+ 
+             if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) return false
+             if (inflatedBlocked[gx][gy]) return false
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/nav/planner/PathValidator.kt b/app/src/main/java/io/github/invinciblexray/andropi/nav/planner/PathValidator.kt
+index 505214f..f25237a 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/nav/planner/PathValidator.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/nav/planner/PathValidator.kt
+@@ -3,6 +3,7 @@ package io.github.invinciblexray.andropi.nav.planner
+ import io.github.invinciblexray.andropi.mapping.MapCellState
+ import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
+ import kotlin.math.hypot
++import kotlin.math.roundToInt
+ 
+ /**
+  * Result of validating an active planned path against real-time spatial map evidence.
+@@ -44,8 +45,8 @@ class PathValidator(
+         // Validate continuous swept volume along all path segments
+         if (path.waypoints.size == 1) {
+             val wp = path.waypoints[0]
+-            val gx = ((wp.xM / map.resolutionM) + map.gridWidth / 2f).toInt()
+-            val gy = ((wp.yM / map.resolutionM) + map.gridHeight / 2f).toInt()
++            val gx = ((wp.xM / map.resolutionM) + map.gridWidth / 2f).roundToInt()
++            val gy = ((wp.yM / map.resolutionM) + map.gridHeight / 2f).roundToInt()
+             if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) {
+                 return PathValidationResult(false, "Waypoint 0 outside map bounds", 0)
+             }
+@@ -64,8 +65,8 @@ class PathValidator(
+                     val px = w1.xM + t * (w2.xM - w1.xM)
+                     val py = w1.yM + t * (w2.yM - w1.yM)
+ 
+-                    val gx = ((px / map.resolutionM) + map.gridWidth / 2f).toInt()
+-                    val gy = ((py / map.resolutionM) + map.gridHeight / 2f).toInt()
++                    val gx = ((px / map.resolutionM) + map.gridWidth / 2f).roundToInt()
++                    val gy = ((py / map.resolutionM) + map.gridHeight / 2f).roundToInt()
+ 
+                     if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) {
+                         return PathValidationResult(false, "Path segment $i outside map bounds", i)
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/ui/components/RoverOperatorCards.kt b/app/src/main/java/io/github/invinciblexray/andropi/ui/components/RoverOperatorCards.kt
+index 662c772..018acc1 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/ui/components/RoverOperatorCards.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/ui/components/RoverOperatorCards.kt
+@@ -98,6 +98,7 @@ internal fun RecommendedCorridor.labelTone(): Pair<String, Tone> = when (this) {
+     RecommendedCorridor.CENTER -> "Straight" to Tone.OK
+     RecommendedCorridor.LEFT_DETOUR -> "Detour left" to Tone.INFO
+     RecommendedCorridor.RIGHT_DETOUR -> "Detour right" to Tone.INFO
++    RecommendedCorridor.CENTER_CREEP -> "Ahead, slowly" to Tone.NEUTRAL
+     RecommendedCorridor.NONE_AVAILABLE -> "No clear route" to Tone.DANGER
+ }
+ 
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/ui/components/VisualInertialMotionView.kt b/app/src/main/java/io/github/invinciblexray/andropi/ui/components/VisualInertialMotionView.kt
+index dcb38e6..ddbbace 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/ui/components/VisualInertialMotionView.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/ui/components/VisualInertialMotionView.kt
+@@ -317,6 +317,7 @@ fun VisualInertialMotionView(
+                 val detourColor = when (recommendedCorridor) {
+                     RecommendedCorridor.CENTER -> AppSuccess
+                     RecommendedCorridor.LEFT_DETOUR, RecommendedCorridor.RIGHT_DETOUR -> AppPrimary
++                    RecommendedCorridor.CENTER_CREEP -> AppWarning
+                     RecommendedCorridor.NONE_AVAILABLE -> AppDanger
+                 }
+ 
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/vision/EgoFlow.kt b/app/src/main/java/io/github/invinciblexray/andropi/vision/EgoFlow.kt
+new file mode 100644
+index 0000000..2371084
+--- /dev/null
++++ b/app/src/main/java/io/github/invinciblexray/andropi/vision/EgoFlow.kt
+@@ -0,0 +1,140 @@
++package io.github.invinciblexray.andropi.vision
++
++import io.github.invinciblexray.andropi.core.model.CameraFrame
++import java.nio.ByteBuffer
++import kotlin.math.abs
++import kotlin.math.hypot
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.sqrt
++
++/** Image motion caused by the camera turning left by [yawRad] (pinhole, exact to first order). */
++internal class YawFlow(val yawRad: Float, val f: Float, val cx: Float, val cy: Float) {
++    fun dx(x: Float): Float { val u = (x - cx) / f; return f * yawRad * (1f + u * u) }
++    fun dy(x: Float, y: Float): Float = yawRad * (x - cx) * (y - cy) / f
++}
++
++/**
++ * Keeps vectors that fit one rigid scene seen from a camera that turns (known from the gyro) and
++ * moves along one direction: after removing the turn every vector must point away from (or
++ * towards) one image point, with any length, because near things move more than far things.
++ */
++internal object EgoFlowFilter {
++    private const val STATIC_PX = 0.8f
++
++    fun filter(vectors: List<FlowVector>, yaw: YawFlow, foePriorX: Float, foePriorY: Float): RansacResult {
++        val n = vectors.size
++        if (n < 6) {
++            return RansacResult(vectors, 0, mean(vectors) { it.dx }, mean(vectors) { it.dy }, if (n > 0) 1f else 0f, 0)
++        }
++        val rx = FloatArray(n) { vectors[it].dx - yaw.dx(vectors[it].prevX) }
++        val ry = FloatArray(n) { vectors[it].dy - yaw.dy(vectors[it].prevX, vectors[it].prevY) }
++        var bestX = foePriorX; var bestY = foePriorY; var bestSign = 1; var best = -1
++        fun consider(x: Float, y: Float) {
++            for (sign in intArrayOf(1, -1)) {
++                var c = 0
++                for (i in 0 until n) if (fits(vectors[i], rx[i], ry[i], x, y, sign)) c++
++                if (c > best) { best = c; bestX = x; bestY = y; bestSign = sign }
++            }
++        }
++        consider(foePriorX, foePriorY)
++        var seed = 12345
++        var runs = 1
++        repeat(24) {
++            seed = seed * 1103515245 + 12345; val a = (seed ushr 8) % n
++            seed = seed * 1103515245 + 12345; val b = (seed ushr 8) % n
++            if (a != b && hypot(rx[a], ry[a]) > 1.5f && hypot(rx[b], ry[b]) > 1.5f) {
++                val det = -rx[a] * ry[b] + ry[a] * rx[b]
++                if (abs(det) > 0.3f * hypot(rx[a], ry[a]) * hypot(rx[b], ry[b])) {
++                    val ddx = vectors[b].prevX - vectors[a].prevX
++                    val ddy = vectors[b].prevY - vectors[a].prevY
++                    val t = (-ddx * ry[b] + ddy * rx[b]) / det
++                    val x = vectors[a].prevX + t * rx[a]
++                    val y = vectors[a].prevY + t * ry[a]
++                    if (abs(x - foePriorX) < 80f && abs(y - foePriorY) < 60f) { consider(x, y); runs++ }
++                }
++            }
++        }
++        val inliers = ArrayList<FlowVector>(best)
++        for (i in 0 until n) if (fits(vectors[i], rx[i], ry[i], bestX, bestY, bestSign)) inliers.add(vectors[i])
++        return RansacResult(inliers, n - inliers.size, mean(inliers) { it.dx }, mean(inliers) { it.dy }, inliers.size.toFloat() / n, runs)
++    }
++
++    private fun fits(v: FlowVector, rx: Float, ry: Float, foeX: Float, foeY: Float, sign: Int): Boolean {
++        val len = hypot(rx, ry)
++        if (len < STATIC_PX) return true
++        val px = v.prevX - foeX; val py = v.prevY - foeY
++        val r = hypot(px, py)
++        if (r < 4f) return len < 2f
++        val along = sign * (rx * px + ry * py) / r
++        val across = abs(rx * py - ry * px) / r
++        return along > 0f && across <= max(1.2f, 0.12f * len)
++    }
++
++    private inline fun mean(v: List<FlowVector>, f: (FlowVector) -> Float): Float {
++        if (v.isEmpty()) return 0f
++        var s = 0f
++        for (x in v) s += f(x)
++        return s / v.size
++    }
++}
++
++/** Quarter-size brightness image: lets the tracker follow motion of 20+ px instead of ~4 px. */
++internal class SmallImage(val w: Int, val h: Int, val px: FloatArray) {
++    fun at(x: Float, y: Float): Float {
++        val cx = x.coerceIn(0f, w - 1.001f); val cy = y.coerceIn(0f, h - 1.001f)
++        val x0 = cx.toInt(); val y0 = cy.toInt(); val fx = cx - x0; val fy = cy - y0
++        val i = y0 * w + x0
++        return (px[i] * (1 - fx) + px[i + 1] * fx) * (1 - fy) + (px[i + w] * (1 - fx) + px[i + w + 1] * fx) * fy
++    }
++
++    companion object {
++        const val SCALE = 4
++        fun of(frame: CameraFrame): SmallImage? {
++            val b: ByteBuffer = frame.yBuffer ?: return null
++            val w = frame.width / SCALE; val h = frame.height / SCALE
++            val out = FloatArray(w * h)
++            for (y in 0 until h) for (x in 0 until w) {
++                var s = 0
++                for (j in 0 until SCALE) {
++                    val o = (y * SCALE + j) * frame.yRowStride + x * SCALE * frame.yPixelStride
++                    for (i in 0 until SCALE) s += b.get(o + i * frame.yPixelStride).toInt() and 0xFF
++                }
++                out[y * w + x] = s / 16f
++            }
++            return SmallImage(w, h, out)
++        }
++
++        /** Coarse displacement (full-size px) of the patch at (x, y), starting from a guess. */
++        fun coarse(a: SmallImage, b: SmallImage, x: Float, y: Float, guessX: Float, guessY: Float): FloatArray {
++            val px = (x - 1.5f) / SCALE; val py = (y - 1.5f) / SCALE
++            var u = guessX / SCALE; var v = guessY / SCALE
++            val r = 3
++            val n = (2 * r + 1) * (2 * r + 1)
++            val ix = FloatArray(n); val iy = FloatArray(n); val t = FloatArray(n)
++            var g00 = 0f; var g01 = 0f; var g11 = 0f; var k = 0
++            for (dy in -r..r) for (dx in -r..r) {
++                val qx = px + dx; val qy = py + dy
++                t[k] = a.at(qx, qy)
++                ix[k] = (a.at(qx + 1, qy) - a.at(qx - 1, qy)) * 0.5f
++                iy[k] = (a.at(qx, qy + 1) - a.at(qx, qy - 1)) * 0.5f
++                g00 += ix[k] * ix[k]; g01 += ix[k] * iy[k]; g11 += iy[k] * iy[k]; k++
++            }
++            val det = g00 * g11 - g01 * g01
++            val eig = (g00 + g11 - sqrt((g00 - g11) * (g00 - g11) + 4 * g01 * g01)) / 2
++            if (det <= 1e-3f || eig < 20f) return floatArrayOf(guessX, guessY)
++            for (iter in 0 until 8) {
++                var b0 = 0f; var b1 = 0f; k = 0
++                for (dy in -r..r) for (dx in -r..r) {
++                    val d = b.at(px + u + dx, py + v + dy) - t[k]
++                    b0 += ix[k] * d; b1 += iy[k] * d; k++
++                }
++                val du = -(g11 * b0 - g01 * b1) / det; val dv = -(g00 * b1 - g01 * b0) / det
++                u += du; v += dv
++                if (du * du + dv * dv < 1e-3f) break
++            }
++            if (abs(u * SCALE - guessX) > 24f || abs(v * SCALE - guessY) > 24f) return floatArrayOf(guessX, guessY)
++            return floatArrayOf(u * SCALE, v * SCALE)
++        }
++    }
++}
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/vision/FlowValidator.kt b/app/src/main/java/io/github/invinciblexray/andropi/vision/FlowValidator.kt
+index c4a506e..f46c4f1 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/vision/FlowValidator.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/vision/FlowValidator.kt
+@@ -75,7 +75,7 @@ class FlowValidator(
+                 val q1 = movingLengths[movingLengths.size / 4]
+                 val q3 = movingLengths[(movingLengths.size * 3) / 4]
+                 val iqr = q3 - q1
+-                val maxAllowed = q3 + 2.0f * iqr
++                val maxAllowed = maxOf(q3 + 2.0f * iqr, maxJumpPx)
+ 
+                 val filtered = ArrayList<FlowVector>(candidates.size)
+                 for (cand in candidates) {
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/vision/GeometricVisionPipeline.kt b/app/src/main/java/io/github/invinciblexray/andropi/vision/GeometricVisionPipeline.kt
+index f8b0ab2..0dc0f06 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/vision/GeometricVisionPipeline.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/vision/GeometricVisionPipeline.kt
+@@ -54,6 +54,8 @@ class GeometricVisionPipeline(
+     override val isReady: Boolean = true
+ 
+     private var previousFrame: CameraFrame? = null
++    private var previousSmall: SmallImage? = null
++    private var lastYawRate = 0f
+     private var previousPoints: List<FeaturePoint> = emptyList()
+ 
+     /** Callback for detailed geometric and visual-inertial diagnostics. */
+@@ -136,20 +138,44 @@ class GeometricVisionPipeline(
+ 
+         // Replenish features if point count has dropped
+         var currentPointsToTrack = previousPoints
+-        if (currentPointsToTrack.size < minFeatureReplenishThreshold) {
+-            val newPoints = detector.detect(prev, maxFeatures - currentPointsToTrack.size)
+-            currentPointsToTrack = currentPointsToTrack + newPoints
++        val floorTop = prev.height * 0.62f
++        val floorPoints = currentPointsToTrack.count { it.y > floorTop }
++        if (currentPointsToTrack.size < minFeatureReplenishThreshold || floorPoints < 25) {
++            val kept = currentPointsToTrack
++            val newPoints = detector.detect(prev, maxFeatures).filter { n ->
++                kept.none { k -> abs(k.x - n.x) < 8f && abs(k.y - n.y) < 8f }
++            }
++            currentPointsToTrack = (kept + newPoints).let { all ->
++                if (all.size <= maxFeatures) all
++                else (all.filter { it.y > floorTop } + all.filter { it.y <= floorTop }).take(maxFeatures)
++            }
+         }
+ 
+         // Step 1: Track features via Lucas-Kanade optical flow
+-        val rawVectors = tracker.track(prev, frame, currentPointsToTrack)
++        val geoNow = cameraGeometryProvider?.invoke()
++        val freshGyro = imuReading != null && imuReading.isAvailable && abs(frame.timestampNs - imuReading.timestampNs) <= 250_000_000L
++        val yawRateNow = if (freshGyro) (imuReading!!.gyroZ ?: Math.toRadians(imuReading.yawRateDps.toDouble()).toFloat()) else 0f
++        val stepSec = ((frame.timestampNs - prev.timestampNs) / 1e9f).coerceIn(0f, 0.5f)
++        val focal = geoNow?.focalPxX(frame.width) ?: 550f
++        val yawFlow = YawFlow((yawRateNow + lastYawRate) / 2f * stepSec, focal, frame.width / 2f, frame.height / 2f)
++        lastYawRate = yawRateNow
++        val smallPrev = previousSmall ?: SmallImage.of(prev)
++        val smallNow = SmallImage.of(frame)
++        previousSmall = smallNow
++        val rawVectors = if (tracker is LucasKanadeOpticalFlow && smallPrev != null && smallNow != null) {
++            tracker.trackFrom(prev, frame, currentPointsToTrack) { p ->
++                SmallImage.coarse(smallPrev, smallNow, p.x, p.y, yawFlow.dx(p.x), yawFlow.dy(p.x, p.y))
++            }
++        } else tracker.track(prev, frame, currentPointsToTrack)
+ 
+         // Step 2: Validate flow vectors and filter noise/bounds/IQR outliers
+         val validation = validator.validate(rawVectors, frame.width, frame.height)
+         val validVectors = validation.validVectors
+ 
+         // Step 3: RANSAC geometric flow consensus filtering
+-        val ransacResult = ransacFilter.filter(validVectors)
++        val horizonY = frame.height / 2f - (geoNow?.let { it.focalPxY(frame.height) * kotlin.math.tan(Math.toRadians(it.mountPitchDeg.toDouble())).toFloat() } ?: 0f)
++        val ransacResult = if (freshGyro) EgoFlowFilter.filter(validVectors, yawFlow, frame.width / 2f, horizonY)
++            else ransacFilter.filter(validVectors)
+         val inlierVectors = ransacResult.inliers
+ 
+         // Step 4: Elapsed time calculation
+@@ -180,7 +206,9 @@ class GeometricVisionPipeline(
+             imageWidth = frame.width,
+             imageHeight = frame.height,
+         )
+-        val motionVectors = compensatedFlow.compensatedVectors
++        val motionVectors = if (!freshGyro) compensatedFlow.compensatedVectors else inlierVectors.map { v ->
++            v.copy(currX = v.currX - yawFlow.dx(v.prevX), currY = v.currY - yawFlow.dy(v.prevX, v.prevY))
++        }
+ 
+         // Step 6: Camera / IMU Consistency check
+         val consistency = consistencyChecker.check(
+@@ -197,25 +225,6 @@ class GeometricVisionPipeline(
+             (if (consistency.state == VisualImuConsistency.CONFLICTING) 0.5f else 1.0f)
+         val foe = rawFoe.copy(confidence = (rawFoe.confidence * foeDampingFactor).coerceIn(0.0f, 1.0f))
+ 
+-        // Step 8: Estimate Regional TTC on rotation-compensated vectors
+-        val rawTtc = ttcEstimator.estimate(
+-            vectors = motionVectors,
+-            foeX = foe.x,
+-            foeY = foe.y,
+-            isDivergent = foe.isDivergent,
+-            deltaSec = dtSec,
+-            imageWidth = frame.width,
+-            imageHeight = frame.height,
+-        )
+-
+-        // Suppress critical TTC alarm if rotation is dominant or sensors conflict
+-        val effectiveOverallRisk = if (compensatedFlow.isRotationDominant && rawTtc.overallRisk == SectorRisk.CRITICAL) {
+-            SectorRisk.CAUTION
+-        } else {
+-            rawTtc.overallRisk
+-        }
+-        val ttc = rawTtc.copy(overallRisk = effectiveOverallRisk)
+-
+         // Step 9: Estimate Visual-Inertial Motion State
+         val motionEstimate = motionEstimator.estimate(
+             ransacResult = ransacResult,
+@@ -269,6 +278,25 @@ class GeometricVisionPipeline(
+         }
+         lastMeasuredForwardSpeedMps = measuredForwardSpeedMps
+ 
++        // Step 8: Estimate Regional TTC on rotation-compensated vectors
++        val rawTtc = ttcEstimator.estimate(
++            vectors = aboveFloor(motionVectors, cameraGeometry, measuredForwardSpeedMps, measuredDtSec, foe.x, foe.y, frame.width, frame.height),
++            foeX = foe.x,
++            foeY = foe.y,
++            isDivergent = foe.isDivergent,
++            deltaSec = dtSec,
++            imageWidth = frame.width,
++            imageHeight = frame.height,
++        )
++
++        // Suppress critical TTC alarm if rotation is dominant or sensors conflict
++        val effectiveOverallRisk = if (compensatedFlow.isRotationDominant && rawTtc.overallRisk == SectorRisk.CRITICAL) {
++            SectorRisk.CAUTION
++        } else {
++            rawTtc.overallRisk
++        }
++        val ttc = rawTtc.copy(overallRisk = effectiveOverallRisk)
++
+         // Step 11: Formulate VisualFreeSpaceEvidence and evaluate traversable corridors.
+         // Clearance policy (see [SectorClearancePolicy]):
+         // - stationary bootstrap: creep zone only (<= 0.5 m), never "features seen => clear far";
+@@ -394,7 +422,7 @@ class GeometricVisionPipeline(
+         val localPose = localizer?.update(
+             ransacResult = ransacResult,
+             foe = foe,
+-            compensatedFlow = compensatedFlow,
++            compensatedFlow = compensatedFlow.copy(compensatedVectors = motionVectors),
+             motionState = motionEstimate.motionState,
+             geometryTrust = geometryTrust.trustLevel,
+             imageWidth = frame.width,
+@@ -507,12 +535,38 @@ class GeometricVisionPipeline(
+     @Synchronized
+     fun reset() {
+         previousFrame = null
++        previousSmall = null
++        lastYawRate = 0f
+         previousPoints = emptyList()
+         lastMeasuredForwardSpeedMps = null
+         motionEstimator.reset()
+         occupancyGrid.reset()
+     }
+ 
++    /**
++     * Drops points that lie on the floor. With a measured forward step the expansion of a point
++     * gives its distance; the floor seen at that image row has a known distance too. Without a
++     * measured speed nothing is dropped.
++     */
++    private fun aboveFloor(
++        vectors: List<FlowVector>, geometry: io.github.invinciblexray.andropi.core.model.CameraGeometry?,
++        speedMps: Float?, dtSec: Float?, foeX: Float, foeY: Float, width: Int, height: Int,
++    ): List<FlowVector> {
++        if (geometry == null || speedMps == null || dtSec == null || speedMps < SectorClearancePolicy.MIN_MEASURED_SPEED_MPS) return vectors
++        val fy = geometry.focalPxY(height)
++        return vectors.filter { v ->
++            val decl = Math.toRadians(geometry.mountPitchDeg.toDouble()) + kotlin.math.atan(((v.prevY - height / 2f) / fy).toDouble())
++            if (decl < Math.toRadians(3.0)) return@filter true
++            val floorM = geometry.heightM / kotlin.math.tan(decl)
++            val rx = v.prevX - foeX; val ry = v.prevY - foeY
++            val r = kotlin.math.hypot(rx, ry)
++            if (r < 8f) return@filter true
++            val rDot = (v.dx * rx + v.dy * ry) / r
++            if (rDot < 0.25f) return@filter true
++            speedMps * dtSec * r / rDot < 0.8 * floorM
++        }
++    }
++
+     private companion object {
+         const val MIN_MEASURED_DT_SEC = 0.01f
+         const val MAX_MEASURED_DT_SEC = 0.5f
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/vision/LucasKanadeOpticalFlow.kt b/app/src/main/java/io/github/invinciblexray/andropi/vision/LucasKanadeOpticalFlow.kt
+index 2511bb1..63d464e 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/vision/LucasKanadeOpticalFlow.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/vision/LucasKanadeOpticalFlow.kt
+@@ -35,6 +35,14 @@ class LucasKanadeOpticalFlow(
+         prevFrame: CameraFrame,
+         currFrame: CameraFrame,
+         prevPoints: List<FeaturePoint>
++    ): List<FlowVector> = trackFrom(prevFrame, currFrame, prevPoints, null)
++
++    /** Like [track], starting each search at [guess] (dx, dy in px; null = no motion). */
++    fun trackFrom(
++        prevFrame: CameraFrame,
++        currFrame: CameraFrame,
++        prevPoints: List<FeaturePoint>,
++        guess: ((FeaturePoint) -> FloatArray)?,
+     ): List<FlowVector> {
+         val prevBuf = prevFrame.yBuffer ?: return emptyList()
+         val currBuf = currFrame.yBuffer ?: return emptyList()
+@@ -103,8 +111,9 @@ class LucasKanadeOpticalFlow(
+             val invDet = 1.0f / det
+ 
+             // Step 2: Iterative LK optimization
+-            var u = 0.0f
+-            var v = 0.0f
++            val start = guess?.invoke(pt)
++            var u = start?.get(0) ?: 0.0f
++            var v = start?.get(1) ?: 0.0f
+             var converged = false
+ 
+             for (iter in 0 until maxIterations) {
+@@ -169,7 +178,7 @@ class LucasKanadeOpticalFlow(
+                 }
+             }
+             val meanError = ssd / idx
+-            val isValid = meanError <= maxErrorSsd
++            val isValid = meanError <= maxErrorSsd && (guess == null || converged)
+             val confidence = (1.0f - (meanError / maxErrorSsd)).coerceIn(0.0f, 1.0f)
+ 
+             vectors.add(FlowVector(px, py, finalX, finalY, confidence, isValid = isValid))
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/vision/VisionModels.kt b/app/src/main/java/io/github/invinciblexray/andropi/vision/VisionModels.kt
+index f816aec..73fd6f6 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/vision/VisionModels.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/vision/VisionModels.kt
+@@ -74,6 +74,8 @@ enum class RecommendedCorridor {
+     CENTER,
+     LEFT_DETOUR,
+     RIGHT_DETOUR,
++    /** Only the near zone ahead is confirmed clear: creep speed only. */
++    CENTER_CREEP,
+     NONE_AVAILABLE
+ }
+ 
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/vision/VisualInertialMotionEstimator.kt b/app/src/main/java/io/github/invinciblexray/andropi/vision/VisualInertialMotionEstimator.kt
+index 3fcec8a..d840960 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/vision/VisualInertialMotionEstimator.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/vision/VisualInertialMotionEstimator.kt
+@@ -129,7 +129,9 @@ class VisualInertialMotionEstimator(
+             explanation = "Visual tracking lost (${inlierCount} inliers < $minTrackingInliers); relying on IMU"
+         }
+         // 3. Stationary check (both sensors report quiet baseline)
+-        else if (transMagPx < stationaryFlowLimitPx && absYawRate < stationaryGyroLimitDps) {
++        else if (transMagPx < stationaryFlowLimitPx && absYawRate < stationaryGyroLimitDps &&
++            !(isRadialExpansion && foe.confidence >= 0.6f) && !(isRadialContraction && foe.confidence >= 0.6f)
++        ) {
+             rawState = MotionState.STATIONARY
+             explanation = "Vehicle stationary (flow: ${fmt(transMagPx)}px, yaw: ${fmt(absYawRate)}°/s)"
+         }

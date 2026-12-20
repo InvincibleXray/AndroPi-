@@ -38,7 +38,8 @@ Ek **vision-based autonomous ground robot**:
 | `releases/v1-fixes-1/app-debug.apk` | V1 fixes ka APK (2026-12-15, gitignored) | Purana |
 | `releases/p0-p1-sensors-1/app-debug.apk` | P0 + P1 APK, purana naam "Robo Eye" (2026-12-16, gitignored) | Purana |
 | `releases/andropi-1.3.0/AndroPi-debug.apk` | AndroPi 1.3.0 APK (gitignored) | Purana |
-| `releases/andropi-sim-2/AndroPi-debug.apk` | **Latest APK**: naya UI + Simulator mode (gitignored) — firmware 1.2 ya simulator ke saath | Install ke liye |
+| `releases/andropi-sim-2/AndroPi-debug.apk` | Simulator mode, sirf Manual (gitignored) | Purana |
+| `releases/andropi-sim-3/AndroPi-debug.apk` | **Latest APK**: Simulator mode mein nakli camera + Autonomous (gitignored) — firmware 1.2 ya simulator ke saath | Install ke liye |
 | `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md` | V1 ka bug/design analysis (file:line ke saath) | **V1 fixes ka source** |
 | `reports/V1_FIX_REPORT_2026-12-15.md` | V1 fixes ki report | V1 fixes detail |
 | `reports/ENGINE_CORE_REVIEW_2026-12-16.md` | Engine core architecture review (C1–C9) + sensor design | Design |
@@ -96,6 +97,7 @@ Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
 8. **Manual PWM mapping 64/128/255 (Phase 3D.1) preserve karo** jab tak user na bole.
 9. **Simulator kabhi chupke se nahi judega:** Simulator mode default OFF; ON mein sirf `sim:true` peer aur USB band, OFF mein `sim:true` peer reject. Asli firmware `sim` kabhi na bheje. Simulator mein pass hona physical gate ka pass **nahi** hai.
    - **Ek chhoot (user, 2026-12-19):** sirf Simulator mode + Manual mein phone ka camera/tilt nahi dekha jaata (phone robot par nahi hota); uski jagah nakli robot ki telemetry. E-STOP, link, stale telemetry, range aur rover tilt waise hi rokte hain. Asli robot par ye chhoot **kabhi nahi** (`nav/safety/RoverSafetyInputs.kt`).
+   - **Simulator mode + Autonomous (2026-12-20):** koi chhoot nahi. Saari camera/tracking checks chalti hain, par simulator ke camera aur gyro par (TCP 8091, sirf `sim:true`). Video 5 fps se kam ya picture 0.5 s se purani ho to STOP.
 
 ## 7. Working rules for agents
 
