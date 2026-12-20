@@ -4,8 +4,8 @@
 > **Har session ke end par is file ko update karna mandatory hai** (neeche "Session log" mein entry + task status).
 
 **Last updated:** 2026-12-20 · **By:** Claude Code
-**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ka algorithm simulator mein fail hua; sudhaar ka patch user ki manzoori ka intezaar kar raha hai.** Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
-**Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md) · [`reports/SIMULATOR_STEP1_2026-12-19.md`](reports/SIMULATOR_STEP1_2026-12-19.md) · [`reports/SIMULATOR_AUTONOMY_2026-12-20.md`](reports/SIMULATOR_AUTONOMY_2026-12-20.md) · [`reports/PHONE_TEST_2026-12-20.md`](reports/PHONE_TEST_2026-12-20.md)
+**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ab phone + simulator mein chalta hai** (dabba 5/5, side 6/6), E-STOP ki 5 galtiyan theek; sab local commit, push pending. Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
+**Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md) · [`reports/SIMULATOR_STEP1_2026-12-19.md`](reports/SIMULATOR_STEP1_2026-12-19.md) · [`reports/SIMULATOR_AUTONOMY_2026-12-20.md`](reports/SIMULATOR_AUTONOMY_2026-12-20.md) · [`reports/PHONE_TEST_2026-12-20.md`](reports/PHONE_TEST_2026-12-20.md) · [`reports/AUTONOMY_FIX_2026-12-20.md`](reports/AUTONOMY_FIX_2026-12-20.md)
 
 ---
 
@@ -29,7 +29,9 @@
 | Debug APK (simulator) | ✅ `releases/andropi-sim-2/AndroPi-debug.apk` | `assembleDebug` |
 | Simulator Step 2: nakli camera + Autonomous ki jaanch | ✅ Bana aur PC par naapa; phone par test baaki. App 506 tests 0 fail, simulator 67/67 | `reports/SIMULATOR_AUTONOMY_2026-12-20.md` |
 | Redmi Note 7 Pro par test (phone asli, robot nakli) | ✅ Chalaya. Autonomous fail, E-STOP ki 2 gambhir galtiyan | `reports/PHONE_TEST_2026-12-20.md` |
-| Autonomous algorithm ke sudhaar | ⏸ **User ki manzoori baaki.** Repo mein lagaye nahi | `reports/patches/autonomy-fixes-PROPOSED.patch` |
+| E-STOP / drive button ke 5 sudhaar (S1–S5) | ✅ Code + tests + phone par (nakli robot). Do ungli wala test baaki | `reports/AUTONOMY_FIX_2026-12-20.md` |
+| Autonomous algorithm ke sudhaar | ✅ App mein. Phone + simulator: dabba 5/5, side 6/6, 0 takkar. Asli robot par **nahi** | `reports/AUTONOMY_FIX_2026-12-20.md` |
+| Debug APK (sudhaar ke saath) | ✅ `releases/andropi-sim-4/AndroPi-debug.apk`; app 539 tests 0 fail, simulator 67/67 | `assembleDebug` |
 | Debug APK (simulator camera) | ✅ `releases/andropi-sim-3/AndroPi-debug.apk` (sudhaar ke bina) | `assembleDebug` |
 | Firmware compile | ❌ **Nahi hua** (arduino-cli / compiler nahi). User Arduino IDE se compile + flash kare | — |
 | Physical tests | ❌ Koi nahi | section 4 |
@@ -106,7 +108,7 @@ Logs: F7 ke baad app se export karke agent ko do.
 4. V1 ka backend (FastAPI telemetry, video upload, login) aage chahiye ya nahi?
 5. Mi 11X par Wireless debugging (Developer options) try kiya? Kaam kare to logs/APK install aasaan.
 6. "Robo Remote" = future Remote Control app (abhi bana nahi). Assumption: wo baad mein Arbiter ke manual/remote channel se judega. Sahi hai?
-7. **Autonomous ke sudhaar (2026-12-20):** patch lagayein? Ye asli robot par bhi lagu honge, aur "Unknown = not safe" wale goal ka niyam badlega (goal anjaan jagah ho sakta hai, chalna sirf dekhi hui khaali jagah par). E-STOP ke khud khulne wala bug bhi isi mein hai.
+7. ~~Autonomous ke sudhaar lagayein?~~ Haan (user, 2026-12-20); lag gaye.
 8. **ARCore jaanch (2026-12-20):** Redmi Note 7 Pro official list mein hai aur ARCore installed hai. Phone haath mein lekar 2 m / 5 m ka test banayein? (CONTEXT section 2 mein ARCore parked hai.)
 
 ---
@@ -124,6 +126,15 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Blockers / questions: ...
 ```
 
+### 2026-12-20 (c) — Claude Code
+- Kiya: user ki haan par **safety S1–S5** aur **Autonomous ke sudhaar**. Commits: `278e2a0` (E-STOP), `c271ad3` (hold-to-drive), `08f0e53` (algorithm patch), `2911895` (gyro ki har reading), `f77069a` (duri farsh se), aur vision ki speed.
+- Nateeja (Redmi + simulator): dabba 5/5, side 6/6, seedha 2/2, 0 takkar; E-STOP→Clear ke baad 0.000 m (4/4). Pura: `reports/AUTONOMY_FIX_2026-12-20.md`.
+- 4 purane tests ki ummeed jaan-boojhkar badli (wajah commit `08f0e53` mein). Naya niyam: goal anjaan jagah ho sakta hai, **raasta nahi** (CONTEXT section 6).
+- Tests: app 539, 0 fail, 3 skip; live simulator 2/2; simulator 67/67. APK `releases/andropi-sim-4/`, Redmi mein installed.
+- Physical: pending. Do ungli wala E-STOP test phone par user kare: Forward dabaye rakho, doosri ungli se E-STOP, phir Clear; robot hilna nahi chahiye jab tak Forward chhodkar dobara na dabao.
+- Baaki: robot ruk-ruk kar chalta hai ("corridors obstructed" baar-baar); goal kisi cheez se sata ho to "goal blocked" saaf nahi bolta; backend ka manual command STOP tak laga rehta hai; Simulator mode mein phone ka apna camera bekaar chalta hai.
+- **Next:** (1) ruk-ruk kar chalna theek karna; (2) ARCore ka haath-mein test (open question 8); (3) physical gates.
+
 ### 2026-12-20 (b) — Claude Code
 - Kiya: **Redmi Note 7 Pro par app + simulator ka asli test** (ADB pehle se hai: `local.properties` ke `sdk.dir` mein `platform-tools/adb.exe`; phone par "Install via USB" aur "USB debugging (Security settings)" ON chahiye). App code **nahi** badla. Detail, number, ilaaj aur SLAM ke vikalp: `reports/PHONE_TEST_2026-12-20.md`.
 - **Safety, asli robot par bhi (abhi app mein hain):** S1 E-STOP → Clear par robot purani manual command se khud chal padta hai (2/2). S2 app dobara kholne par firmware ka E-STOP bina Clear ke hat jaata hai. S3 drive button chhodne par robot nahi rukta. S4 buttons khisakte hain. S5 keyboard par E-STOP chhup jaata hai. **Theek hone tak asli robot zameen par mat chalao.**
@@ -137,7 +148,7 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Kiya: **Simulator Step 2.** PC robot ki aankh ka video aur nakli gyro phone ko bhejta hai (TCP 8091); app Simulator mode mein usi ko camera maanti hai (`app/.../sim/`); Autonomous Simulator mode mein khula, saari safety checks ke saath; PC page par app ka andaza vs sach. Asli robot ka raasta aur navigation algorithm **nahi** badle.
 - **Nateeja: maujooda algorithm se Autonomous nahi chalta.** 0.97 m chala to app ne 0.00 m samjha; 1.5 m ka goal mana; 0.5 m ke goal par robot hila nahi. Wajah, number aur galtiyan: `reports/SIMULATOR_AUTONOMY_2026-12-20.md`.
 - **Safety bug (abhi app mein hai):** E-STOP laga na ho tab Clear dabane se agla E-STOP ~0.1 s mein khud khul jaata hai. Sudhaar patch mein hai.
-- Sudhaar alag copy mein aazmaye → `reports/patches/autonomy-fixes-PROPOSED.patch`. **User ke haan bole bina mat lagao.** Patch par purane 4 tests fail hote hain (wajah report mein).
+- Sudhaar alag copy mein aazmaye → patch (baad mein `08f0e53` mein laga). Tab patch par purane 4 tests fail hote hain (wajah report mein).
 - Chhupa hua browser page video ko ~1 fps kar deta hai aur robot takraya; ab aisi haalat mein Autonomous rukta hai (`SimCamera.isSteady`, test ke saath).
 - Tests: app 506, 0 fail, 1 skip (live simulator ke saath); simulator 67 pass. Build: `assembleDebug` OK → `releases/andropi-sim-3/AndroPi-debug.apk`.
 - Physical: pending. Asli phone par bhi ye APK **nahi** chalaya.

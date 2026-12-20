@@ -28,7 +28,7 @@ Khade robot ko sirf 0.5 m tak saaf raasta dikhta hai, par chalne ke liye 1.5 m s
 6. **App restart ke baad:** ESP32 E-STOP mein atka ho aur app nayi khuli ho to Clear ka asar nahi hota. Code padhkar likha tha. *(Galat nikla: phone par ulta hua, app khulte hi E-STOP bina Clear ke hat gaya.)*
 
 ## Prastaavit sudhaar (alag copy mein naapa)
-Patch: [`patches/autonomy-fixes-PROPOSED.patch`](patches/autonomy-fixes-PROPOSED.patch) (`git apply --check` OK).
+Patch ab app mein hai (commit `08f0e53`); aakhri naap [`AUTONOMY_FIX_2026-12-20.md`](AUTONOMY_FIX_2026-12-20.md) mein.
 
 | Goal | Nateeja | App ki position mein galti |
 |---|---|---|

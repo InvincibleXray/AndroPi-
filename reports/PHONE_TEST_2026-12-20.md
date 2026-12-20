@@ -81,7 +81,8 @@ Sirf camera + gyro wale systems ki jaani-maani kami: samtal farsh par ek hi spee
 **Faisla aapka:** 1 aur 2 asli robot ka vyavhaar badalte hain, aur "Unknown = not safe" wala goal niyam bhi (CONTEXT section 6). ARCore abhi CONTEXT section 2 mein V2 ke saath parked hai; wajah thi ki device par jaanch nahi ho sakti thi, jo ab Redmi ke liye badal gayi.
 
 ## 6. Patch aur sources
-- [`patches/autonomy-fixes-PROPOSED.patch`](patches/autonomy-fixes-PROPOSED.patch): ab S1, S4 aur map tap ka ilaaj bhi. **App mein lagaya nahi.** Us par 507 mein wahi 4 purane tests fail (wajah [subah wali report](SIMULATOR_AUTONOMY_2026-12-20.md) mein).
+- **Update (usi din):** sudhaar app mein lag gaye, nateeja [`AUTONOMY_FIX_2026-12-20.md`](AUTONOMY_FIX_2026-12-20.md) mein. Is report ka side goal (1.2, 0.8) mez se 12 cm door tha, wahan pahunchna namumkin tha.
+- `autonomy-fixes-PROPOSED.patch` (lagne ke baad hataya, commit `08f0e53` dekhein): ab S1, S4 aur map tap ka ilaaj bhi. **App mein lagaya nahi.** Us par 507 mein wahi 4 purane tests fail (wajah [subah wali report](SIMULATOR_AUTONOMY_2026-12-20.md) mein).
 - Phone mein asli `andropi-sim-3` hi chhodi hai, trial app nahi.
 - ARCore list: https://developers.google.com/ar/devices · ARCore = SLAM: https://developers.google.com/ar/develop/fundamentals
 - OpenVINS GPL-3: https://docs.openvins.com/ · ORB-SLAM3 Android GPLv3: https://www.uploadvr.com/lynx-releases-open-source-android-6dof-positional-tracking/

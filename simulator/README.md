@@ -38,7 +38,7 @@ Uske baad browser me ye kholiye: `http://localhost:8090`
 - **Obstacle par rukna**: deewar ki taraf chalein ya page se **Drop box ahead** dabayein. App 1.5 m par raftaar kam karti hai aur **0.5 m par aage jaana rok deti hai**; peeche aur mudna chalta rehta hai. Uske baad firmware ka apna aakhri bachaav 0.15 m par hai, jo app ke rokne ki wajah se aam taur par dikhega nahi.
 - **Sensors ON/OFF**: sensor band karke behavior check karein.
 - **Cut Wi-Fi**: simulator page se link block karke dekhein ki safety kaise kaam karti hai.
-- **Autonomous**: app mein **Start** dabayein, phir Drive > **Autonomous** aur goal chunein. PC page par solid robot = sach, orange = app ka andaza; **App's view** mein galti cm mein dikhti hai. Abhi ke algorithm se robot goal tak **nahi** jaata (wajah aur naap: `reports/SIMULATOR_AUTONOMY_2026-12-20.md`).
+- **Autonomous**: app mein **Start** dabayein, phir Drive > **Autonomous** aur goal chunein. PC page par solid robot = sach, orange = app ka andaza; **App's view** mein galti cm mein dikhti hai. Goal kisi cheez se kam se kam ~25 cm door chunein. Aakhri naap: `reports/AUTONOMY_FIX_2026-12-20.md`.
 - **Break (sensor)**: `us_front`, `tof_front`, `enc`, ya `imu_ext` ka fault toggle karke dekhein.
 
 ## Kya sabit NAHI hota
@@ -49,7 +49,7 @@ Uske baad browser me ye kholiye: `http://localhost:8090`
 
 ## Common problems
 - **Connected dikhta hai par rover nahi chalta**: app ki Drive screen par "Rover is held" mein wajah likhi hoti hai. E-STOP laga ho to **Clear E-STOP** dabayein.
-- **"No picture from the simulator" ya "Simulator video is too slow"**: robot ka camera browser page banata hai. Page ko khula aur saamne rakhein: minimize na karein, doosre tab ke peeche na chhupayein.
+- **"No picture from the simulator" ya "Simulator video is too slow"**: robot ka camera browser page banata hai. Page ko khula aur saamne rakhein: minimize na karein, doosre tab ke peeche na chhupayein. Screen par jagah na ho to page ko bina khidki ke bhi chala sakte hain: `& "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --user-data-dir="$env:TEMP\andropi-eye" http://localhost:8090` (is PC par 16 fps mila; band karne ke liye Task Manager).
 - **Port 8080 busy**: pehle se koi aur program ya purana simulator 8080 port use kar raha hai. Purani terminal window band karke `npm start` dobara chalayein.
 - **Phone connect nahi ho raha**: check karein ki PC aur phone same Wi-Fi/hotspot par hain, PC address sahi hai (no typo), aur Windows Firewall me **Private networks** allowed hai.
 

@@ -98,6 +98,9 @@ Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
 9. **Simulator kabhi chupke se nahi judega:** Simulator mode default OFF; ON mein sirf `sim:true` peer aur USB band, OFF mein `sim:true` peer reject. Asli firmware `sim` kabhi na bheje. Simulator mein pass hona physical gate ka pass **nahi** hai.
    - **Ek chhoot (user, 2026-12-19):** sirf Simulator mode + Manual mein phone ka camera/tilt nahi dekha jaata (phone robot par nahi hota); uski jagah nakli robot ki telemetry. E-STOP, link, stale telemetry, range aur rover tilt waise hi rokte hain. Asli robot par ye chhoot **kabhi nahi** (`nav/safety/RoverSafetyInputs.kt`).
    - **Simulator mode + Autonomous (2026-12-20):** koi chhoot nahi. Saari camera/tracking checks chalti hain, par simulator ke camera aur gyro par (TCP 8091, sirf `sim:true`). Video 5 fps se kam ya picture 0.5 s se purani ho to STOP.
+10. **E-STOP sirf operator kholta hai** (2026-12-20): app restart, reconnect ya koi purana command use kabhi nahi kholta, aur Clear ke baad robot tabhi chalega jab naya command diya jaye.
+11. **Manual drive = dabaye rakho** (2026-12-20): button chhodte hi STOP; command 600 ms mein khud khatam ho jaata hai.
+12. **Goal anjaan jagah ho sakta hai, raasta kabhi nahi** (user, 2026-12-20): planner sirf dekhi hui FREE cells se jaata hai. Sirf paas ka hissa saaf dikhe to raftaar 0.12 m/s.
 
 ## 7. Working rules for agents
 
