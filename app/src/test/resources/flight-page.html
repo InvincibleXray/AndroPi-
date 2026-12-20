@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%NAME%</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;padding:16px;background:#0b1120;color:#e2e8f0;font:15px/1.5 system-ui,sans-serif}
+h1{font-size:18px;margin:0 0 8px}pre{margin:0 0 12px;white-space:pre-wrap;color:#94a3b8;font-size:13px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+.box{background:#111a2e;border:1px solid #24304a;border-radius:8px;padding:10px;min-width:0}
+img,canvas{width:100%;display:block;border-radius:4px;background:#000}
+.bar{display:flex;gap:10px;align-items:center;margin:12px 0}.bar input{flex:1}
+button{min-width:72px;min-height:40px;border:0;border-radius:8px;background:#22d3ee;color:#06202a;font-weight:600}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:0}dt{color:#94a3b8}dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.key{font-size:13px;color:#94a3b8;margin-top:6px}.a{color:#22d3ee}.b{color:#f59e0b}
+</style></head><body>
+<h1>%NAME%</h1><pre>%SUMMARY%</pre>
+<div class="bar"><button id="play">Play</button><input id="pos" type="range" min="0" value="0" aria-label="Position in the recording"><span id="time"></span></div>
+<div class="two">
+<div class="box"><img id="pic" alt="Picture the vision worked on"></div>
+<div class="box"><canvas id="map" width="640" height="480"></canvas><div class="key">Path seen from above, start at the bottom. <span class="a">Phone</span>, <span class="b">PC replay</span>. Grid 0.5 m.</div></div>
+<div class="box"><dl id="seen"></dl></div><div class="box"><dl id="done"></dl></div>
+</div>
+<script>
+const rows=[/*ROWS*/],pics=[/*PICTURES*/],ticks=[/*TICKS*/];
+const $=id=>document.getElementById(id),n=(v,d=2)=>v==null?'--':v.toFixed(d);
+const pos=$('pos');pos.max=Math.max(0,rows.length-1);
+const xs=rows.flatMap(r=>[r[1],r[3]]).concat(0),ys=rows.flatMap(r=>[r[2],r[4]]).concat(0);
+const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+const k=Math.min(420/Math.max(1,x1-x0),580/Math.max(1,y1-y0)),cx=(y0+y1)/2;
+const pt=(x,y)=>[320-(y-cx)*k,450-(x-x0)*k];
+function list(el,o){el.replaceChildren(...Object.entries(o).flatMap(([a,b])=>{const t=document.createElement('dt'),d=document.createElement('dd');t.textContent=a;d.textContent=b;return[t,d]}))}
+function draw(i){
+  const r=rows[i];if(!r)return;
+  $('pic').src='data:image/jpeg;base64,'+pics[r[12]];$('pic').style.transform=r[11]==180?'rotate(180deg)':'';
+  $('time').textContent=n(r[0]/1000,1)+' s';
+  const c=$('map').getContext('2d');c.clearRect(0,0,640,480);c.strokeStyle='#1e293b';c.lineWidth=1;
+  for(let g=-20;g<=20;g+=.5){const a=pt(g,0)[1],b=pt(0,g)[0];c.beginPath();c.moveTo(0,a);c.lineTo(640,a);c.moveTo(b,0);c.lineTo(b,480);c.stroke()}
+  for(const [a,b,col] of [[3,4,'#f59e0b'],[1,2,'#22d3ee']]){c.strokeStyle=c.fillStyle=col;c.lineWidth=2;c.beginPath();for(let j=0;j<=i;j++){const p=pt(rows[j][a],rows[j][b]),q=rows[j-1];/* a jump: position was reset */if(q&&Math.hypot(rows[j][a]-q[a],rows[j][b]-q[b])>.2)c.moveTo(...p);else c.lineTo(...p)}c.stroke();c.beginPath();c.arc(...pt(r[a],r[b]),5,0,7);c.fill()}
+  list($('seen'),{'Points followed':r[5],'Scene geometry':r[6],'Motion seen':r[7],'Free corridor':r[8],'Measured speed':n(r[9])+' m/s','Time to contact':n(r[10],1)+' s'});
+  let t=null;for(const q of ticks){if(q.ms>r[0])break;t=q}
+  if(t)list($('done'),{'State':t.state,'Reason':t.reason||'--','Wanted':n(t.askedV)+' m/s, '+n(t.askedW)+' rad/s','Allowed':n(t.sentV)+' m/s, '+n(t.sentW)+' rad/s','Safety gate':[t.gate,...(t.gateReasons||[])].filter(Boolean).join(': ')||'--','Goal':t.goalX==null?'--':n(t.goalX)+', '+n(t.goalY),'Ultrasonic':n(t.ultrasonicM)+' m','ToF':n(t.tofM)+' m','Rover link':t.connected?'Connected':'Not connected','E-STOP':t.estop?'Active':'No'});
+}
+pos.oninput=()=>draw(+pos.value);
+let timer;$('play').onclick=()=>{if(timer){clearInterval(timer);timer=0;$('play').textContent='Play';return}$('play').textContent='Pause';if(+pos.value>=+pos.max)pos.value=0;timer=setInterval(()=>{if(+pos.value>=+pos.max){$('play').onclick();return}pos.value=+pos.value+1;draw(+pos.value)},80)};
+draw(0);
+</script></body></html>

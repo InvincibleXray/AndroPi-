@@ -65,6 +65,7 @@ private fun AndroPiTab.icon(): ImageVector = when (this) {
 fun AndroPiScreen(viewModel: AndroPiViewModel) {
     val status by viewModel.status.collectAsState()
     val navState by viewModel.navigationState.collectAsState()
+    val recorder by viewModel.recorder.collectAsState()
     val activeTab by viewModel.tab.collectAsState()
     val message by viewModel.message.collectAsState()
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
@@ -112,6 +113,7 @@ fun AndroPiScreen(viewModel: AndroPiViewModel) {
 
             Column(Modifier.weight(1f)) {
                 StatusStrip(
+                    recording = recorder.recording,
                     status = status,
                     nav = navState,
                     onStart = { viewModel.startNode() },

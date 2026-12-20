@@ -14,3 +14,7 @@ RoboBrain_Quick_Restore.ps1
 .idea/
 *.iml
 node_modules/
+
+# Recorded drives hold pictures from your home
+/flights/
+*.flight

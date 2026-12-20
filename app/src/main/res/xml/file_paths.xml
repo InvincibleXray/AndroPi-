@@ -4,4 +4,11 @@
     <cache-path
         name="logs"
         path="logs/" />
+    <!-- Recorded drives, shared one by one when the operator asks. -->
+    <external-files-path
+        name="flights"
+        path="flights/" />
+    <files-path
+        name="flights_internal"
+        path="flights/" />
 </paths>

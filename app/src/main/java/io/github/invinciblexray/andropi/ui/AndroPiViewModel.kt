@@ -476,19 +476,7 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
           val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date(now))
           java.io.File(dir, "$LOG_EXPORT_PREFIX$stamp.txt").apply { writeText(text, Charsets.UTF_8) }
         }
-        val uri = androidx.core.content.FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
-        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-          type = "text/plain"
-          putExtra(android.content.Intent.EXTRA_STREAM, uri)
-          putExtra(android.content.Intent.EXTRA_SUBJECT, file.name)
-          clipData = android.content.ClipData.newRawUri(file.name, uri)
-          addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        val chooser = android.content.Intent.createChooser(send, "Share AndroPi logs").apply {
-          addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-          addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        app.startActivity(chooser)
+        share(file, "text/plain", "Share AndroPi logs")
         file
       }
       _message.value = result.fold(
@@ -496,6 +484,56 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
         onFailure = { "Log export failed: ${it.message ?: it.javaClass.simpleName}" },
       )
     }
+  }
+
+  val recorder = controller.flightRecorder.state
+  private val _recordings = MutableStateFlow<List<java.io.File>>(emptyList())
+  val recordings: StateFlow<List<java.io.File>> = _recordings.asStateFlow()
+
+  fun refreshRecordings() {
+    viewModelScope.launch(Dispatchers.IO) { _recordings.value = controller.flightRecorder.recordings() }
+  }
+
+  fun toggleRecording() {
+    val recorder = controller.flightRecorder
+    if (recorder.isRecording) {
+      recorder.stop()
+      viewModelScope.launch(Dispatchers.IO) {
+        recorder.awaitSaved()
+        _recordings.value = recorder.recordings()
+      }
+    } else if (!controller.startRecording()) {
+      _message.value = recorder.state.value.problem
+    }
+  }
+
+  fun shareRecording(file: java.io.File) {
+    runCatching { share(file, "application/octet-stream", "Share recording") }
+      .onFailure { _message.value = "Sharing failed: ${it.message ?: it.javaClass.simpleName}" }
+  }
+
+  fun deleteRecording(file: java.io.File) {
+    viewModelScope.launch(Dispatchers.IO) {
+      if (!controller.flightRecorder.delete(file)) _message.value = "Could not delete ${file.name}"
+      _recordings.value = controller.flightRecorder.recordings()
+    }
+  }
+
+  private fun share(file: java.io.File, mime: String, title: String) {
+    val app = getApplication<Application>()
+    val uri = androidx.core.content.FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+      type = mime
+      putExtra(android.content.Intent.EXTRA_STREAM, uri)
+      putExtra(android.content.Intent.EXTRA_SUBJECT, file.name)
+      clipData = android.content.ClipData.newRawUri(file.name, uri)
+      addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    app.startActivity(
+      android.content.Intent.createChooser(send, title).apply {
+        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      },
+    )
   }
 
   fun maybeAutoStart() {

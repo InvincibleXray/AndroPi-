@@ -108,6 +108,7 @@ fun subsystemStatuses(status: NodeStatus): List<SubsystemStatus> {
  */
 @Composable
 fun StatusStrip(
+    recording: Boolean,
     status: NodeStatus,
     nav: NavigationStateSnapshot?,
     onStart: () -> Unit,
@@ -145,6 +146,7 @@ fun StatusStrip(
             horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceS),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (recording) StatusChip("Recording", Tone.DANGER)
             StatusChip(safety.label, safety.tone, filled = safety.tone == Tone.DANGER || safety.tone == Tone.WARN)
             subsystemStatuses(status).forEach { StatusChip(it.label, it.tone) }
         }

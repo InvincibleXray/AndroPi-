@@ -91,6 +91,23 @@ class AndroPiController(private val appContext: Context) {
   val bridge = UsbSerialLink(appContext, scope, logbook)
   val backendRadarClient = BackendRadarClient()
 
+  /** Records a drive (pictures, sensors, decisions) into a file on the phone. Off until the operator starts it. */
+  val flightRecorder = io.github.invinciblexray.andropi.flight.FlightRecorder(
+    dir = java.io.File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "flights"),
+    encodeLuma = { luma, w, h -> io.github.invinciblexray.andropi.sensors.YuvJpeg.encodeLuma(luma, w, h, quality = 92) },
+    onLog = { logbook.info("FLIGHT", it) },
+  )
+  private val flightTap = io.github.invinciblexray.andropi.flight.FlightTap(flightRecorder)
+
+  fun startRecording(): Boolean {
+    val simulated = visionSimulated
+    return flightRecorder.start(
+      app = io.github.invinciblexray.andropi.BuildConfig.VERSION_NAME,
+      phone = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+      simulated = simulated,
+    ).also { if (it) logbook.info("FLIGHT", "Recording started") }
+  }
+
   // Localization & Spatial Mapping
   val localizer = io.github.invinciblexray.andropi.localization.VisualInertialLocalizer()
   val spatialMapper = io.github.invinciblexray.andropi.mapping.LocalSpatialMapper()
@@ -412,14 +429,15 @@ class AndroPiController(private val appContext: Context) {
     // Camera geometry + last transmitted motion for the geometric pipeline (F3 / ZUPT context).
     // CommandedMotion is intent, never measured displacement.
     geometricVisionPipeline.cameraGeometryProvider = {
-      if (visionSimulated) simCamera.geometry else currentCameraGeometry()
+      flightTap.camera(if (visionSimulated) simCamera.geometry else currentCameraGeometry())
     }
     geometricVisionPipeline.gyroTurnProvider = { from, to ->
-      if (visionSimulated) simCamera.turnBetween(from, to) else imu.turnBetween(from, to)
+      flightTap.turn(from, to, if (visionSimulated) simCamera.turnBetween(from, to) else imu.turnBetween(from, to))
     }
-    geometricVisionPipeline.commandedMotionProvider = { commandSender.lastSentMotion }
+    geometricVisionPipeline.commandedMotionProvider = { flightTap.command(commandSender.lastSentMotion) }
 
     geometricVisionPipeline.onGeometricResult = { geoResult ->
+      pictureResult = geoResult
       latestGeoResult = geoResult
       latestGeoResultAtMs = System.currentTimeMillis()
       // Pictures really processed during the last second, not what the processing time would allow.
@@ -518,6 +536,8 @@ class AndroPiController(private val appContext: Context) {
   /** Real and simulated pictures must never mix in one map: only the selected source gets through. */
   private val visionTimesMs = ArrayDeque<Long>() // used under visionLock only
 
+  /** Result for the picture in hand, null until the vision has one. Used under visionLock only. */
+  private var pictureResult: io.github.invinciblexray.andropi.vision.GeometricVisionResult? = null
   private var phonePictureTurn: Int? = null // used under visionLock only
 
   private fun feedVision(
@@ -533,7 +553,12 @@ class AndroPiController(private val appContext: Context) {
         // Somebody turned the phone: position, map and goal belong to how it was before.
         if (before != null && before != frame.rotationDegrees) resetVision("the phone was turned round")
       }
+      pictureResult = null
+      flightTap.begin()
       geometricVisionPipeline.processFrame(frame, imu)
+      runCatching {
+        flightTap.end(frame, simulated, imu, pictureResult, localizer.localPoseFlow.value, geometricVisionPipeline.lastMeasuredForwardSpeedMps)
+      }.onFailure { logbook.warn("FLIGHT", "Picture not recorded: ${it.message}") }
     }
   }
 
@@ -551,6 +576,7 @@ class AndroPiController(private val appContext: Context) {
       spatialMapper.clear()
       latestGeoResult = null
       latestGeoResultAtMs = 0L
+      flightRecorder.reset(reason)
     }
     logbook.info(TAG, "Position and map reset: $reason")
   }
@@ -996,6 +1022,7 @@ class AndroPiController(private val appContext: Context) {
   fun stop() {
     if (!_status.value.running) return
     logbook.info(TAG, "AndroPi stopping")
+    flightRecorder.stop()
     navigator.setManualCommand(io.github.invinciblexray.andropi.core.model.MotionCommand.STOP)
     uplinkJob?.cancel()
     uplinkJob = null
@@ -1342,6 +1369,8 @@ class AndroPiController(private val appContext: Context) {
             (manualRequest.linearVelocityMps != 0f || manualRequest.angularVelocityRadS != 0f)
           val hasMotionRequest = linear != 0f || angular != 0f || arbitrated.command.emergencyStop || hasManualMotionRequest
           val verdict = navigator.lastSafetyVerdict.value
+          // Whatever goes wrong with a recording, the loop that stops the rover goes on.
+          runCatching { if (flightRecorder.isRecording) recordTick(now, worldModel, arbitrated, verdict, esp32State, safetyState, isConnected) }
           if (hasMotionRequest && verdict != null) {
             val diagnostic = "DECISION input=${manualRequest?.source ?: "none"} requested_manual=(v=${manualRequest?.linearVelocityMps},w=${manualRequest?.angularVelocityRadS}) " +
               "priority=${arbitrated.activePriority} reason=${arbitrated.reason} " +
@@ -1377,6 +1406,31 @@ class AndroPiController(private val appContext: Context) {
         delay(100L) // 10 Hz navigation tick
       }
     }
+  }
+
+  private fun recordTick(
+    now: Long,
+    worldModel: io.github.invinciblexray.andropi.nav.model.NavigationWorldModel,
+    asked: io.github.invinciblexray.andropi.nav.arbiter.ArbitratedCommand,
+    verdict: io.github.invinciblexray.andropi.nav.safety.SafetyGateVerdict?,
+    rover: io.github.invinciblexray.andropi.core.model.Esp32SensorState?,
+    safety: io.github.invinciblexray.andropi.core.model.SafetyState,
+    connected: Boolean,
+  ) {
+    val nav = navigator.stateMachine.snapshot.value
+    val goal = navigator.activeGoal.value
+    flightRecorder.tick(
+      io.github.invinciblexray.andropi.flight.FlightTick(
+        ms = now, state = nav.state.name, reason = nav.reason,
+        x = worldModel.pose.xM, y = worldModel.pose.yM, yawDeg = worldModel.pose.yawDeg,
+        goalX = goal?.targetX, goalY = goal?.targetY,
+        askedV = asked.command.linearVelocityMps, askedW = asked.command.angularVelocityRadS,
+        sentV = verdict?.safeCommand?.linearVelocityMps ?: 0f, sentW = verdict?.safeCommand?.angularVelocityRadS ?: 0f,
+        gate = verdict?.action?.name, gateReasons = verdict?.reasons.orEmpty(),
+        ultrasonicM = rover?.ultrasonicFrontM, tofM = rover?.tofFrontM,
+        connected = connected, estop = safety.isEmergencyStop,
+      ),
+    )
   }
 
   /** Lets the simulator draw what the app believes next to the truth. */

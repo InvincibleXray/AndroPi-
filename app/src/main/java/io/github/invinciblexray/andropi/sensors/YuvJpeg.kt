@@ -51,6 +51,19 @@ object YuvJpeg {
     return if (ok && out.size() > 0) out.toByteArray() else null
   }
 
+  /** JPEG of a plain width × height brightness picture (shades of grey), or null when it fails. */
+  fun encodeLuma(luma: ByteArray, width: Int, height: Int, quality: Int): ByteArray? {
+    val size = width * height
+    if (width <= 0 || height <= 0 || width % 2 != 0 || height % 2 != 0 || luma.size < size) return null
+    val nv21 = luma.copyOf(size * 3 / 2)
+    nv21.fill(128.toByte(), size, nv21.size)
+    val out = ByteArrayOutputStream(size / 4)
+    val ok = runCatching {
+      YuvImage(nv21, ImageFormat.NV21, width, height, null).compressToJpeg(Rect(0, 0, width, height), quality, out)
+    }.getOrDefault(false)
+    return if (ok && out.size() > 0) out.toByteArray() else null
+  }
+
   /**
    * Packs the three planes into NV21 (Y plane followed by interleaved V,U at half
    * resolution), honouring the row and pixel strides CameraX may report.
