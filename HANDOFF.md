@@ -111,7 +111,8 @@ Logs: F7 ke baad app se export karke agent ko do.
 5. Mi 11X par Wireless debugging (Developer options) try kiya? Kaam kare to logs/APK install aasaan.
 6. "Robo Remote" = future Remote Control app (abhi bana nahi). Assumption: wo baad mein Arbiter ke manual/remote channel se judega. Sahi hai?
 7. ~~Autonomous ke sudhaar lagayein?~~ Haan (user, 2026-12-20); lag gaye.
-8. **ARCore jaanch (2026-12-20):** Redmi Note 7 Pro official list mein hai aur ARCore installed hai. Phone haath mein lekar 2 m / 5 m ka test banayein? (CONTEXT section 2 mein ARCore parked hai.)
+8. **ARCore jaanch (2026-12-20):** Redmi Note 7 Pro official list mein hai aur ARCore installed hai. Phone haath mein lekar 2 m / 5 m ka test banayein? (CONTEXT section 2 mein ARCore parked hai.) **User (2026-12-20): ARCore Mi 11X par chalta dekha hai.** User chahte hain ki jo cheez kisi phone par na chale wo optional ho, aur app purane tareeke par laut aaye.
+9. **Phone ulta lagane par vision galat (code padhkar mila, chalakar nahi dekha):** app dono landscape disha mein khulti hai (`sensorLandscape`) aur gyro dono sambhalta hai, par `vision/` `CameraFrame.rotationDegrees` nahi padhta. 180° ulte phone par farsh upar dikhega. Theek hone tak: phone landscape, **upar wala sira baayein** (screen ki taraf se dekhkar). Ilaaj: picture ghumana, ya disha galat ho to Autonomous band.
 
 ---
 
