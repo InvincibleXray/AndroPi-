@@ -27,13 +27,14 @@ index d219cca..0e90690 100644
          // 2. Ground-plane odometry (the only source of metric translation).
          //    UNTRUSTED scene geometry → do not attempt (scale unknown).
 diff --git a/app/src/main/java/io/github/invinciblexray/andropi/nav/AutonomousNavigator.kt b/app/src/main/java/io/github/invinciblexray/andropi/nav/AutonomousNavigator.kt
-index 97271c4..f053ce8 100644
+index 97271c4..8bb8891 100644
 --- a/app/src/main/java/io/github/invinciblexray/andropi/nav/AutonomousNavigator.kt
 +++ b/app/src/main/java/io/github/invinciblexray/andropi/nav/AutonomousNavigator.kt
-@@ -140,13 +140,14 @@ class AutonomousNavigator(
+@@ -140,13 +140,15 @@ class AutonomousNavigator(
  
      fun triggerEmergencyStop(reason: String = "Operator Emergency Stop") {
          manualEmergencyStop = true
++        manualCommand = null // a command from before the stop must not resume after Clear
 +        pendingClearEstop = false
          _activeGoal.value = null
          _activePath.value = null
@@ -46,6 +47,14 @@ index 97271c4..f053ce8 100644
      }
  
      /** Drops the old teleoperation slot when leaving Manual mode. */
+@@ -204,6 +206,7 @@ class AutonomousNavigator(
+ 
+         // 1. High-Priority Platform Safety Checks
+         if (manualEmergencyStop || safetyState.isEmergencyStop) {
++            manualCommand = null
+             _activeGoal.value = null
+             _activePath.value = null
+             stateMachine.transition(NavigationState.ESTOP, safetyState.reasons.firstOrNull() ?: "E-Stop active", nowMs)
 diff --git a/app/src/main/java/io/github/invinciblexray/andropi/nav/avoidance/LocalObstacleAvoidance.kt b/app/src/main/java/io/github/invinciblexray/andropi/nav/avoidance/LocalObstacleAvoidance.kt
 index e0aaae6..3fd8dfd 100644
 --- a/app/src/main/java/io/github/invinciblexray/andropi/nav/avoidance/LocalObstacleAvoidance.kt
@@ -184,8 +193,139 @@ index 505214f..f25237a 100644
  
                      if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) {
                          return PathValidationResult(false, "Path segment $i outside map bounds", i)
+diff --git a/app/src/main/java/io/github/invinciblexray/andropi/ui/components/LocalMapView.kt b/app/src/main/java/io/github/invinciblexray/andropi/ui/components/LocalMapView.kt
+index cf05df5..803bec0 100644
+--- a/app/src/main/java/io/github/invinciblexray/andropi/ui/components/LocalMapView.kt
++++ b/app/src/main/java/io/github/invinciblexray/andropi/ui/components/LocalMapView.kt
+@@ -1,5 +1,7 @@
+ package io.github.invinciblexray.andropi.ui.components
+ 
++import androidx.compose.ui.unit.IntSize
++import androidx.compose.runtime.rememberUpdatedState
+ import androidx.compose.foundation.layout.sizeIn
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.material.icons.Icons
+@@ -111,6 +113,58 @@ fun LocalMapView(
+ ) {
+     var selectedCellInfo by remember { mutableStateOf<String?>(null) }
+ 
++    // The detector must outlive recomposition: restarting it for every camera picture cancels taps in progress.
++    val currentOnTap by rememberUpdatedState<(Offset, IntSize) -> Unit> { tapOffset, size ->
++            val canvasW = size.width.toFloat()
++            val canvasH = size.height.toFloat()
++            val viewSizeM = 6.0f / zoom
++            val scalePxPerM = min(canvasW, canvasH) / viewSizeM
++
++            val centerXM = if (centerOnRover) localPose.xM else 0.0f
++            val centerYM = if (centerOnRover) localPose.yM else 0.0f
++
++            val dxPx = tapOffset.x - (canvasW * 0.5f)
++            val dyPx = tapOffset.y - (canvasH * 0.5f)
++
++            val tapYM = centerYM - (dxPx / scalePxPerM)
++            val tapXM = centerXM - (dyPx / scalePxPerM)
++
++            if (onSetGoal != null) {
++                onSetGoal(tapXM, tapYM)
++                selectedCellInfo = "LOCAL GOAL DISPATCHED: (${String.format(Locale.US, "%+.1f", tapXM)}m, ${String.format(Locale.US, "%+.1f", tapYM)}m)"
++            } else {
++                // Check if tapped near a semantic object
++                val tappedObj = semanticObjects.firstOrNull { obj ->
++                    val objMapX = obj.mapXM
++                    val objMapY = obj.mapYM
++                    if (objMapX != null && objMapY != null && obj.distanceCertainty != DistanceCertainty.UNKNOWN) {
++                        hypot((objMapX - tapXM).toDouble(), (objMapY - tapYM).toDouble()).toFloat() < 0.4f
++                    } else false
++                }
++
++                if (tappedObj != null) {
++                    val dStr = if (tappedObj.roverDistanceM != null && tappedObj.distanceCertainty == DistanceCertainty.ESTIMATED_PRIOR) {
++                        String.format(Locale.US, "%.1fm", tappedObj.roverDistanceM)
++                    } else {
++                        "UNK"
++                    }
++                    selectedCellInfo = "TARGET #${tappedObj.trackId} [${tappedObj.label.uppercase(Locale.US)}] • dist=$dStr • threat=${(tappedObj.threatScore * 100).toInt()}%"
++                } else {
++                    val gx = ((tapXM / spatialMap.resolutionM) + (spatialMap.gridWidth / 2)).toInt()
++                    val gy = ((tapYM / spatialMap.resolutionM) + (spatialMap.gridHeight / 2)).toInt()
++
++                    if (gx in 0 until spatialMap.gridWidth && gy in 0 until spatialMap.gridHeight) {
++                        val cell = spatialMap.cells[gx][gy]
++                        val stateName = cell.state.name
++                        val confInt = (cell.confidence * 100).toInt()
++                        selectedCellInfo = "CELL [$gx,$gy] ${String.format(Locale.US, "X:%+.2fm Y:%+.2fm", cell.mapXM, cell.mapYM)} • $stateName ($confInt%)"
++                    } else {
++                        selectedCellInfo = null
++                    }
++                }
++            }
++    }
++
+     Box(
+         modifier = modifier
+             .clip(RoundedCornerShape(8.dp))
+@@ -121,58 +175,7 @@ fun LocalMapView(
+         Canvas(
+             modifier = Modifier
+                 .fillMaxSize()
+-                .pointerInput(spatialMap, localPose, centerOnRover, zoom, semanticObjects, onSetGoal) {
+-                    detectTapGestures { tapOffset ->
+-                        val canvasW = size.width.toFloat()
+-                        val canvasH = size.height.toFloat()
+-                        val viewSizeM = 6.0f / zoom
+-                        val scalePxPerM = min(canvasW, canvasH) / viewSizeM
+-
+-                        val centerXM = if (centerOnRover) localPose.xM else 0.0f
+-                        val centerYM = if (centerOnRover) localPose.yM else 0.0f
+-
+-                        val dxPx = tapOffset.x - (canvasW * 0.5f)
+-                        val dyPx = tapOffset.y - (canvasH * 0.5f)
+-
+-                        val tapYM = centerYM - (dxPx / scalePxPerM)
+-                        val tapXM = centerXM - (dyPx / scalePxPerM)
+-
+-                        if (onSetGoal != null) {
+-                            onSetGoal(tapXM, tapYM)
+-                            selectedCellInfo = "LOCAL GOAL DISPATCHED: (${String.format(Locale.US, "%+.1f", tapXM)}m, ${String.format(Locale.US, "%+.1f", tapYM)}m)"
+-                        } else {
+-                            // Check if tapped near a semantic object
+-                            val tappedObj = semanticObjects.firstOrNull { obj ->
+-                                val objMapX = obj.mapXM
+-                                val objMapY = obj.mapYM
+-                                if (objMapX != null && objMapY != null && obj.distanceCertainty != DistanceCertainty.UNKNOWN) {
+-                                    hypot((objMapX - tapXM).toDouble(), (objMapY - tapYM).toDouble()).toFloat() < 0.4f
+-                                } else false
+-                            }
+-
+-                            if (tappedObj != null) {
+-                                val dStr = if (tappedObj.roverDistanceM != null && tappedObj.distanceCertainty == DistanceCertainty.ESTIMATED_PRIOR) {
+-                                    String.format(Locale.US, "%.1fm", tappedObj.roverDistanceM)
+-                                } else {
+-                                    "UNK"
+-                                }
+-                                selectedCellInfo = "TARGET #${tappedObj.trackId} [${tappedObj.label.uppercase(Locale.US)}] • dist=$dStr • threat=${(tappedObj.threatScore * 100).toInt()}%"
+-                            } else {
+-                                val gx = ((tapXM / spatialMap.resolutionM) + (spatialMap.gridWidth / 2)).toInt()
+-                                val gy = ((tapYM / spatialMap.resolutionM) + (spatialMap.gridHeight / 2)).toInt()
+-
+-                                if (gx in 0 until spatialMap.gridWidth && gy in 0 until spatialMap.gridHeight) {
+-                                    val cell = spatialMap.cells[gx][gy]
+-                                    val stateName = cell.state.name
+-                                    val confInt = (cell.confidence * 100).toInt()
+-                                    selectedCellInfo = "CELL [$gx,$gy] ${String.format(Locale.US, "X:%+.2fm Y:%+.2fm", cell.mapXM, cell.mapYM)} • $stateName ($confInt%)"
+-                                } else {
+-                                    selectedCellInfo = null
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
++                .pointerInput(Unit) { detectTapGestures { currentOnTap(it, size) } }
+         ) {
+             val canvasW = size.width
+             val canvasH = size.height
 diff --git a/app/src/main/java/io/github/invinciblexray/andropi/ui/components/RoverOperatorCards.kt b/app/src/main/java/io/github/invinciblexray/andropi/ui/components/RoverOperatorCards.kt
-index 662c772..018acc1 100644
+index 662c772..91b885f 100644
 --- a/app/src/main/java/io/github/invinciblexray/andropi/ui/components/RoverOperatorCards.kt
 +++ b/app/src/main/java/io/github/invinciblexray/andropi/ui/components/RoverOperatorCards.kt
 @@ -98,6 +98,7 @@ internal fun RecommendedCorridor.labelTone(): Pair<String, Tone> = when (this) {
@@ -196,6 +336,23 @@ index 662c772..018acc1 100644
      RecommendedCorridor.NONE_AVAILABLE -> "No clear route" to Tone.DANGER
  }
  
+@@ -150,7 +151,6 @@ fun ManualDriveCard(
+     val cmd = lastCommand?.command
+ 
+     AppCard(modifier = modifier, title = "Manual drive") {
+-        blockedReason?.let { Banner(title = "Rover is held", text = it, tone = Tone.WARN) }
+         SegmentedControl(
+             options = listOf(0 to "Slow", 1 to "Normal", 2 to "Fast"),
+             selected = speedTier,
+@@ -169,6 +169,8 @@ fun ManualDriveCard(
+             }
+             DriveButton(Icons.Filled.KeyboardArrowDown, "Reverse", AppAccent) { onSendCommand(-linearSpeed, 0f) }
+         }
++        // Below the buttons: when it appears it must not push them away from under the operator's finger.
++        blockedReason?.let { Banner(title = "Rover is held", text = it, tone = Tone.WARN) }
+         MetricRow(
+             label = "Command",
+             value = if (cmd != null) f("v %+.2f m/s  ω %+.2f", cmd.linearVelocityMps, cmd.angularVelocityRadS) else "v +0.00 m/s  ω +0.00",
 diff --git a/app/src/main/java/io/github/invinciblexray/andropi/ui/components/VisualInertialMotionView.kt b/app/src/main/java/io/github/invinciblexray/andropi/ui/components/VisualInertialMotionView.kt
 index dcb38e6..ddbbace 100644
 --- a/app/src/main/java/io/github/invinciblexray/andropi/ui/components/VisualInertialMotionView.kt

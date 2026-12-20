@@ -20,12 +20,12 @@
 Khade robot ko sirf 0.5 m tak saaf raasta dikhta hai, par chalne ke liye 1.5 m saaf chahiye. Isliye wo kabhi shuru nahi hota. Ye rok asli robot par bhi lagu hai.
 
 ## Mili hui galtiyan
-1. **E-STOP apne aap khul sakta hai (safety, asli robot par bhi).** E-STOP laga na ho tab Clear dabao (jaise do baar tap), to agla E-STOP ~0.1 s mein khud khul jaata hai.
+1. **E-STOP apne aap khul sakta hai (safety, asli robot par bhi).** E-STOP laga na ho tab Clear dabao (jaise do baar tap), to agla E-STOP ~0.1 s mein khud khul jaata hai. *(Sudhaar, usi din: code mein ye hai, par phone ke button se 11 mein 0 baar hua. Phone par mili asli gambhir E-STOP galtiyan: [`PHONE_TEST_2026-12-20.md`](PHONE_TEST_2026-12-20.md).)*
 2. **Khade-khade deadlock:** upar wala 0.5 m / 1.5 m ka takraav.
 3. **Duri nahi naapti:** aage chalne ko "khada hai" maan leti hai; farsh ke point jaldi khatam; tez hilne par point kho jaate hain.
 4. **Camera se naapa mod ulta:** sign galat. Purana test bhi isi galat sign ko sahi maanta hai.
 5. **Chhoti:** gyro sudhaar mein lens ki focal length 550 fix hai (simulator ke camera ki ~474); map ke khaane kahin round, kahin kaat kar nikalte hain.
-6. **App restart ke baad:** ESP32 E-STOP mein atka ho aur app nayi khuli ho to Clear ka asar nahi hota. Code padhkar mila, alag se test nahi kiya. Upaay: E-STOP dabakar phir Clear. Patch mein **nahi** hai.
+6. **App restart ke baad:** ESP32 E-STOP mein atka ho aur app nayi khuli ho to Clear ka asar nahi hota. Code padhkar likha tha. *(Galat nikla: phone par ulta hua, app khulte hi E-STOP bina Clear ke hat gaya.)*
 
 ## Prastaavit sudhaar (alag copy mein naapa)
 Patch: [`patches/autonomy-fixes-PROPOSED.patch`](patches/autonomy-fixes-PROPOSED.patch) (`git apply --check` OK).

@@ -64,7 +64,7 @@ Ek **vision-based autonomous ground robot**:
 | Device | Role | Notes |
 |---|---|---|
 | **Mi 11X** (Snapdragon 870) | Robot par final runs | **USB ADB kaam nahi karta.** APK file copy karke install hota hai. Wireless debugging (Android 11+) try nahi hua. Camera2 supported (user ne bataya). |
-| **Redmi Note 7 Pro** (Snapdragon 675) | Daily dev/testing | Kamzor processor. Camera2 supported (user ne bataya). |
+| **Redmi Note 7 Pro** (Snapdragon 675) | Daily dev/testing | Kamzor processor. Camera2 supported (user ne bataya). ADB chalta hai. ARCore: Google ki official list mein hai aur installed hai, par Depth API nahi (2026-12-20). |
 | Redmi 6A | Low-end reference | V1 pehle isi par validate hua tha |
 
 **Physically naapna baaki (unknown):**
