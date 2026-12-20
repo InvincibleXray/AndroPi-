@@ -4,7 +4,7 @@
 > **Har session ke end par is file ko update karna mandatory hai** (neeche "Session log" mein entry + task status).
 
 **Last updated:** 2026-12-20 · **By:** Claude Code
-**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ab phone + simulator mein bina ruk-ruk ke chalta hai** (seedha 1.5 m 7.9 s, dabba 5/5; sirf camera par 10 runs mein 0 takkar, 8 goal), E-STOP ki 5 galtiyan theek; sab local commit, push pending. **`andropi-sim-4` APK asli robot par Autonomous mein mat chalao** (sirf camera par dabbe ko chhoo leta tha); `andropi-sim-5` lo. Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
+**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ab phone + simulator mein bina ruk-ruk ke chalta hai** (seedha 1.5 m 7.9 s, dabba 5/5; sirf camera par 10 runs mein 0 takkar, 8 goal), E-STOP ki 5 galtiyan theek; sab local commit, push pending. **`andropi-sim-4` APK asli robot par Autonomous mein mat chalao** (sirf camera par dabbe ko chhoo leta tha); `andropi-sim-6` lo. Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
 **Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md) · [`reports/SIMULATOR_STEP1_2026-12-19.md`](reports/SIMULATOR_STEP1_2026-12-19.md) · [`reports/SIMULATOR_AUTONOMY_2026-12-20.md`](reports/SIMULATOR_AUTONOMY_2026-12-20.md) · [`reports/PHONE_TEST_2026-12-20.md`](reports/PHONE_TEST_2026-12-20.md) · [`reports/AUTONOMY_FIX_2026-12-20.md`](reports/AUTONOMY_FIX_2026-12-20.md) · [`reports/SMOOTH_DRIVE_2026-12-20.md`](reports/SMOOTH_DRIVE_2026-12-20.md)
 
 ---
@@ -112,7 +112,7 @@ Logs: F7 ke baad app se export karke agent ko do.
 6. "Robo Remote" = future Remote Control app (abhi bana nahi). Assumption: wo baad mein Arbiter ke manual/remote channel se judega. Sahi hai?
 7. ~~Autonomous ke sudhaar lagayein?~~ Haan (user, 2026-12-20); lag gaye.
 8. **ARCore jaanch (2026-12-20):** Redmi Note 7 Pro official list mein hai aur ARCore installed hai. Phone haath mein lekar 2 m / 5 m ka test banayein? (CONTEXT section 2 mein ARCore parked hai.) **User (2026-12-20): ARCore Mi 11X par chalta dekha hai.** User chahte hain ki jo cheez kisi phone par na chale wo optional ho, aur app purane tareeke par laut aaye.
-9. **Phone ulta lagane par vision galat (code padhkar mila, chalakar nahi dekha):** app dono landscape disha mein khulti hai (`sensorLandscape`) aur gyro dono sambhalta hai, par `vision/` `CameraFrame.rotationDegrees` nahi padhta. 180° ulte phone par farsh upar dikhega. Theek hone tak: phone landscape, **upar wala sira baayein** (screen ki taraf se dekhkar). Ilaaj: picture ghumana, ya disha galat ho to Autonomous band.
+9. ~~Phone ulta lagane par vision galat~~ Theek (2026-12-20, session (e)). **User ko haath se jaanchna hai:** Simulator mode OFF, Start, phone ko ek landscape se doosre mein ghumao, phir khada karo.
 
 ---
 
@@ -128,6 +128,14 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Next: ...
 - Blockers / questions: ...
 ```
+
+### 2026-12-20 (e) — Claude Code
+- Kiya: **phone kisi bhi landscape disha mein chalega.** Pehle vision ulti tasveer ko seedha nahi karti thi. Android 180° ghumne ki khabar app ko nahi deta, isliye disha gravity se (`sensors/PhoneTurn.kt`, 0.5 s tak tikna zaroori taaki jhatke se na badle). 180° → tasveer seedhi (`CameraFrame.upright()`). Phone khada (portrait) → vision UNTRUSTED, robot ruka, screen par "The phone is upright. Mount it sideways (landscape)."; **Manual drive bhi rukta hai** (asli robot par). Phone ghumaya jaaye to position, map aur goal saaf.
+- Tests: ulti tasveer wala test pehle fail dekha (69 vs 65 points), phir pass. App 567, 0 fail, 3 skip; simulator 68/68. Redmi + simulator: seedha 7.6 s, daayein 8.6 s, 0 takkar.
+- **Haath se ghumakar nahi jaancha:** phone mez par leta tha (tab camera ka apna rotation use hota hai).
+- APK `releases/andropi-sim-6/AndroPi-debug.apk` (Redmi mein yahi).
+- User se baat (faisla baaki): V2 se kya laana hai. Sujhav ka kram: flight recorder, mushkil simulator, calibration wizard, AI depth, baareek naksha + DWA, YOLO log naksha mein, ARCore (optional, fallback purana). Code "shuru karo" ke baad hi.
+- **Next:** user ka phone ghumane wala test; phir user ka faisla.
 
 ### 2026-12-20 (d) — Claude Code
 - Kiya: **ruk-ruk kar chalna** theek (user ki haan). Wajahein, ilaaj, naap: `reports/SMOOTH_DRIVE_2026-12-20.md`. Chitron wali samjhaish (browser mein kholo): `reports/ANDROPI_KAISE_KAAM_KARTA_HAI.html`.
