@@ -32,6 +32,11 @@ class RoverCommandSender(
     private val motionRefreshIntervalMs: Long = DEFAULT_MOTION_REFRESH_MS,
     /** TTL carried by each DRIVE frame; firmware clamps it to 100..1000 ms. */
     private val driveTtlMs: Int = BridgeCodec.DEFAULT_DRIVE_TTL_MS,
+    /**
+     * Lifetime of an automatic turn on the spot. The rover turns about 200 degrees a second; when the
+     * link hangs it must not go on for the whole [driveTtlMs]. Manual turning is not changed.
+     */
+    private val autoTurnTtlMs: Int = 150,
 ) {
     private val mutex = Mutex()
     private var sequenceNumber: Long = 1L
@@ -61,6 +66,9 @@ class RoverCommandSender(
         lastSentMotion = null
     }
 
+    private fun isAutoTurn(c: MotionCommand) = !c.emergencyStop && c.linearVelocityMps == 0.0f &&
+        c.angularVelocityRadS != 0.0f && !c.source.contains("MANUAL", ignoreCase = true)
+
     /**
      * Sends a validated [MotionCommand] across the transport with sequence number and timestamp.
      */
@@ -84,7 +92,7 @@ class RoverCommandSender(
                 lastSentCommand?.emergencyStop == command.emergencyStop &&
                 lastSentCommand?.linearVelocityMps == command.linearVelocityMps &&
                 lastSentCommand?.angularVelocityRadS == command.angularVelocityRadS
-            val window = if (isMotion) motionRefreshIntervalMs else heartbeatIntervalMs
+            val window = if (isAutoTurn(command)) minOf(motionRefreshIntervalMs, AUTO_TURN_REFRESH_MS) else if (isMotion) motionRefreshIntervalMs else heartbeatIntervalMs
 
             if (isIdentical && elapsed in 0 until window) {
                 return true
@@ -121,7 +129,7 @@ class RoverCommandSender(
             val json = BridgeCodec.encodeDrive(
                 linearMps = command.linearVelocityMps,
                 angularRadS = command.angularVelocityRadS,
-                ttlMs = driveTtlMs,
+                ttlMs = if (isAutoTurn(command)) minOf(driveTtlMs, autoTurnTtlMs) else driveTtlMs,
                 seq = sequenceNumber++,
                 timestampMs = nowMs,
             )
@@ -238,6 +246,8 @@ class RoverCommandSender(
     companion object {
         /** 150 ms with a 10 Hz nav tick => an identical DRIVE goes out every 2nd tick (<= ~200 ms). */
         const val DEFAULT_MOTION_REFRESH_MS = 150L
+        /** An automatic turn goes out on every 10 Hz tick, well inside its short lifetime. */
+        const val AUTO_TURN_REFRESH_MS = 90L
         const val MIN_TRACK_WIDTH_M = 0.08f
         const val MAX_TRACK_WIDTH_M = 0.60f
         const val MIN_PIVOT_PWM = 45

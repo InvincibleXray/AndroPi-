@@ -291,4 +291,19 @@ class DriveProtocolAndSenderTest {
             assertEquals("${setting.label} must still give PWM ${setting.targetPwm}", setting.targetPwm, firmwarePwm)
         }
     }
+
+    @Test
+    fun automaticTurnOnTheSpot_livesShortly_manualTurnAndDrivingAreUnchanged() = runBlocking {
+        fun ttl() = doc(mockTransport.sentRawLines.last()).f("ttl_ms").toInt()
+        val turn = MotionCommand(linearVelocityMps = 0f, angularVelocityRadS = 0.6f, source = "LOOK_AROUND")
+        sender.sendCommand(turn, nowMs = 1_000L)
+        assertEquals(150, ttl())
+        val sent = mockTransport.sentRawLines.size
+        sender.sendCommand(turn, nowMs = 1_100L)
+        assertEquals("refreshed on every tick", sent + 1, mockTransport.sentRawLines.size)
+        sender.sendCommand(turn.copy(source = "OPERATOR_MANUAL"), nowMs = 2_000L, force = true)
+        assertEquals(500, ttl())
+        sender.sendCommand(turn.copy(linearVelocityMps = 0.12f), nowMs = 3_000L)
+        assertEquals(500, ttl())
+    }
 }
