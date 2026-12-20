@@ -3,6 +3,8 @@ package io.github.invinciblexray.andropi.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,13 +24,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -137,8 +142,6 @@ fun ManualDriveCard(
     onSendCommand: (Float, Float) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Why the safety gate is holding the rover, or null when it may move. */
-    blockedReason: String? = null,
 ) {
     var speedTier by remember { mutableIntStateOf(1) } // 0 slow, 1 normal, 2 fast
     val linearSpeed = ManualSpeedSetting.fromTier(speedTier).linearVelocityMps
@@ -148,9 +151,9 @@ fun ManualDriveCard(
         else -> 0.50f
     }
     val cmd = lastCommand?.command
+    val pad = remember { DrivePadOwner() }
 
     AppCard(modifier = modifier, title = "Manual drive") {
-        blockedReason?.let { Banner(title = "Rover is held", text = it, tone = Tone.WARN) }
         SegmentedControl(
             options = listOf(0 to "Slow", 1 to "Normal", 2 to "Fast"),
             selected = speedTier,
@@ -161,13 +164,17 @@ fun ManualDriveCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Dimens.SpaceS),
         ) {
-            DriveButton(Icons.Filled.KeyboardArrowUp, "Forward", AppSuccess) { onSendCommand(linearSpeed, 0f) }
+            HoldDriveButton(Icons.Filled.KeyboardArrowUp, "Forward", AppSuccess, pad, onStop) { onSendCommand(linearSpeed, 0f) }
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceS)) {
-                DriveButton(Icons.AutoMirrored.Filled.RotateLeft, "Left", AppPrimary) { onSendCommand(0f, angularSpeed) }
-                DriveButton(Icons.Filled.Stop, "Stop", AppDanger, filled = true, onClick = onStop)
-                DriveButton(Icons.AutoMirrored.Filled.RotateRight, "Right", AppPrimary) { onSendCommand(0f, -angularSpeed) }
+                HoldDriveButton(Icons.AutoMirrored.Filled.RotateLeft, "Left", AppPrimary, pad, onStop) { onSendCommand(0f, angularSpeed) }
+                DriveButtonFace(
+                    Icons.Filled.Stop, "Stop", AppDanger, filled = true,
+                    modifier = Modifier.clickable(role = Role.Button) { pad.releaseAll(); onStop() },
+                )
+                HoldDriveButton(Icons.AutoMirrored.Filled.RotateRight, "Right", AppPrimary, pad, onStop) { onSendCommand(0f, -angularSpeed) }
             }
-            DriveButton(Icons.Filled.KeyboardArrowDown, "Reverse", AppAccent) { onSendCommand(-linearSpeed, 0f) }
+            HoldDriveButton(Icons.Filled.KeyboardArrowDown, "Reverse", AppAccent, pad, onStop) { onSendCommand(-linearSpeed, 0f) }
+            Text("Hold a button to drive. Let go to stop.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
         }
         MetricRow(
             label = "Command",
@@ -176,13 +183,84 @@ fun ManualDriveCard(
     }
 }
 
+/** The one press that drives. A second finger is ignored, and Stop ends a press that is still held. */
+internal class DrivePadOwner {
+    private var owner: Any? by mutableStateOf(null)
+
+    fun claim(press: Any): Boolean {
+        if (owner != null) return false
+        owner = press
+        return true
+    }
+
+    fun owns(press: Any): Boolean = owner === press
+
+    /** True when [press] was the one driving, so the rover has to be stopped. */
+    fun release(press: Any): Boolean {
+        if (owner !== press) return false
+        owner = null
+        return true
+    }
+
+    fun releaseAll() {
+        owner = null
+    }
+}
+
+/**
+ * Dead-man button: calls [onHold] again and again while a finger is on it and [onRelease] when it
+ * is lifted or the touch is cancelled (screen change, app in background). The navigator also stops
+ * the rover by itself when the repeats stop.
+ */
 @Composable
-private fun DriveButton(
+private fun HoldDriveButton(
     icon: ImageVector,
     label: String,
     color: Color,
-    filled: Boolean = false,
-    onClick: () -> Unit,
+    pad: DrivePadOwner,
+    onRelease: () -> Unit,
+    onHold: () -> Unit,
+) {
+    val hold by rememberUpdatedState(onHold)
+    val release by rememberUpdatedState(onRelease)
+    var pressed by remember { mutableStateOf(false) }
+    DriveButtonFace(
+        icon, label, color, filled = pressed,
+        modifier = Modifier.pointerInput(pad) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                val press = Any()
+                if (pad.claim(press)) {
+                    try {
+                        pressed = true
+                        while (pad.owns(press)) {
+                            hold()
+                            val event = withTimeoutOrNull(HOLD_REPEAT_MS) { awaitPointerEvent() } ?: continue
+                            // Consumed, so that a drifting finger does not scroll the page instead.
+                            event.changes.forEach { it.consume() }
+                            if (event.changes.none { it.id == down.id && it.pressed }) break
+                        }
+                    } finally {
+                        pressed = false
+                        if (pad.release(press)) release()
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** Repeat interval of a held drive button; must stay well below AndroPiViewModel.MANUAL_HOLD_MS. */
+private const val HOLD_REPEAT_MS = 150L
+
+@Composable
+private fun DriveButtonFace(
+    icon: ImageVector,
+    label: String,
+    color: Color,
+    filled: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = Modifier
@@ -190,7 +268,7 @@ private fun DriveButton(
             .clip(Shapes.Small)
             .background(if (filled) color else color.copy(alpha = 0.14f))
             .border(1.dp, color.copy(alpha = if (filled) 1f else 0.6f), Shapes.Small)
-            .clickable(role = Role.Button, onClick = onClick)
+            .then(modifier)
             .semantics { contentDescription = label },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

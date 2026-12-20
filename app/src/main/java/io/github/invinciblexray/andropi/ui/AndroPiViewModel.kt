@@ -371,16 +371,20 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
     _message.value = "Switched to ${mode.label}"
   }
 
+  /** A held drive button; it has to be called again before [MANUAL_HOLD_MS] or the rover stops. */
   fun sendManualCommand(linearMps: Float, angularRadS: Float) {
+    if (_roverMode.value == RobotMode.AUTONOMOUS_NAVIGATION) return
     val cmd = MotionCommand(
       linearVelocityMps = linearMps,
       angularVelocityRadS = angularRadS,
       source = "OPERATOR_MANUAL",
     )
-    controller.navigator.setManualCommand(cmd)
+    controller.navigator.setManualCommand(cmd, holdMs = MANUAL_HOLD_MS)
   }
 
   fun stopManualCommand() {
+    // A button let go while the mode changes: a STOP kept in the manual slot would mask Autonomous.
+    if (_roverMode.value == RobotMode.AUTONOMOUS_NAVIGATION) return controller.navigator.clearManualCommandForModeSwitch()
     controller.navigator.setManualCommand(
       MotionCommand.STOP.copy(source = "OPERATOR_MANUAL_STOP")
     )
@@ -506,6 +510,8 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   private companion object {
+    /** Dead-man time of the drive buttons (they repeat every 150 ms while held). */
+    const val MANUAL_HOLD_MS = 600L
     const val LOG_EXPORT_DIR = "logs"
     const val LOG_EXPORT_PREFIX = "robo_brain_log_"
     const val MAX_KEPT_LOG_EXPORTS = 5
