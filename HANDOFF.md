@@ -134,6 +134,13 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Blockers / questions: ...
 ```
 
+### 2026-12-22 (d) — Claude Code
+- User ka vichaar: **Cactus Mirage** (22 MB, Apache 2.0) kabhi-kabhi chale (nayi jagah, raasta band, button), har frame par nahi. Salah di: YOLO ke **saath**, uski jagah nahi. YOLO safety gate ko chalata hai aur lagataar chahiye; Mirage meter mein doori nahi deta, isliye kisi cell ko FREE nahi bana sakta aur motor/safety ka faisla nahi karega.
+- **Speed aur accuracy abhi nahi naapi.** Unke page par: 74 ms (Galaxy S26 NPU), 107 ms (CPU). Detection ka score ya YOLO se tulna unke padhe hue pages par nahi mili.
+- User ki haan se `mirage.cact` (21.6 MB) aur Android program `cactus` 4.2.2 download kiye (checksum theek; scratchpad mein, repo mein nahi). Program photo **nahi** leta, sirf text/awaaz. Photo ke liye `cactus_describe` hai: `libcactus.a` + NDK, ya wasm (`cactus.js` + `cactus.wasm`, ~1.5 MB).
+- App ka code nahi badla.
+- **Next:** wasm se naap (user ki haan chahiye), saath mein robot ki oonchai se li gayi asli photo.
+
 ### 2026-12-22 (c) — Claude Code
 - User: pehle kamiyan theek karo (dabbe ki jagah → khud naap sudhaarna → kamre ka naksha → AI depth agar zaroori lage). Rust conversion **baad mein, sirf user ke kehne par**. Sab local commit, **push nahi**.
 - **Dabba door kyun yaad rehta tha:** do galat maan-na. (1) App maanti thi lens dhure se 11 cm aage hai; simulator mein 2 cm hai. (2) App robot ko 35×45 cm maanti thi, simulator ka 28 cm hai. Ek galti doosri ko chhupa rahi thi. Ab dono Settings mein hain (**Lens ahead of the wheels**, **Rover width/length**); asli robot par naapkar bharna **zaroori** hai. Recorded drives par doori ki galti (6 drives, median): 9→2, −5→−3, 5→−1, 6→1, 10→7, 8→8 cm.
