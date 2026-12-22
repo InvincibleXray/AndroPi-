@@ -47,6 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
@@ -101,6 +102,7 @@ fun LocalMapView(
     activeGoal: io.github.invinciblexray.andropi.nav.model.LocalGoal? = null,
     activePath: io.github.invinciblexray.andropi.nav.planner.PlannedPath? = null,
     semanticObjects: List<WorldObject> = emptyList(),
+    things: List<io.github.invinciblexray.andropi.mapping.ThingMemory.Thing> = emptyList(),
     centerOnRover: Boolean = true,
     zoom: Float = 1.0f,
     onToggleCenter: () -> Unit = {},
@@ -112,6 +114,13 @@ fun LocalMapView(
     modifier: Modifier = Modifier,
 ) {
     var selectedCellInfo by remember { mutableStateOf<String?>(null) }
+    val thingPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = 22f
+            isAntiAlias = true
+        }
+    }
 
     // The detector must outlive recomposition: restarting it for every camera picture cancels taps in progress.
     val currentOnTap by rememberUpdatedState<(Offset, IntSize) -> Unit> { tapOffset, size ->
@@ -380,6 +389,18 @@ fun LocalMapView(
             }
 
             // 9. Draw Semantic Objects Overlay (Phase 6C)
+            // Recognised things it remembers, also while they are out of view.
+            things.forEach { thing ->
+                val at = mapToScreen(thing.xM, thing.yM)
+                drawCircle(
+                    color = AppAccent.copy(alpha = 0.6f),
+                    radius = (thing.widthM / 2 * scalePxPerM).coerceAtLeast(5f),
+                    center = at,
+                    style = Stroke(width = 1.5f),
+                )
+                drawContext.canvas.nativeCanvas.drawText(thing.label, at.x + 8f, at.y - 8f, thingPaint)
+            }
+
             if (semanticObjects.isNotEmpty()) {
                 semanticObjects.forEach { obj ->
                     val targetMapPos: Pair<Float, Float>? = when {

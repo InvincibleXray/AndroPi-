@@ -91,6 +91,8 @@ fun DriveScreen(
     val lastCommand by viewModel.lastArbitratedCommand.collectAsState()
     val safetyVerdict by viewModel.lastSafetyVerdict.collectAsState()
     val semanticObjects by viewModel.semanticObjects.collectAsState()
+    val things by viewModel.things.collectAsState()
+    val followStatus by viewModel.followStatus.collectAsState()
     val roverMode by viewModel.roverMode.collectAsState()
     val showCameraPip by viewModel.showCameraPip.collectAsState()
     val trackedObjects by viewModel.trackedObjects.collectAsState()
@@ -123,6 +125,7 @@ fun DriveScreen(
                 activeGoal = activeGoal,
                 activePath = activePath,
                 semanticObjects = semanticObjects,
+                things = things,
                 centerOnRover = centerOnRover,
                 zoom = zoom,
                 showPip = showCameraPip,
@@ -202,7 +205,7 @@ fun DriveScreen(
                     onSelect = { viewModel.setRoverMode(it) },
                 )
                 Text(
-                    "Follow target, path corridor and exploration are not available yet.",
+                    "Path corridor and exploration are not available yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted,
                 )
@@ -222,6 +225,10 @@ fun DriveScreen(
                         )
                     },
                     onClearGoal = { viewModel.clearLocalGoal() },
+                    followStatus = followStatus,
+                    onFollow = { viewModel.startFollowing() },
+                    onStopFollowing = { viewModel.stopFollowing() },
+                    onReturnHome = { viewModel.returnHome() },
                 )
             } else {
                 ManualDriveCard(

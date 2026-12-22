@@ -78,6 +78,16 @@ class AndroPiController(private val appContext: Context) {
   private val _semanticObjects = MutableStateFlow<List<io.github.invinciblexray.andropi.nav.model.WorldObject>>(emptyList())
   val semanticObjects: StateFlow<List<io.github.invinciblexray.andropi.nav.model.WorldObject>> = _semanticObjects.asStateFlow()
 
+  private val followMe = io.github.invinciblexray.andropi.nav.FollowMe()
+  /** What following a person does right now, or null when it is off. */
+  private val _followStatus = MutableStateFlow<String?>(null)
+  val followStatus: StateFlow<String?> = _followStatus.asStateFlow()
+
+  /** Recognised things, remembered where they were seen. */
+  private val thingMemory = io.github.invinciblexray.andropi.mapping.ThingMemory()
+  private val _things = MutableStateFlow<List<io.github.invinciblexray.andropi.mapping.ThingMemory.Thing>>(emptyList())
+  val things: StateFlow<List<io.github.invinciblexray.andropi.mapping.ThingMemory.Thing>> = _things.asStateFlow()
+
   // Subsystems
   private val imu = ImuSensor(appContext)
   private val location = LocationSource(appContext)
@@ -646,7 +656,9 @@ class AndroPiController(private val appContext: Context) {
 
   /** Forgets position, map and goal. The rover stands still until new pictures arrive. */
   private fun resetVision(reason: String) {
+    stopFollowing()
     navigator.clearGoal()
+    thingMemory.clear()
     synchronized(visionLock) {
       geometricVisionPipeline.reset()
       localizer.resetOrigin()
@@ -669,7 +681,9 @@ class AndroPiController(private val appContext: Context) {
 
   /** Operator "Reset": the current place becomes the map origin. */
   fun resetLocalizationAndMap() {
+    stopFollowing()
     navigator.clearGoal()
+    thingMemory.clear()
     synchronized(visionLock) {
       localizer.resetOrigin()
       spatialMapper.clear()
@@ -1350,6 +1364,56 @@ class AndroPiController(private val appContext: Context) {
       }
   }
 
+  /** Operator's "Follow me". Returns why it cannot, or null when it started. */
+  fun startFollowing(): String? {
+    if (_status.value.simulatorMode) return "Follow me needs the phone's own camera; the simulator shows no people to recognise."
+    if (!_status.value.running) return "Press Start first."
+    if (!_settings.value.phonePerceptionEnabled || detector == null) return "Turn on detection on the phone in Settings first."
+    if (navigator.stateMachine.currentState == io.github.invinciblexray.andropi.nav.state.NavigationState.ESTOP) return "Clear the emergency stop first."
+    navigator.clearGoal()
+    followMe.start()
+    _followStatus.value = "Looking for a person to follow"
+    return null
+  }
+
+  fun stopFollowing() {
+    if (!followMe.isActive) return
+    followMe.stop()
+    _followStatus.value = null
+    navigator.clearGoal()
+  }
+
+  /** Only moves the goal; planner, arbiter and safety gate decide about every command as always. */
+  private fun followStep(worldModel: io.github.invinciblexray.andropi.nav.model.NavigationWorldModel, nowMs: Long) {
+    if (!followMe.isActive) return
+    val nav = navigator.stateMachine.snapshot.value
+    val gaveUp = nav.state == io.github.invinciblexray.andropi.nav.state.NavigationState.ESTOP ||
+      nav.state == io.github.invinciblexray.andropi.nav.state.NavigationState.LINK_LOST ||
+      (navigator.activeGoal.value == null && nav.state == io.github.invinciblexray.andropi.nav.state.NavigationState.LOCALIZATION_LOST)
+    if (gaveUp) {
+      stopFollowing()
+      logbook.warn(TAG, "Follow me ended: ${nav.reason}")
+      return
+    }
+    when (val step = followMe.step(worldModel.semanticObjects, worldModel.pose, nowMs)) {
+      is io.github.invinciblexray.andropi.nav.FollowMe.Step.GoTo -> {
+        val res = navigator.moveGoal(step.goal, worldModel, nowMs)
+        _followStatus.value = if (res.isValid) "Following" else "Cannot go there: ${res.reason}"
+        if (!res.isValid) navigator.clearGoal("Follow me: ${res.reason}")
+      }
+      io.github.invinciblexray.andropi.nav.FollowMe.Step.KeepGoal -> Unit
+      is io.github.invinciblexray.andropi.nav.FollowMe.Step.Wait -> {
+        _followStatus.value = step.reason
+        if (navigator.activeGoal.value != null) navigator.clearGoal(step.reason)
+      }
+      is io.github.invinciblexray.andropi.nav.FollowMe.Step.GaveUp -> {
+        _followStatus.value = null
+        navigator.clearGoal(step.reason)
+        logbook.warn(TAG, "Follow me ended: ${step.reason}")
+      }
+    }
+  }
+
   private fun startNavigationLoop() {
     navJob?.cancel()
     navJob = scope.launch {
@@ -1372,6 +1436,13 @@ class AndroPiController(private val appContext: Context) {
           nowMs = now,
         )
 
+        // Whatever goes wrong with these hints, the loop that carries every stop goes on.
+        val hints = runCatching {
+          thingMemory.add(semantic)
+          _things.value = thingMemory.things(now)
+          thingMemory.hints(now)
+        }.getOrDefault(emptyList())
+
         val worldModel = io.github.invinciblexray.andropi.nav.model.NavigationWorldModel(
           // Steer by where the rover points now, not by where it pointed when the picture was taken.
           // Without a gyro the loop must go on: it also carries every stop.
@@ -1381,7 +1452,7 @@ class AndroPiController(private val appContext: Context) {
             }.getOrNull(),
           ),
           // Planner works on a consistent copy; the camera thread keeps writing the live map.
-          spatialMap = spatialMapper.spatialMap.snapshot(),
+          spatialMap = spatialMapper.spatialMap.snapshot().also { it.earlierPoints += hints },
           mapSummary = spatialMapper.mapStateFlow.value,
           geometryTrust = geo?.geometryTrust ?: io.github.invinciblexray.andropi.vision.GeometryTrustLevel.UNTRUSTED,
           motionState = geo?.motionState ?: io.github.invinciblexray.andropi.vision.MotionState.UNKNOWN,
@@ -1405,6 +1476,8 @@ class AndroPiController(private val appContext: Context) {
 
         _worldModel.value = worldModel
         _semanticObjects.value = semantic
+        // A mistake in following must never stop this loop: it also carries every stop.
+        runCatching { followStep(worldModel, now) }.onFailure { runCatching { stopFollowing() } }
 
         val currentStatus = _status.value
         val latestTransportTelemetry = activeManager?.latestTelemetry

@@ -282,7 +282,20 @@ class AutonomousNavigator(
         lastForwardSentMs = null
     }
 
-    fun clearGoal() {
+    /**
+     * The goal of a drive that is under way moves with what it follows. Unlike [setGoal] this forgets nothing
+     * of the drive: above all not that the pose has stopped advancing.
+     */
+    fun moveGoal(goal: LocalGoal, worldModel: NavigationWorldModel, nowMs: Long = System.currentTimeMillis()): GoalValidationResult {
+        if (_activeGoal.value == null) return setGoal(goal, worldModel, nowMs)
+        val validation = GoalValidator.validate(goal, worldModel)
+        if (!validation.isValid) return validation
+        _activeGoal.value = goal
+        _activePath.value = planWithFrontierFallback(worldModel, goal).path
+        return validation
+    }
+
+    fun clearGoal(reason: String = "Goal cleared by operator") {
         _activeGoal.value = null
         _activePath.value = null
         resetStallWindow()
@@ -290,7 +303,7 @@ class AutonomousNavigator(
             stateMachine.currentState == NavigationState.AVOIDING ||
             stateMachine.currentState == NavigationState.SLOWING
         ) {
-            stateMachine.transition(NavigationState.IDLE, "Goal cleared by operator")
+            stateMachine.transition(NavigationState.IDLE, reason)
         }
     }
 

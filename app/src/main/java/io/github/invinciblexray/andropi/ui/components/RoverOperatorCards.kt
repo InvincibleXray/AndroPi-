@@ -291,6 +291,10 @@ fun AutonomousNavCard(
     lastCommand: ArbitratedCommand?,
     onSetGoalAhead: () -> Unit,
     onClearGoal: () -> Unit,
+    followStatus: String?,
+    onFollow: () -> Unit,
+    onStopFollowing: () -> Unit,
+    onReturnHome: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state = navigationState?.state ?: NavigationState.IDLE
@@ -318,11 +322,22 @@ fun AutonomousNavCard(
         lastCommand?.command?.let {
             MetricRow("Command", f("v %+.2f  ω %+.2f", it.linearVelocityMps, it.angularVelocityRadS))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceS)) {
-            if (hasGoal) {
-                SecondaryButton("Clear goal", onClearGoal, Modifier.weight(1f))
-            } else {
-                PrimaryButton("Goal 1.5 m ahead", onSetGoalAhead, Modifier.weight(1f))
+        if (followStatus != null) {
+            MetricRow("Follow me", followStatus)
+            SecondaryButton("Stop following", onStopFollowing, Modifier.fillMaxWidth())
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceS)) {
+                if (hasGoal) {
+                    SecondaryButton("Clear goal", onClearGoal, Modifier.weight(1f))
+                } else {
+                    PrimaryButton("Goal 1.5 m ahead", onSetGoalAhead, Modifier.weight(1f))
+                }
+            }
+            if (!hasGoal) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceS)) {
+                    SecondaryButton("Follow me", onFollow, Modifier.weight(1f))
+                    SecondaryButton("Return home", onReturnHome, Modifier.weight(1f))
+                }
             }
         }
     }

@@ -194,7 +194,23 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
     _message.value = "Localization origin and local map reset"
   }
 
+  val followStatus = controller.followStatus
+  val things = controller.things
+
+  fun startFollowing() {
+    _message.value = controller.startFollowing() ?: "Following: walk slowly, 1 to 2 m ahead of the phone"
+  }
+
+  fun stopFollowing() {
+    controller.stopFollowing()
+    _message.value = "Stopped following"
+  }
+
+  /** Back to where the map started. */
+  fun returnHome() = setLocalGoal(0f, 0f)
+
   fun setLocalGoal(xM: Float, yM: Float) {
+    controller.stopFollowing()
     val status = controller.status.value
     if (status.simulatorMode) {
       val problem = if (status.running) controller.simCamera.state.value.problem() else "Press Start first."
@@ -224,6 +240,7 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun clearLocalGoal() {
+    controller.stopFollowing()
     controller.navigator.clearGoal()
     _message.value = "Local goal cleared"
   }
@@ -360,6 +377,7 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
   fun setRoverMode(mode: RobotMode) {
     if (_roverMode.value == mode) return
     val prevMode = _roverMode.value
+    controller.stopFollowing()
     _roverMode.value = mode
     if (prevMode == RobotMode.AUTONOMOUS_NAVIGATION) {
       controller.navigator.clearGoal()
