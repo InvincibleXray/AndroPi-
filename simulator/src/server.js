@@ -194,6 +194,7 @@ export async function startServer({
       w: snap.w,
       fwdAccel: simulator.fwdAccel(),
       cam: snap.cam,
+      mount: snap.mount,
     };
     const last = snapshotRing[snapshotRing.length - 1];
     if (last && last.run === entry.run && last.t === entry.t) {
@@ -251,6 +252,11 @@ export async function startServer({
       case 'condition': {
         if (typeof body.id !== 'string' || typeof body.value !== 'boolean') return false;
         const done = simulator.setCondition(body.id, body.value);
+        recordSnapshot();
+        return done;
+      }
+      case 'mount': {
+        const done = simulator.setMount(body.heightM, body.pitchDeg);
         recordSnapshot();
         return done;
       }

@@ -18,7 +18,7 @@ const BLUR_STEP_PX = 4; // further apart, thin things would show as separate str
 const MAX_BLUR_STEPS = 32;
 const FOCAL_PX = CAM_WIDTH / 2 / Math.tan(THREE.MathUtils.degToRad(CAM_HFOV_DEG / 2));
 /** How far the floor at the lower edge of the picture moves when the camera moves one metre. */
-const FLOOR_PX_PER_M = (CAM_HEIGHT / 2) ** 2 / (FOCAL_PX * CAM_HEIGHT_M);
+const floorPxPerM = (heightM) => (CAM_HEIGHT / 2) ** 2 / (FOCAL_PX * heightM);
 const DARK_EXPOSURE = 0.16;
 const DARK_NOISE = 7; // standard deviation, in steps of 0..255
 
@@ -117,7 +117,7 @@ export function createEyeCamera(scene, { canvasHost, statusEl } = {}) {
   /** Enough steps that nothing jumps more than a few pixels from one to the next. */
   function blurSteps(snap, cam, exposure) {
     const turn = Math.abs(snap.w) + THREE.MathUtils.degToRad(Math.abs(cam.pitchRateDps || 0) + Math.abs(cam.rollRateDps || 0));
-    const px = exposure * (turn * FOCAL_PX + Math.abs(snap.v) * FLOOR_PX_PER_M);
+    const px = exposure * (turn * FOCAL_PX + Math.abs(snap.v) * floorPxPerM(mount.heightM));
     return Math.min(MAX_BLUR_STEPS, 1 + Math.ceil(px / BLUR_STEP_PX));
   }
 
@@ -163,9 +163,13 @@ export function createEyeCamera(scene, { canvasHost, statusEl } = {}) {
     DARK_NOISE * Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random())
   );
 
+  /** Where the phone sits; the tilt is positive looking down. */
+  let mount = { heightM: CAM_HEIGHT_M, pitchDeg: 0 };
+
   /** Draws what the camera sees in this snapshot; returns the canvas that holds the picture. */
   function renderSnapshot(snap) {
     const on = snap.conditions || {};
+    mount = snap.mount || mount;
     renderer.toneMappingExposure = on.dark ? DARK_EXPOSURE : 1.05;
     background = on.dark ? EYE_BACKGROUND_DARK : EYE_BACKGROUND;
     const cam = snap.cam || {};
@@ -196,12 +200,13 @@ export function createEyeCamera(scene, { canvasHost, statusEl } = {}) {
     const px = pose.x + cos * CAM_FORWARD_OFFSET;
     const pz = -pose.y - sin * CAM_FORWARD_OFFSET;
 
-    // Exact horizontal optical axis unless the rover shakes
-    const height = CAM_HEIGHT_M + (cam?.upM || 0);
+    // Horizontal optical axis unless the phone is mounted tilted or the rover shakes
+    const height = mount.heightM + (cam?.upM || 0);
     camera.up.set(0, 1, 0);
     camera.position.set(px, height, pz);
     camera.lookAt(px + cos * 2.0, height, pz - sin * 2.0);
-    if (cam?.pitchDeg) camera.rotateX(-THREE.MathUtils.degToRad(cam.pitchDeg));
+    const pitchDeg = mount.pitchDeg + (cam?.pitchDeg || 0);
+    if (pitchDeg) camera.rotateX(-THREE.MathUtils.degToRad(pitchDeg));
     if (cam?.rollDeg) camera.rotateZ(-THREE.MathUtils.degToRad(cam.rollDeg));
 
     const prevBackground = scene.background;

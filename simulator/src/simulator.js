@@ -1,4 +1,5 @@
 import { buildBelief, parseBelief } from './belief.js';
+import { CAM_HEIGHT_M, MOUNT_LIMITS, MOUNT_PITCH_DEG } from './cameraLink.js';
 import { CONDITION_IDS, Person, shakeAt, STILL } from './conditions.js';
 import { FirmwareSim } from './firmware.js';
 import { hitsObstacle, RoverPhysics, ROBOT } from './physics.js';
@@ -44,6 +45,7 @@ export class Simulator {
     this._app = { connected: false, remote: null };
     this._faults = { us_front: false, tof_front: false, enc: false, imu_ext: false };
     this._conditions = Object.fromEntries(CONDITION_IDS.map((id) => [id, false]));
+    this._mount = { heightM: CAM_HEIGHT_M, pitchDeg: MOUNT_PITCH_DEG };
     this._person = null;
     this._commands = [];
     this._cmdBuffer = '';
@@ -266,7 +268,16 @@ export class Simulator {
         this._person = null;
       }
     }
+    if (id === 'boMotors') this.physics.boMotors = Boolean(on);
     this._conditions[id] = Boolean(on);
+    return true;
+  }
+
+  /** Where the phone sits on the rover. The app is told, as if its settings were right. */
+  setMount(heightM, pitchDeg) {
+    const inside = (v, [lo, hi]) => Number.isFinite(v) && v >= lo && v <= hi;
+    if (!inside(heightM, MOUNT_LIMITS.heightM) || !inside(pitchDeg, MOUNT_LIMITS.pitchDeg)) return false;
+    this._mount = { heightM, pitchDeg };
     return true;
   }
 
@@ -353,6 +364,7 @@ export class Simulator {
       faults: { ...this._faults },
       conditions: { ...this._conditions },
       cam: this._conditions.shake ? shakeAt(Math.trunc(this.now), this.physics.v, this.physics.w) : STILL,
+      mount: { ...this._mount },
       personWalking: Boolean(this._person?.walking),
       commands: this._commands.map((c) => ({ ...c })),
       addresses: [...this.addresses],

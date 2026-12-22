@@ -7,6 +7,8 @@ export const HFOV_DEG = 68;
 export const VFOV_DEG = 53.69;
 export const CAM_HEIGHT_M = 0.2;
 export const MOUNT_PITCH_DEG = 0;
+/** Where a phone can sit on a small rover. The tilt is positive looking down. */
+export const MOUNT_LIMITS = Object.freeze({ heightM: [0.08, 0.5], pitchDeg: [-10, 30] });
 
 export const MAX_CAMERA_BACKLOG = 400 * 1024;
 export const MAX_LINE_BYTES = 64 * 1024;
@@ -161,8 +163,8 @@ export function createCameraLink({ getRun, getGyro, isBlocked, onConnect, onDisc
       len: jpegBuf.length,
       hfov_deg: HFOV_DEG,
       vfov_deg: VFOV_DEG,
-      cam_height_m: CAM_HEIGHT_M,
-      mount_pitch_deg: MOUNT_PITCH_DEG,
+      cam_height_m: snap.mount?.heightM ?? CAM_HEIGHT_M,
+      mount_pitch_deg: snap.mount?.pitchDeg ?? MOUNT_PITCH_DEG,
       yaw_rate_dps: snap.w * RAD_TO_DEG,
       // A phone gyro runs at ~200 Hz: its samples added up give the turn also between pictures.
       gyro_yaw_deg: snap.pose.theta * RAD_TO_DEG,

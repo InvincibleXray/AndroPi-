@@ -12,6 +12,31 @@ export const ROBOT = Object.freeze({
   minRangeM: 0.02,
 });
 
+/** Duty 0..255 to wheel speed in m/s, straight through zero: what the clean simulator drives. */
+const IDEAL_MOTOR = Object.freeze({ speed: (duty) => (duty / 255) * ROBOT.maxSpeed, tau: ROBOT.motorTau });
+
+/**
+ * A yellow BO ("TT") gear motor 1:48 with a 65 mm wheel at 6 V: 200 rpm without load, +/-10 % from
+ * one motor to the next (vendor data), so 0.68 m/s. The rest is an estimate, not measured: 10 % lost
+ * under the weight of the rover, and friction it only overcomes from START_DUTY on; once it turns it
+ * keeps turning down to KEEP_DUTY.
+ */
+export const BO_MOTOR = Object.freeze({
+  topSpeed: 0.68 * 0.9,
+  gainL: 1.05,
+  gainR: 0.95,
+  startDuty: 70,
+  keepDuty: 50,
+  zeroDuty: 35,
+  tau: 0.12,
+});
+
+function boSpeed(duty, turning, gain) {
+  const d = Math.abs(duty);
+  if (d < (turning ? BO_MOTOR.keepDuty : BO_MOTOR.startDuty)) return 0;
+  return Math.sign(duty) * gain * BO_MOTOR.topSpeed * (d - BO_MOTOR.zeroDuty) / (255 - BO_MOTOR.zeroDuty);
+}
+
 const MAX_SUBSTEP_S = 0.005;
 const STOP_SNAP_MPS = 0.005;
 const US_HALF_CONE_RAD = (12 * Math.PI) / 180;
@@ -88,6 +113,8 @@ function toTicks(floatTicks) {
 export class RoverPhysics {
   constructor(world) {
     this.world = world;
+    /** true: two BO gear motors in place of ideal ones. */
+    this.boMotors = false;
     this._ticksL = 0;
     this._ticksR = 0;
     this.encL = 0;
@@ -113,19 +140,18 @@ export class RoverPhysics {
     if (!(dtS > 0) || !Number.isFinite(dtS)) return;
     const dL = clamp(dutyL, -255, 255);
     const dR = clamp(dutyR, -255, 255);
-    const targetL = (dL / 255) * ROBOT.maxSpeed;
-    const targetR = (dR / 255) * ROBOT.maxSpeed;
-
     const steps = Math.ceil(dtS / MAX_SUBSTEP_S);
     const h = dtS / steps;
-    const alpha = 1 - Math.exp(-h / ROBOT.motorTau);
+    const alpha = 1 - Math.exp(-h / (this.boMotors ? BO_MOTOR.tau : IDEAL_MOTOR.tau));
     let anyBlocked = false;
 
     for (let i = 0; i < steps; i++) {
+      const targetL = this.boMotors ? boSpeed(dL, this._vL * dL > 0, BO_MOTOR.gainL) : IDEAL_MOTOR.speed(dL);
+      const targetR = this.boMotors ? boSpeed(dR, this._vR * dR > 0, BO_MOTOR.gainR) : IDEAL_MOTOR.speed(dR);
       this._vL += (targetL - this._vL) * alpha;
       this._vR += (targetR - this._vR) * alpha;
-      if (dL === 0 && Math.abs(this._vL) < STOP_SNAP_MPS) this._vL = 0;
-      if (dR === 0 && Math.abs(this._vR) < STOP_SNAP_MPS) this._vR = 0;
+      if (targetL === 0 && Math.abs(this._vL) < STOP_SNAP_MPS) this._vL = 0;
+      if (targetR === 0 && Math.abs(this._vR) < STOP_SNAP_MPS) this._vR = 0;
 
       const v = (this._vL + this._vR) / 2;
       const w = (this._vR - this._vL) / ROBOT.trackWidth;

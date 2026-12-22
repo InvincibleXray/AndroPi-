@@ -1,5 +1,5 @@
 /** Real-world trouble the clean simulator leaves out. Each one can be switched on by itself. */
-export const CONDITION_IDS = Object.freeze(['blur', 'shake', 'plainFloor', 'dark', 'person']);
+export const CONDITION_IDS = Object.freeze(['blur', 'shake', 'plainFloor', 'dark', 'person', 'boMotors']);
 
 const TAU = 2 * Math.PI;
 

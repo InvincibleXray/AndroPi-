@@ -56,6 +56,8 @@ const els = {
   valMapOcc: document.getElementById('val-map-occ'),
   valMapFree: document.getElementById('val-map-free'),
   conditionList: document.getElementById('condition-list'),
+  mountHeight: document.getElementById('mount-height'),
+  mountTilt: document.getElementById('mount-tilt'),
   sensorList: document.getElementById('sensor-list'),
   cmdList: document.getElementById('cmd-list'),
 };
@@ -80,6 +82,7 @@ const CONDITIONS = [
   ['plainFloor', 'Plain floor', 'One colour without tiles or pattern'],
   ['dark', 'Dark room', 'Little light: dark and grainy picture'],
   ['person', 'Walking person', 'Walks across the way ahead and stops in front of the rover'],
+  ['boMotors', 'BO motors', 'Cheap gear motors: one wheel faster, no slow driving, less speed'],
 ];
 const conditionButtons = new Map();
 for (const [id, label, title] of CONDITIONS) {
@@ -106,6 +109,14 @@ allOff.addEventListener('click', () => {
   }
 });
 els.conditionList.appendChild(allOff);
+
+// Where the phone sits on the rover
+for (const input of [els.mountHeight, els.mountTilt]) {
+  input.addEventListener('change', () => {
+    if (!els.mountHeight.checkValidity() || !els.mountTilt.checkValidity()) return;
+    sendAction({ action: 'mount', heightM: els.mountHeight.valueAsNumber / 100, pitchDeg: els.mountTilt.valueAsNumber }, 'Camera position');
+  });
+}
 
 // Build static sensor rows once so focus stays intact during 20 Hz updates
 const sensorRows = new Map();
@@ -396,6 +407,11 @@ function renderSnapshot(snap) {
     const on = Boolean(snap.conditions?.[id]);
     btn.classList.toggle('is-active', on);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  if (snap.mount) {
+    if (document.activeElement !== els.mountHeight) els.mountHeight.value = Math.round(snap.mount.heightM * 100);
+    if (document.activeElement !== els.mountTilt) els.mountTilt.value = snap.mount.pitchDeg;
   }
 
   // Link status

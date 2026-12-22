@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONDITION_IDS, shakeAt } from '../src/conditions.js';
 import { Simulator } from '../src/simulator.js';
+import { BO_MOTOR, RoverPhysics } from '../src/physics.js';
+import { createWorld } from '../src/world.js';
 import { startServer } from '../src/server.js';
 
 const person = (s) => s.snapshot().world.obstacles.find((o) => o.id === 'person');
@@ -44,6 +46,31 @@ test('the phone rocks only while the rover moves, by about a degree at most', ()
   const a = shakeAt(1000, 0.3, 0);
   const b = shakeAt(1001, 0.3, 0);
   assert.ok(Math.abs((b.pitchDeg - a.pitchDeg) / 0.001 - a.pitchRateDps) < 2);
+});
+
+test('BO motors: no slow start, one wheel faster, slower than ideal ones', () => {
+  const drive = (dutyL, dutyR, seconds, p = new RoverPhysics(createWorld())) => {
+    p.boMotors = true;
+    for (let i = 0; i < seconds * 200; i++) p.step(0.005, dutyL, dutyR);
+    return p;
+  };
+  assert.equal(drive(BO_MOTOR.startDuty - 1, BO_MOTOR.startDuty - 1, 1).v, 0, 'too weak to start');
+  const slow = drive(100, 100, 1);
+  assert.ok(slow.v > 0.1 && slow.v < 100 / 255);
+  assert.ok(slow.w < 0, 'left wheel is faster: it drifts to the right');
+  assert.ok(drive(60, 60, 1, slow).v > 0, 'keeps turning below the start duty');
+  assert.equal(drive(40, 40, 1, slow).v, 0, 'and stops completely below that');
+  assert.ok(drive(-120, -120, 1).v < -0.1);
+});
+
+test('camera height and tilt: told to the page, kept over a reset, checked', () => {
+  const s = new Simulator();
+  assert.deepEqual(s.snapshot().mount, { heightM: 0.2, pitchDeg: 0 });
+  assert.equal(s.setMount(0.12, 15), true);
+  s.reset();
+  assert.deepEqual(s.snapshot().mount, { heightM: 0.12, pitchDeg: 15 });
+  for (const [h, p] of [[0.01, 0], [0.2, 60], ['0.2', 0], [NaN, 0], [0.2, undefined]]) assert.equal(s.setMount(h, p), false);
+  assert.deepEqual(s.snapshot().mount, { heightM: 0.12, pitchDeg: 15 });
 });
 
 test('the person crosses the way ahead again and again, and the ultrasonic sees it', () => {
