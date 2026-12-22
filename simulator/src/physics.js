@@ -21,7 +21,7 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-function hitsObstacle(x, y, r, o) {
+export function hitsObstacle(x, y, r, o) {
   if (o.kind === 'cylinder') {
     const dx = x - o.x;
     const dy = y - o.y;

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
@@ -181,8 +182,10 @@ export async function startServer({
   });
   simulator.appStatsProvider = () => cameraLink.stats();
 
+  /** Changes with every start: a page from an earlier start runs old code and must load again. */
+  const boot = randomUUID();
   const recordSnapshot = () => {
-    const snap = simulator.snapshot();
+    const snap = { ...simulator.snapshot(), boot };
     const entry = {
       run: snap.run,
       t: snap.t,
@@ -190,6 +193,7 @@ export async function startServer({
       v: snap.v,
       w: snap.w,
       fwdAccel: simulator.fwdAccel(),
+      cam: snap.cam,
     };
     const last = snapshotRing[snapshotRing.length - 1];
     if (last && last.run === entry.run && last.t === entry.t) {
@@ -244,6 +248,12 @@ export async function startServer({
         if (typeof body.id !== 'string' || !VALID_FAULTS.has(body.id)) return false;
         if (typeof body.value !== 'boolean') return false;
         return simulator.setFault(body.id, body.value);
+      case 'condition': {
+        if (typeof body.id !== 'string' || typeof body.value !== 'boolean') return false;
+        const done = simulator.setCondition(body.id, body.value);
+        recordSnapshot();
+        return done;
+      }
       default:
         return false;
     }
@@ -322,6 +332,10 @@ export async function startServer({
     }
     if (body.length < 2 || body[0] !== 0xff || body[1] !== 0xd8) {
       sendStatus(res, 400, 'Body must be JPEG');
+      return;
+    }
+    if (params.get('boot') !== boot) {
+      sendStatus(res, 409, 'This page is out of date. Reload it.');
       return;
     }
     if (run !== simulator.run) {

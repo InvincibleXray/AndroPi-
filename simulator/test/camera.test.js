@@ -78,8 +78,11 @@ const action = (port, o) =>
     headers: { 'content-type': 'application/json' },
   });
 
-const postEye = (port, t, run, body, headers = { 'content-type': 'image/jpeg' }) =>
-  request(port, `/eye?t=${t}&run=${run}`, { method: 'POST', body, headers });
+// The page of this very start of the simulator: it knows the boot id from the snapshots.
+const postEye = async (port, t, run, body, headers = { 'content-type': 'image/jpeg' }, boot = undefined) => {
+  const id = boot ?? (await firstSnapshot(port)).boot;
+  return request(port, `/eye?t=${t}&run=${run}&boot=${id}`, { method: 'POST', body, headers });
+};
 
 const firstSnapshot = (port) =>
   new Promise((res) => {
@@ -341,4 +344,27 @@ test('gyro lines come also without pictures and follow the rover', async (t) => 
   assert.ok(b.t_ms > a.t_ms);
   const snap = await firstSnapshot(s.httpPort);
   assert.ok(Math.abs(b.gyro_yaw_deg - (snap.pose.theta * 180) / Math.PI) < 1e-6);
+});
+
+test('a page from before a restart cannot send its pictures', async (t) => {
+  const s = await start(t);
+  const c = await connectCam(s.cameraPort);
+  t.after(() => c.s.destroy());
+  const snap = await firstSnapshot(s.httpPort);
+  const old = await postEye(s.httpPort, snap.t, snap.run, makeJpeg(0x33), undefined, 'another-start');
+  assert.equal(old.status, 409);
+  assert.equal(c.frames().length, 0);
+  assert.equal((await postEye(s.httpPort, snap.t, snap.run, makeJpeg(0x34))).status, 204);
+  await until(() => c.frames().length === 1);
+});
+
+test('a shaking camera reports its tilt with the picture', async (t) => {
+  const s = await start(t);
+  const c = await connectCam(s.cameraPort);
+  t.after(() => c.s.destroy());
+  await action(s.httpPort, { action: 'condition', id: 'shake', value: true });
+  const snap = await firstSnapshot(s.httpPort);
+  assert.equal((await postEye(s.httpPort, snap.t, snap.run, makeJpeg(0x35))).status, 204);
+  await until(() => c.frames().length === 1);
+  assert.equal(c.frames()[0].header.pitch_deg, snap.cam.pitchDeg);
 });

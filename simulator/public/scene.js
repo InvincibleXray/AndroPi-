@@ -78,12 +78,16 @@ function styleForObstacle(obs) {
   return { color: 0x9aa6b2, tex: 'panel', variant: 0 };
 }
 
+const PERSON_ID = 'person';
+const PLAIN_FLOOR = 0x8d8a84;
+
 function worldSignature(world) {
   if (!world) return '';
   const obs = Array.isArray(world.obstacles) ? world.obstacles : [];
   let sig = `${world.width}|${world.depth}|${obs.length}`;
   for (let i = 0; i < obs.length; i += 1) {
     const o = obs[i];
+    if (o.id === PERSON_ID) continue; // moves all the time, has its own mesh
     sig += `;${o.id}:${o.kind}:${o.label}:${o.x}:${o.y}:${o.w ?? ''}:${o.d ?? ''}:${o.r ?? ''}:${o.h}`;
   }
   return sig;
@@ -315,6 +319,7 @@ export function createScene(container) {
     const obs = Array.isArray(world.obstacles) ? world.obstacles : [];
     for (let i = 0; i < obs.length; i += 1) {
       const o = obs[i];
+      if (o.id === PERSON_ID) continue;
       const h = Math.max(0.05, Number(o.h) || 0.3);
 
       if (o.kind === 'cylinder') {
@@ -341,6 +346,52 @@ export function createScene(container) {
         obstaclesGroup.add(mesh);
       }
     }
+  }
+
+  // Walking person: the robot camera, 20 cm above the floor, sees mostly shoes and trousers.
+  const person = new THREE.Group();
+  const legs = [];
+  {
+    const cloth = (color) => new THREE.MeshStandardMaterial({ color, map: wallOuterTex, roughness: 0.95 });
+    const trousers = cloth(0x4a5f86);
+    const add = (parent, geometry, material, x, y, z) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      parent.add(mesh);
+    };
+    for (const side of [-0.085, 0.085]) {
+      const leg = new THREE.Group();
+      leg.position.set(side, 0.85, 0);
+      add(leg, new THREE.CylinderGeometry(0.075, 0.06, 0.78, 16), trousers, 0, -0.4, 0);
+      add(leg, new THREE.BoxGeometry(0.09, 0.07, 0.25), cloth(0x3a2a22), 0, -0.815, 0.04);
+      person.add(leg);
+      legs.push(leg);
+    }
+    add(person, new THREE.CylinderGeometry(0.16, 0.14, 0.6, 20), cloth(0xb5523b), 0, 1.14, 0);
+    add(person, new THREE.SphereGeometry(0.11, 20, 16), cloth(0xc99a77), 0, 1.58, 0);
+    person.visible = false;
+    scene.add(person);
+  }
+  let personAt = null;
+
+  function updatePerson(snapshot) {
+    const p = snapshot.world?.obstacles?.find((o) => o.id === PERSON_ID);
+    person.visible = Boolean(p);
+    if (!p) return;
+    if (personAt !== null && Math.abs(p.y - personAt) > 1e-4) person.rotation.y = p.y > personAt ? Math.PI : 0;
+    personAt = p.y;
+    person.position.set(p.x, 0, -p.y);
+    const swing = snapshot.personWalking ? 0.45 * Math.sin((snapshot.t / 1000) * 2 * Math.PI) : 0;
+    legs[0].rotation.x = swing;
+    legs[1].rotation.x = -swing;
+  }
+
+  let plainFloor = false;
+  function applyFloor() {
+    floorMat.map = plainFloor ? null : floorTex;
+    floorMat.color.set(plainFloor ? PLAIN_FLOOR : 0xffffff);
+    floorMat.needsUpdate = true;
   }
 
   // Initial floor & walls
@@ -1081,10 +1132,17 @@ export function createScene(container) {
         lastWorldSig = sig;
         if (sizeChanged) {
           buildRoom(currentWorld);
+          applyFloor();
           if (activeView === 'top') positionTopCamera();
         }
         rebuildObstacles(currentWorld);
       }
+    }
+
+    updatePerson(snapshot);
+    if (Boolean(snapshot.conditions?.plainFloor) !== plainFloor) {
+      plainFloor = !plainFloor;
+      applyFloor();
     }
 
     // Pose interpolation & jump detection

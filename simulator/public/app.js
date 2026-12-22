@@ -55,6 +55,7 @@ const els = {
   valErrPct: document.getElementById('val-err-pct'),
   valMapOcc: document.getElementById('val-map-occ'),
   valMapFree: document.getElementById('val-map-free'),
+  conditionList: document.getElementById('condition-list'),
   sensorList: document.getElementById('sensor-list'),
   cmdList: document.getElementById('cmd-list'),
 };
@@ -67,9 +68,44 @@ const eyeCam = createEyeCamera(simScene.scene, {
 
 let showBelief = true;
 let latestSnapshot = null;
+let boot = null;
 let lastAddressKey = '';
 let lastCommandsKey = '';
 let errorTimer = null;
+
+// Conditions stay on over a reset, until they are switched off here
+const CONDITIONS = [
+  ['blur', 'Motion blur', 'The picture smears while the rover moves'],
+  ['shake', 'Shaking camera', 'The phone rocks while the rover drives'],
+  ['plainFloor', 'Plain floor', 'One colour without tiles or pattern'],
+  ['dark', 'Dark room', 'Little light: dark and grainy picture'],
+  ['person', 'Walking person', 'Walks across the way ahead and stops in front of the rover'],
+];
+const conditionButtons = new Map();
+for (const [id, label, title] of CONDITIONS) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn';
+  btn.textContent = label;
+  btn.title = title;
+  btn.setAttribute('aria-pressed', 'false');
+  btn.addEventListener('click', () => {
+    sendAction({ action: 'condition', id, value: !latestSnapshot?.conditions?.[id] }, label);
+  });
+  els.conditionList.appendChild(btn);
+  conditionButtons.set(id, btn);
+}
+
+const allOff = document.createElement('button');
+allOff.type = 'button';
+allOff.className = 'btn';
+allOff.textContent = 'All off';
+allOff.addEventListener('click', () => {
+  for (const [id] of CONDITIONS) {
+    if (latestSnapshot?.conditions?.[id]) sendAction({ action: 'condition', id, value: false }, 'All off');
+  }
+});
+els.conditionList.appendChild(allOff);
 
 // Build static sensor rows once so focus stays intact during 20 Hz updates
 const sensorRows = new Map();
@@ -356,6 +392,12 @@ function renderSnapshot(snap) {
   // Render and upload robot camera directly from SSE onmessage (not rAF)
   eyeCam.onSnapshot(snap);
 
+  for (const [id, btn] of conditionButtons) {
+    const on = Boolean(snap.conditions?.[id]);
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
   // Link status
   const link = snap.link || {};
   const connected = Boolean(link.connected);
@@ -477,6 +519,12 @@ function connectEvents() {
     setSimulatorOnline(true);
     try {
       const snap = JSON.parse(event.data);
+      // The simulator was started again, maybe with newer code
+      if (boot !== null && snap.boot !== boot) {
+        window.location.reload();
+        return;
+      }
+      boot = snap.boot;
       renderSnapshot(snap);
     } catch {
       // Ignore malformed frame

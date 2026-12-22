@@ -1,6 +1,7 @@
 import { buildBelief, parseBelief } from './belief.js';
+import { CONDITION_IDS, Person, shakeAt, STILL } from './conditions.js';
 import { FirmwareSim } from './firmware.js';
-import { RoverPhysics, ROBOT } from './physics.js';
+import { hitsObstacle, RoverPhysics, ROBOT } from './physics.js';
 import { createWorld } from './world.js';
 
 const TICK_MS = 5;
@@ -42,6 +43,8 @@ export class Simulator {
     this._link = { connected: false, remote: null, blocked: false };
     this._app = { connected: false, remote: null };
     this._faults = { us_front: false, tof_front: false, enc: false, imu_ext: false };
+    this._conditions = Object.fromEntries(CONDITION_IDS.map((id) => [id, false]));
+    this._person = null;
     this._commands = [];
     this._cmdBuffer = '';
     this._dropSeq = 0;
@@ -93,6 +96,8 @@ export class Simulator {
     while (this._accumMs >= TICK_MS) {
       this._accumMs -= TICK_MS;
       this.now += TICK_MS;
+      this._person?.step(TICK_MS / 1000, this.physics.pose, (x, y, r) =>
+        !this._world.obstacles.some((o) => o !== this._person.body && hitsObstacle(x, y, r, o)));
       const fw = this.firmware.state;
       const prevX = this.physics.pose.x;
       const prevY = this.physics.pose.y;
@@ -233,10 +238,36 @@ export class Simulator {
   reset() {
     this._world = createWorld();
     this.physics.world = this._world;
+    if (this._person) this._addPerson();
     this.physics.reset();
     this.run += 1;
     this._resetHistory();
     this.firmware.receive(STOP_CMD, this.now);
+  }
+
+  _addPerson() {
+    this._person = new Person();
+    this._world.obstacles.push(this._person.body);
+  }
+
+  /** Returns true, false (no such condition) or a text why it is not possible now. */
+  setCondition(id, on) {
+    if (!Object.hasOwn(this._conditions, id)) return false;
+    if (id === 'person' && Boolean(on) !== this._conditions.person) {
+      if (on) {
+        const { x, y, r } = new Person().body;
+        const rover = this.physics.pose;
+        if (Math.hypot(x - rover.x, y - rover.y) < r + ROBOT.radius + 0.1 || this._world.obstacles.some((o) => hitsObstacle(x, y, r, o))) {
+          return 'No room for the person here. Press Reset first.';
+        }
+        this._addPerson();
+      } else {
+        this._world.obstacles = this._world.obstacles.filter((o) => o !== this._person.body);
+        this._person = null;
+      }
+    }
+    this._conditions[id] = Boolean(on);
+    return true;
   }
 
   dropBox() {
@@ -320,6 +351,9 @@ export class Simulator {
       fw: this.firmware.state,
       link: { ...this._link },
       faults: { ...this._faults },
+      conditions: { ...this._conditions },
+      cam: this._conditions.shake ? shakeAt(Math.trunc(this.now), this.physics.v, this.physics.w) : STILL,
+      personWalking: Boolean(this._person?.walking),
       commands: this._commands.map((c) => ({ ...c })),
       addresses: [...this.addresses],
       tcpPort: this.tcpPort,
