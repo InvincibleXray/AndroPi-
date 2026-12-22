@@ -3,7 +3,7 @@
 > Pehle [`CONTEXT.md`](CONTEXT.md) padho (stable rules + decisions). Ye file batati hai **abhi kahan hain aur aage kya karna hai.**
 > **Har session ke end par is file ko update karna mandatory hai** (neeche "Session log" mein entry + task status).
 
-**Last updated:** 2026-12-20 · **By:** Claude Code
+**Last updated:** 2026-12-22 · **By:** Claude Code
 **Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ab phone + simulator mein bina ruk-ruk ke chalta hai** (seedha 1.5 m 7.9 s, dabba 5/5; sirf camera par 10 runs mein 0 takkar, 8 goal), E-STOP ki 5 galtiyan theek; sab local commit, push pending. **`andropi-sim-4` APK asli robot par Autonomous mein mat chalao** (sirf camera par dabbe ko chhoo leta tha); `andropi-sim-6` lo. Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
 **Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md) · [`reports/SIMULATOR_STEP1_2026-12-19.md`](reports/SIMULATOR_STEP1_2026-12-19.md) · [`reports/SIMULATOR_AUTONOMY_2026-12-20.md`](reports/SIMULATOR_AUTONOMY_2026-12-20.md) · [`reports/PHONE_TEST_2026-12-20.md`](reports/PHONE_TEST_2026-12-20.md) · [`reports/AUTONOMY_FIX_2026-12-20.md`](reports/AUTONOMY_FIX_2026-12-20.md) · [`reports/SMOOTH_DRIVE_2026-12-20.md`](reports/SMOOTH_DRIVE_2026-12-20.md)
 
@@ -34,6 +34,8 @@
 | Debug APK (sudhaar ke saath) | ✅ `releases/andropi-sim-4/AndroPi-debug.apk`; app 539 tests 0 fail, simulator 67/67 | `assembleDebug` |
 | Ruk-ruk kar chalna + camera-only takkar | ✅ Theek, phone + simulator par naapa. Asli robot par **nahi** | `reports/SMOOTH_DRIVE_2026-12-20.md` |
 | Debug APK (aakhri) | ✅ `releases/andropi-sim-5/AndroPi-debug.apk`; app 560 tests 0 fail, simulator 68/68 | `assembleDebug` |
+| Hard conditions mein Autonomous (sirf camera) | ⚠️ Naapa: shake aur dark mein goal tak **nahi** pahunchta, ruk jaata hai. 0 takkar | Session log 2026-12-22 |
+| Debug APK (sabse nayi) | ✅ `releases/andropi-sim-7/AndroPi-debug.apk` (flight recorder isme hai; Redmi mein yahi). App 578 tests, 0 fail, 4 skip; simulator 78/78 | `testDebugUnitTest assembleDebug` |
 | Debug APK (simulator camera) | ✅ `releases/andropi-sim-3/AndroPi-debug.apk` (sudhaar ke bina) | `assembleDebug` |
 | Firmware compile | ❌ **Nahi hua** (arduino-cli / compiler nahi). User Arduino IDE se compile + flash kare | — |
 | Physical tests | ❌ Koi nahi | section 4 |
@@ -128,6 +130,31 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Next: ...
 - Blockers / questions: ...
 ```
+
+### 2026-12-22 — Claude Code
+- Kiya: **simulator mein "Hard conditions"** (dhundhlapan, hilta camera, saada farsh, andhera, chalta insaan), ek-ek ya saath; commit `0ad70a4`. Kaise chalana: `simulator/README.md`. Browser mein aur nakli drive par jaancha: saari ek saath ON par bhi ~15 fps.
+- **Pehle is log mein likha nahi tha (commit `991b861`):** app ke Logs tab mein **Record** button poori drive ek file mein likhta hai; `tools/replay-flight.ps1` use PC par dobara chalata hai. Ye `releases/` ki kisi APK mein abhi **nahi** hai.
+- Simulator page: Claude app ke browser pane mein tasveer kabhi-kabhi ~1 fps ho jaati hai. Naap ke liye README wala bina khidki ka Chrome lo, aur page sirf ek jagah khula rakho.
+- User ne bataya: Mi 11X par Google Play Services for AR Play Store mein mila; Redmi Note 7 Pro ke Play Store mein nahi mila. Upar likha "Redmi mein installed hai" USB lagne par dobara jaanchna hai.
+- User ke vichaar (faisla baaki): poora app Rust mein, aur Cactus Mirage (Apache 2.0, ~22 MB). Salah di: Rust abhi nahi, G1–G4 ke baad sirf vision/map/planner; Mirage meter mein doori nahi deta, isliye driving ke liye nahi.
+- **Sirf camera par naap** (PC par app ki poori chain, `SimAutonomyBench`; `ANDROPI_SIM_CAMERA_ONLY=1`, scenario jaise `shake/goal`). Kahin takkar nahi hui:
+
+| Condition | goal 1.5 m | chalte-chalte dabba (goal 2 m) |
+|---|---|---|
+| clean | 3/3 (~7.7 s) | badlav se pehle 1/1; fixes ke baad 3/4 |
+| blur | 1/1 | 0/2, dono baar visibility E-STOP |
+| shake | 0/1 | 0/1 |
+| plainFloor | naap nahi paata, ab khud rukta hai | 0/1 |
+| dark | 0/1 | 0/1 |
+| person | 1/1 | nahi chalaya |
+
+- **Theek kiye (alag commits):** (1) `fe2662e` stall guard har chhote stop par dobara shuru hota tha, isliye saade farsh par rover goal se 0.59 m aage nikal gaya; ab 0.43 m par rukta hai. (2) `509f5f4` screen par rukne ka pehla karan atka rehta tha, ab taaza rehta hai aur "Goal blocked" saaf likha aata hai. (3) `e2d019c` backend ka drive command 1 s mein khud khatam. Backend ko button dabe rehne par command dohrana hoga.
+- **Redmi + simulator, sirf camera (`andropi-sim-7`):** goal 1/1 (7.1 s), dabba 3/3 (16–18 s, 10–13 stops), saada farsh par 0.45 m baad khud ruka. 0 takkar. Hard conditions mein se phone par sirf plainFloor chalaya. "Goal blocked" aur backend wala fix sirf unit test se jaancha.
+- **Aazmaya aur hataya:** phone ke hilne ko tasveer se naapkar hatana. Shake mein goal tak kabhi nahi pahuncha; pehla roop dabbe wali drive mein 1/3 tha (bina uske 2/3). Simulator ka hilna andaza hai, isliye pehle asli robot ki recording (Logs > Record) chahiye.
+- Redmi mein ARCore (`com.google.ar.core` 1.57) **installed hai** (USB se jaancha).
+- **Baaki:** shake aur dark; dabbe ke paas 8–14 stops; saade farsh ka message takneeki hai ("ODOMETRY_STALLED ...").
+- **User se faisla:** mudte waqt ek dhundhli tasveer (visibility < 0.1) poora E-STOP laga kar goal mita deti hai. Sujhav: turant ruko, par E-STOP tabhi jab 1 s tak aisa rahe. Safety niyam hai, isliye badla nahi.
+- **Next:** firmware 1.2 flash, camera height/tilt/track width naapna, G1; phir asli drive ki recording.
 
 ### 2026-12-20 (e) — Claude Code
 - Kiya: **phone kisi bhi landscape disha mein chalega.** Pehle vision ulti tasveer ko seedha nahi karti thi. Android 180° ghumne ki khabar app ko nahi deta, isliye disha gravity se (`sensors/PhoneTurn.kt`, 0.5 s tak tikna zaroori taaki jhatke se na badle). 180° → tasveer seedhi (`CameraFrame.upright()`). Phone khada (portrait) → vision UNTRUSTED, robot ruka, screen par "The phone is upright. Mount it sideways (landscape)."; **Manual drive bhi rukta hai** (asli robot par). Phone ghumaya jaaye to position, map aur goal saaf.

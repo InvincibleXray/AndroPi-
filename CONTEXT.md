@@ -39,7 +39,7 @@ Ek **vision-based autonomous ground robot**:
 | `releases/p0-p1-sensors-1/app-debug.apk` | P0 + P1 APK, purana naam "Robo Eye" (2026-12-16, gitignored) | Purana |
 | `releases/andropi-1.3.0/AndroPi-debug.apk` | AndroPi 1.3.0 APK (gitignored) | Purana |
 | `releases/andropi-sim-2/AndroPi-debug.apk` | Simulator mode, sirf Manual (gitignored) | Purana |
-| `releases/andropi-sim-3/AndroPi-debug.apk` | **Latest APK**: Simulator mode mein nakli camera + Autonomous (gitignored) — firmware 1.2 ya simulator ke saath | Install ke liye |
+| `releases/andropi-sim-7/AndroPi-debug.apk` | **Latest APK**: Simulator mode, Autonomous, flight recorder (gitignored) — firmware 1.2 ya simulator ke saath | Install ke liye |
 | `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md` | V1 ka bug/design analysis (file:line ke saath) | **V1 fixes ka source** |
 | `reports/V1_FIX_REPORT_2026-12-15.md` | V1 fixes ki report | V1 fixes detail |
 | `reports/ENGINE_CORE_REVIEW_2026-12-16.md` | Engine core architecture review (C1–C9) + sensor design | Design |
