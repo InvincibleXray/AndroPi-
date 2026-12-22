@@ -316,6 +316,32 @@ class OdometryStallAndFrontierTest {
         assertNotNull(navigator.activeGoal.value)
     }
 
+    @Test
+    fun turnSteps_growOnWeakMotorsOnly_andStayShort() = runBlocking {
+        /** Turns 40 times and returns the longest step in ticks. */
+        suspend fun longestStep(degOfTick: (Int) -> Float): Int {
+            val navigator = AutonomousNavigator(commandSender = sender)
+            val base = System.currentTimeMillis()
+            var yaw = 0f
+            var ticks = 0
+            var longest = 0
+            fun wm(now: Long) = world(now).copy(pose = LocalPose(yawDeg = yaw, trackingState = TrackingQuality.TRACKING))
+            navigator.setGoal(LocalGoal(targetX = -1.0f, targetY = 0.05f), wm(base))
+            for (k in 0..120) {
+                val now = base + k * 100L
+                val w = navigator.tick(wm(now), safety(now), isTransportConnected = true, nowMs = now).command.angularVelocityRadS
+                ticks = if (w != 0f) ticks + 1 else 0
+                longest = maxOf(longest, ticks)
+                if (w != 0f) yaw += degOfTick(ticks) * kotlin.math.sign(w)
+            }
+            return longest
+        }
+        markFree(12..12, 12..12)
+        assertEquals("strong motors: one tick is enough", 1, longestStep { 18f })
+        assertEquals("slow to spin up: two", 2, longestStep { tick -> if (tick == 1) 5f else 10f })
+        assertEquals("no turn is measured at all: still short", 3, longestStep { 0f })
+    }
+
     // ------------------------------------------------------------------ way ahead closed
 
     @Test
