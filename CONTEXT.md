@@ -39,7 +39,7 @@ Ek **vision-based autonomous ground robot**:
 | `releases/p0-p1-sensors-1/app-debug.apk` | P0 + P1 APK, purana naam "Robo Eye" (2026-12-16, gitignored) | Purana |
 | `releases/andropi-1.3.0/AndroPi-debug.apk` | AndroPi 1.3.0 APK (gitignored) | Purana |
 | `releases/andropi-sim-2/AndroPi-debug.apk` | Simulator mode, sirf Manual (gitignored) | Purana |
-| `releases/andropi-sim-7/AndroPi-debug.apk` | **Latest APK**: Simulator mode, Autonomous, flight recorder (gitignored) — firmware 1.2 ya simulator ke saath | Install ke liye |
+| `releases/andropi-sim-9/AndroPi-debug.apk` | **Latest APK**: Simulator mode, Autonomous, flight recorder (gitignored) — firmware 1.2 ya simulator ke saath | Install ke liye |
 | `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md` | V1 ka bug/design analysis (file:line ke saath) | **V1 fixes ka source** |
 | `reports/V1_FIX_REPORT_2026-12-15.md` | V1 fixes ki report | V1 fixes detail |
 | `reports/ENGINE_CORE_REVIEW_2026-12-16.md` | Engine core architecture review (C1–C9) + sensor design | Design |
@@ -101,6 +101,7 @@ Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
 10. **E-STOP sirf operator kholta hai** (2026-12-20): app restart, reconnect ya koi purana command use kabhi nahi kholta, aur Clear ke baad robot tabhi chalega jab naya command diya jaye.
 11. **Manual drive = dabaye rakho** (2026-12-20): button chhodte hi STOP; command 600 ms mein khud khatam ho jaata hai.
 12. **Goal anjaan jagah ho sakta hai, raasta kabhi nahi** (user, 2026-12-20): planner sirf dekhi hui FREE cells se jaata hai. Sirf paas ka hissa saaf dikhe to raftaar 0.12 m/s.
+13. **Dhundhli tasveer** (user, 2026-12-22): turant ruko (mudna aur peeche bhi nahi); 1 s tak aisi rahe to E-STOP.
 
 ## 7. Working rules for agents
 

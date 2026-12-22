@@ -4,7 +4,7 @@
 > **Har session ke end par is file ko update karna mandatory hai** (neeche "Session log" mein entry + task status).
 
 **Last updated:** 2026-12-22 · **By:** Claude Code
-**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ab phone + simulator mein bina ruk-ruk ke chalta hai** (seedha 1.5 m 7.9 s, dabba 5/5; sirf camera par 10 runs mein 0 takkar, 8 goal), E-STOP ki 5 galtiyan theek; sab local commit, push pending. **`andropi-sim-4` APK asli robot par Autonomous mein mat chalao** (sirf camera par dabbe ko chhoo leta tha); `andropi-sim-6` lo. Firmware **1.2.0** (**compile nahi hua**). Ab **physical gates G1–G6** (user) baaki. V2 parked.
+**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ab phone + simulator mein bina ruk-ruk ke chalta hai** (seedha 1.5 m 7.9 s, dabba 5/5; sirf camera par 10 runs mein 0 takkar, 8 goal), E-STOP ki 5 galtiyan theek; sab local commit, push pending. **Abhi robot nahi hai, sirf phone:** sab simulator mein, BO motor wala chhota robot maan kar (user, 2026-12-22). Sabse nayi APK **`andropi-sim-9`**; purani APK asli robot par mat chalao. Firmware **1.2.0** (**compile nahi hua**). **Physical gates G1–G6** robot aane par. Agla kaam: V2 ka AI depth (session log dekho).
 **Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md) · [`reports/SIMULATOR_STEP1_2026-12-19.md`](reports/SIMULATOR_STEP1_2026-12-19.md) · [`reports/SIMULATOR_AUTONOMY_2026-12-20.md`](reports/SIMULATOR_AUTONOMY_2026-12-20.md) · [`reports/PHONE_TEST_2026-12-20.md`](reports/PHONE_TEST_2026-12-20.md) · [`reports/AUTONOMY_FIX_2026-12-20.md`](reports/AUTONOMY_FIX_2026-12-20.md) · [`reports/SMOOTH_DRIVE_2026-12-20.md`](reports/SMOOTH_DRIVE_2026-12-20.md)
 
 ---
@@ -34,8 +34,9 @@
 | Debug APK (sudhaar ke saath) | ✅ `releases/andropi-sim-4/AndroPi-debug.apk`; app 539 tests 0 fail, simulator 67/67 | `assembleDebug` |
 | Ruk-ruk kar chalna + camera-only takkar | ✅ Theek, phone + simulator par naapa. Asli robot par **nahi** | `reports/SMOOTH_DRIVE_2026-12-20.md` |
 | Debug APK (aakhri) | ✅ `releases/andropi-sim-5/AndroPi-debug.apk`; app 560 tests 0 fail, simulator 68/68 | `assembleDebug` |
-| Hard conditions mein Autonomous (sirf camera) | ⚠️ Naapa: shake aur dark mein goal tak **nahi** pahunchta, ruk jaata hai. 0 takkar | Session log 2026-12-22 |
-| Debug APK (sabse nayi) | ✅ `releases/andropi-sim-7/AndroPi-debug.apk` (flight recorder isme hai; Redmi mein yahi). App 578 tests, 0 fail, 4 skip; simulator 78/78 | `testDebugUnitTest assembleDebug` |
+| Hard conditions mein Autonomous (sirf camera) | ⚠️ blur aur shake theek, dark aadha. Dabbe ke bahut paas se nikal sakta hai (2–4 cm) | Session log 2026-12-22 (b) |
+| Debug APK (sabse nayi) | ✅ `releases/andropi-sim-9/AndroPi-debug.apk` (Redmi mein yahi). App 602 tests, 0 fail, 5 skip; simulator 81/81 | `testDebugUnitTest assembleDebug` |
+| Debug APK (purani) | ✅ `releases/andropi-sim-7/AndroPi-debug.apk` (flight recorder isme hai). App 578 tests, 0 fail, 4 skip; simulator 78/78 | `testDebugUnitTest assembleDebug` |
 | Debug APK (simulator camera) | ✅ `releases/andropi-sim-3/AndroPi-debug.apk` (sudhaar ke bina) | `assembleDebug` |
 | Firmware compile | ❌ **Nahi hua** (arduino-cli / compiler nahi). User Arduino IDE se compile + flash kare | — |
 | Physical tests | ❌ Koi nahi | section 4 |
@@ -131,6 +132,21 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Blockers / questions: ...
 ```
 
+### 2026-12-22 (b) — Claude Code
+- User: abhi robot nahi, sirf phone; BO motor wala aam chhota robot maano. Kaam ka kram user ne "shuru karo" se manzoor kiya: blur → BO motor → shake/dark → AI depth. Pehle teen ho gaye (dark aadha). Sab local commit, **push nahi**.
+- **Blur** (`ba837e0`): dhundhli tasveer par turant ruko; E-STOP tabhi jab 1 s tak aisa rahe. Goal ab nahi mit-ta.
+- **BO motor** (`3568f65`, `fcc4ee2`, `10ee73b`): simulator mein "BO motors", camera height aur tilt. Setting **Autonomous min PWM** (default 45 = band; BO motor ke liye ~75). Manual 64/128/255 waisa hi. BO motor ke number vendor data + andaza hain, naape nahi.
+- **Shake** (`8085e6c`, `e47ab7a`, `7aa33f5`): phone ka hilna gyro aur farsh se alag kiya (`vision/FloorShake.kt`, `sensors/TiltFilter.kt`). Doori 0.58 → 0.97 m (asli 0.98). Goal 5/5, gyro der se aaye tab bhi.
+- **Dark** (`9d36dca`): `vision/NoisyPicture.kt`. Doori 0.24 → 0.94 m (asli 0.97). PC par goal 1/2, dabba 0; Redmi par goal 2/2, dabba 0/1.
+- **Chal padte waqt khoti doori** (`81d73e3`): "stationary" halat kuch tasveer tak tikti hai aur naapa hua kadam 0 likha jaata tha. Wahi recorded drives purane/naye code par: galti 0.09 → 0.05, 0.08 → 0.04, 0.04 → 0.04 m.
+- **Side check** (`ab9be42`): Autonomous mein mod yaad ki hui cheez ko side se na chhue (`NavigationSafetyGate`). Simulator mein kam hi laga; asar saabit nahi.
+- **Takkar:** `andropi-sim-8` ne Redmi par hilte hue dabbe ko **ek baar chhua** (9 dabbe wali phone drives mein 1). PC par 28 A/B drives (hilna + dabba) mein 0 takkar, par faasla purane-naye dono code mein kabhi 2–4 cm. Pahuncha: purana 12/14, naya 11/14 (barabar).
+- **`andropi-sim-9` Redmi par:** 6/6 goal, 0 takkar, sabse paas 0.10 m (shake/dabba 3, shake/goal 1, clean/dabba 1, dark/goal 1). Itne kam runs se ye saabit nahi ki takkar ab nahi hogi.
+- Naye bench options: `ANDROPI_SIM_RECORD=<folder>` drive record karta hai, `ANDROPI_SIM_REPLAY=<folder>` wahi drive naye code par chalakar asli jagah se milata hai. PC par load ho to live naap mat maano (fps dekho, 15+ chahiye).
+- **Baaki:** (1) dabba 5–10 cm door yaad rehta hai, isliye paas se nikalna; (2) dark mein dabba; (3) blur + shake + BO + tilt ek saath: nahi pahuncha; (4) dabbe ke paas 7–20 stops; (5) kabhi raasta badal kar ulti taraf ghoom jaata hai.
+- Physical: kuch nahi (robot nahi hai).
+- **Next:** AI depth: pehle Redmi par speed naapo. Model download ke liye user ki haan chahiye.
+
 ### 2026-12-22 — Claude Code
 - Kiya: **simulator mein "Hard conditions"** (dhundhlapan, hilta camera, saada farsh, andhera, chalta insaan), ek-ek ya saath; commit `0ad70a4`. Kaise chalana: `simulator/README.md`. Browser mein aur nakli drive par jaancha: saari ek saath ON par bhi ~15 fps.
 - **Pehle is log mein likha nahi tha (commit `991b861`):** app ke Logs tab mein **Record** button poori drive ek file mein likhta hai; `tools/replay-flight.ps1` use PC par dobara chalata hai. Ye `releases/` ki kisi APK mein abhi **nahi** hai.
@@ -153,7 +169,7 @@ Logs: F7 ke baad app se export karke agent ko do.
 - **Aazmaya aur hataya:** phone ke hilne ko tasveer se naapkar hatana. Shake mein goal tak kabhi nahi pahuncha; pehla roop dabbe wali drive mein 1/3 tha (bina uske 2/3). Simulator ka hilna andaza hai, isliye pehle asli robot ki recording (Logs > Record) chahiye.
 - Redmi mein ARCore (`com.google.ar.core` 1.57) **installed hai** (USB se jaancha).
 - **Baaki:** shake aur dark; dabbe ke paas 8–14 stops; saade farsh ka message takneeki hai ("ODOMETRY_STALLED ...").
-- **User se faisla:** mudte waqt ek dhundhli tasveer (visibility < 0.1) poora E-STOP laga kar goal mita deti hai. Sujhav: turant ruko, par E-STOP tabhi jab 1 s tak aisa rahe. Safety niyam hai, isliye badla nahi.
+- ~~User se faisla~~ (ho gaya, dekho 2026-12-22 (b)): mudte waqt ek dhundhli tasveer (visibility < 0.1) poora E-STOP laga kar goal mita deti hai. Sujhav: turant ruko, par E-STOP tabhi jab 1 s tak aisa rahe. Safety niyam hai, isliye badla nahi.
 - **Next:** firmware 1.2 flash, camera height/tilt/track width naapna, G1; phir asli drive ki recording.
 
 ### 2026-12-20 (e) — Claude Code
