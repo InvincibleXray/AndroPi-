@@ -130,6 +130,34 @@ class VisualMotionEstimatorTest {
     // radial expansion with no camera geometry and got deltaX > 0 from an assumed 1.8 m ground
     // distance. It now feeds forward-moving floor flow with a calibrated geometry; the
     // asserted outcome (forward translation + SCALE_ESTIMATED) is unchanged.
+    /** "Stationary" is held for a few pictures: what the floor says meanwhile must not get lost. */
+    private fun whileStationary(stepM: Float): VisualRelativeMotion {
+        val flow = groundFlow(calibratedGeometry, 640, 480, stepM)
+        return estimator.estimate(
+            ransacResult = RansacResult(inliers = flow, outliersCount = 0, consensusDx = 0f, consensusDy = 1f, inlierRatio = 1f, iterationsRun = 18),
+            foe = makeFoe(320f, 60f, conf = 0.8f, div = true),
+            compensatedFlow = makeComp(flow, 1.0f, false),
+            motionState = MotionState.STATIONARY,
+            geometryTrust = GeometryTrustLevel.TRUSTED,
+            imageWidth = 640,
+            imageHeight = 480,
+            dtSec = 0.066f,
+            timestampNs = 1L,
+            cameraGeometry = calibratedGeometry,
+        )
+    }
+
+    @Test
+    fun aMeasuredStepWhileSettingOff_isCounted() {
+        assertEquals(0.012f, whileStationary(0.012f).deltaXM, 0.002f)
+        assertEquals(-0.012f, whileStationary(-0.012f).deltaXM, 0.002f)
+    }
+
+    @Test
+    fun aTinyStepWhileStanding_isNoise() {
+        assertEquals(0f, whileStationary(0.003f).deltaXM, 0f)
+    }
+
     @Test
     fun forwardExpansion_producesForwardTranslation_andScaleEstimated() {
         val foeX = 320f

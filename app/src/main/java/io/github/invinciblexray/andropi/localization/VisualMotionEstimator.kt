@@ -295,7 +295,10 @@ class VisualMotionEstimator(
         var transConf = 0.0f
         var scaleState = MonocularScaleState.SCALE_UNKNOWN
 
-        if (motionState == MotionState.STATIONARY) {
+        // "Stationary" is held for a few pictures after the rover sets off. A step that was measured
+        // on the floor counts all the same: at every start it was lost, and things ahead seemed further off.
+        val measuredSetOff = ground != null && Math.abs(ground.forwardDisplacementM) > DIRECTION_EPS_M
+        if (motionState == MotionState.STATIONARY && !measuredSetOff) {
             // Vision classified the scene as static (no flow): zero displacement is observed,
             // independent of metric scale.
             deltaX = 0f

@@ -19,6 +19,8 @@ class FlightReplay {
 
     val rows = ArrayList<Row>()
     val ticks = ArrayList<FlightTick>()
+    /** For each tick: how many pictures had a result before it. */
+    val rowsBefore = ArrayList<Int>()
     var start: FlightEntry? = null
     var end: FlightEntry? = null
     var withoutResult = 0
@@ -37,7 +39,7 @@ class FlightReplay {
             when (entry.type) {
                 FlightEntry.START -> start = entry
                 FlightEntry.END -> end = entry
-                FlightEntry.TICK -> entry.tick?.let { ticks.add(it) }
+                FlightEntry.TICK -> entry.tick?.let { ticks.add(it); rowsBefore.add(rows.size) }
                 FlightEntry.RESET -> { pipeline.reset(); localizer.resetOrigin(); mapper.clear() }
                 FlightEntry.FRAME -> {
                     val f = entry.frame!!

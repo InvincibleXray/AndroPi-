@@ -1,5 +1,10 @@
 package io.github.invinciblexray.andropi.sim
 
+import io.github.invinciblexray.andropi.flight.FlightRecorder
+import io.github.invinciblexray.andropi.flight.FlightReplay
+import io.github.invinciblexray.andropi.flight.FlightTap
+import io.github.invinciblexray.andropi.flight.FlightTick
+import io.github.invinciblexray.andropi.nav.safety.NavigationSafetyGate
 import io.github.invinciblexray.andropi.control.safety.SafetyController
 import io.github.invinciblexray.andropi.core.ImuReading
 import io.github.invinciblexray.andropi.core.model.MotionCommand
@@ -80,6 +85,11 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
         override fun removeEldestEntry(eldest: Map.Entry<Long, ImuReading>) = size > 8
     }
 
+    /** ANDROPI_SIM_RECORD=<folder>: every drive as a recording, its ticks holding the true position. */
+    val recorder = FlightRecorder(File(System.getenv("ANDROPI_SIM_RECORD") ?: "unused"), { _, _, _ -> null })
+    private val tap = FlightTap(recorder)
+    private var pictureResult: GeometricVisionResult? = null
+
     private fun gyroTurn(fromNs: Long, toNs: Long): CameraTurn? {
         val turn = camera.cameraTurnBetween(fromNs, toNs) ?: return null
         val a = rates[fromNs] ?: return turn
@@ -91,7 +101,13 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
     val camera: SimCamera = SimCamera(
         scope = scope,
         decoder = desktopLuma,
-        onFrame = { f, i -> rates[f.timestampNs] = i; pipeline.processFrame(f, i) },
+        onFrame = { f, i ->
+            rates[f.timestampNs] = i
+            tap.begin()
+            pictureResult = null
+            pipeline.processFrame(f, i)
+            tap.end(f, true, i, pictureResult, localizer.localPoseFlow.value, pipeline.lastMeasuredForwardSpeedMps)
+        },
         onRestart = {
             navigator.clearGoal(); pipeline.reset(); localizer.resetOrigin(); mapper.clear(); geo = null; geoAtMs = 0L
         },
@@ -99,10 +115,10 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
     )
 
     init {
-        pipeline.cameraGeometryProvider = { camera.geometry }
-        pipeline.commandedMotionProvider = { sender.lastSentMotion }
-        pipeline.gyroTurnProvider = ::gyroTurn
-        pipeline.onGeometricResult = { geo = it; geoAtMs = System.currentTimeMillis() }
+        pipeline.cameraGeometryProvider = { tap.camera(camera.geometry) }
+        pipeline.commandedMotionProvider = { tap.command(sender.lastSentMotion) }
+        pipeline.gyroTurnProvider = { from, to -> tap.turn(from, to, gyroTurn(from, to)) }
+        pipeline.onGeometricResult = { geo = it; pictureResult = it; geoAtMs = System.currentTimeMillis() }
     }
 
     class Truth(val x: Double, val y: Double, val theta: Double, val collided: Boolean, val json: JsonObject)
@@ -164,6 +180,9 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
         )
         navigator.tick(inputs.worldModel, safety.evaluate(rover, inputs.phone, inputs.visibilityScore, up, now), up, now)
         val nav = navigator.stateMachine.snapshot.value
+        if (recorder.isRecording) truth().let {
+            recorder.tick(FlightTick(now, nav.state.name, x = it.x.toFloat(), y = it.y.toFloat(), yawDeg = Math.toDegrees(it.theta).toFloat(), askedV = 0f, askedW = 0f, sentV = 0f, sentW = 0f, connected = up, estop = false))
+        }
         val run = camera.run
         if (++ticks % 2 == 0 && run != null) camera.sendBelief(
             SimBelief.encode(
@@ -224,6 +243,7 @@ class SimAutonomyBench {
                 for (id in CONDITIONS) if (id in wanted) rig.action("""{"action":"condition","id":"$id","value":true}""")
                 repeat(5) { rig.tick() }
                 say("=== $scenario")
+                if (System.getenv("ANDROPI_SIM_RECORD") != null) rig.recorder.start("bench", scenario, simulated = true)
                 val name = scenario.substringAfter('/')
                 when (name) {
                     "still" -> drive(rig, 40, 0f, 0f)
@@ -234,12 +254,15 @@ class SimAutonomyBench {
                     "goalnear" -> goal(rig, 0.5f, 0f)
                     "goalside" -> goal(rig, 1.2f, 0.8f)
                     "box" -> { rig.action("""{"action":"dropBox"}"""); repeat(10) { rig.tick() }; goal(rig, 2.0f, 0f) }
+                    "boxnear" -> goal(rig, 1.5f, 0f, dropBoxAfterM = 0.3) // the goal is right behind the box
                     "boxlate" -> goal(rig, 2.0f, 0f, dropBoxAfterM = 0.3)
                     "estop" -> stopTest(rig) { rig.navigator.triggerEmergencyStop() }
                     "nocamera" -> stopTest(rig) { rig.camera.configure(null) }
                     "nowifi" -> stopTest(rig) { rig.action("""{"action":"linkBlocked","value":true}""") }
                     else -> error("unknown scenario $name")
                 }
+                rig.recorder.stop()
+                rig.recorder.awaitSaved()
             }
             for (id in CONDITIONS) rig.action("""{"action":"condition","id":"$id","value":false}""")
             rig.action("""{"action":"mount","heightM":0.2,"pitchDeg":0}""")
@@ -250,6 +273,48 @@ class SimAutonomyBench {
             rig.camera.configure(null)
             rig.manager.close()
             scope.cancel()
+        }
+    }
+
+    /**
+     * ANDROPI_SIM_REPLAY=<folder>: runs the recorded drives again with this code. Compares the position
+     * with the truth whenever the rover had been standing for half a second. The same pictures for every
+     * version, whatever else the PC does meanwhile.
+     */
+    @Test
+    fun replay() {
+        val folder = System.getenv("ANDROPI_SIM_REPLAY").orEmpty()
+        assumeTrue("ANDROPI_SIM_REPLAY not set", folder.isNotEmpty())
+        for (file in File(folder).listFiles().orEmpty().filter { it.name.endsWith(".flight") }.sortedBy { it.name }) {
+            val r = file.inputStream().buffered().use { FlightReplay().run(it) }
+            val first = r.ticks.firstOrNull() ?: continue
+            val a = Math.toRadians(first.yawDeg.toDouble())
+            val errors = ArrayList<Double>()
+            for (i in 6 until r.ticks.size) {
+                val t = r.ticks[i]
+                val before = r.ticks[i - 6]
+                if (r.rowsBefore[i] == 0 || hypot(t.x - before.x, t.y - before.y) > 0.002f) continue
+                val app = r.since(r.rows[0].pc, r.rows[r.rowsBefore[i] - 1].pc)
+                val dx = (t.x - first.x).toDouble(); val dy = (t.y - first.y).toDouble()
+                errors.add(hypot(dx * cos(a) + dy * sin(a) - app.first, -dx * sin(a) + dy * cos(a) - app.second))
+            }
+            val last = r.ticks.last()
+            // Between two standing moments: how much of the way was missed, and what vision said meanwhile.
+            if (System.getenv("ANDROPI_SIM_REPLAY_DETAILS") != null) {
+                var from = -1
+                for (i in 6 until r.ticks.size) {
+                    if (r.rowsBefore[i] == 0 || hypot(r.ticks[i].x - r.ticks[i - 6].x, r.ticks[i].y - r.ticks[i - 6].y) > 0.002f) continue
+                    if (from >= 0) {
+                        val p0 = r.ticks[from]; val p1 = r.ticks[i]
+                        val rows = r.rows.subList(r.rowsBefore[from] - 1, r.rowsBefore[i])
+                        val q0 = rows.first().pc; val q1 = rows.last().pc
+                        val drove = hypot(p1.x - p0.x, p1.y - p0.y); val app = hypot(q1.x - q0.x, q1.y - q0.y)
+                        if (abs(drove - app) > 0.008f) println("  drove ${f(drove)} app ${f(app)} m, turned ${f(p1.yawDeg - p0.yawDeg)}: " + rows.drop(1).joinToString(" ") { x -> "${x.pc.motion.take(4)}${x.pc.trust.take(1)}${x.pc.inliers}:${x.pc.speedMps?.let { v -> f(v) } ?: "-"}" })
+                    }
+                    from = i
+                }
+            }
+            println("REPLAY ${r.start?.phone} drove ${f(hypot(last.x - first.x, last.y - first.y))} m: error at the end ${f(errors.lastOrNull() ?: -1.0)} m, largest ${f(errors.maxOrNull() ?: -1.0)} m (${errors.size} moments standing, ${r.rows.size} pictures)")
         }
     }
 
@@ -267,7 +332,27 @@ class SimAutonomyBench {
             "in=${g?.inlierCount} v=${rig.pipeline.lastMeasuredForwardSpeedMps?.let { f(it) }} ttc=${g?.ttcResult?.minTtcSec?.let { f(it) }} " +
             "cells=${rig.mapper.mapStateFlow.value.freeCellsCount}f/${rig.mapper.mapStateFlow.value.occupiedCellsCount}o " +
             "cmd=(${cmd?.safeCommand?.linearVelocityMps?.let { f(it) }},${cmd?.safeCommand?.angularVelocityRadS?.let { f(it) }}) " +
-            "nav=${nav.state}:${nav.reason.take(90)}${if (now.collided) " COLLIDED" else ""}"
+            "gate=${cmd?.action}:${cmd?.reasons?.firstOrNull()?.take(40)} nav=${nav.state}:${nav.reason.take(90)}${if (now.collided) " COLLIDED" else ""}"
+    }
+
+    /** Corners of the dropped box as seen from the rover (truth), ahead/left. */
+    private fun boxAt(rig: SimRig, now: SimRig.Truth): String {
+        val box = now.json["world"]!!.jsonObject["obstacles"]!!.jsonArray.last().jsonObject
+        fun d(k: String) = box[k]!!.jsonPrimitive.double
+        if ("w" !in box) return ""
+        return "box=" + listOf(-1, 1).flatMap { a -> listOf(-1, 1).map { b -> a to b } }.joinToString(" ") { (a, b) ->
+            val dx = d("x") + a * d("w") / 2 - now.x; val dy = d("y") + b * d("d") / 2 - now.y
+            "${f(dx * cos(now.theta) + dy * sin(now.theta))}/${f(-dx * sin(now.theta) + dy * cos(now.theta))}"
+        }
+    }
+
+    private fun remembered(rig: SimRig): String {
+        val p = rig.localizer.localPoseFlow.value
+        val a = Math.toRadians(p.yawDeg.toDouble())
+        return rig.mapper.obstacles.positions(p, System.currentTimeMillis()).joinToString(" ") { (x, y) ->
+            val dx = x - p.xM; val dy = y - p.yM
+            "${f(dx * cos(a) + dy * sin(a))}/${f(-dx * sin(a) + dy * cos(a))}"
+        }
     }
 
     private suspend fun drive(rig: SimRig, ticks: Int, v: Float, w: Float) {
@@ -322,9 +407,19 @@ class SimAutonomyBench {
         var nearest = Double.MAX_VALUE
         var dropped = dropBoxAfterM == null
         val t0 = System.currentTimeMillis()
+        // Distance driven but not counted by the app, by what the app thought it saw.
+        val lost = HashMap<String, Double>()
+        var besideStops = 0
+        var before = start
+        var appBefore = origin
         while (rig.navigator.activeGoal.value != null && i < 300) {
             rig.tick(); i++
             val now = rig.truth()
+            val app = rig.localizer.localPoseFlow.value
+            val short = hypot(now.x - before.x, now.y - before.y) - hypot((app.xM - appBefore.xM).toDouble(), (app.yM - appBefore.yM).toDouble())
+            lost.merge("${rig.geo?.motionState}/${if (rig.pipeline.lastMeasuredForwardSpeedMps == null) "unmeasured" else "measured"}", short, Double::plus)
+            before = now; appBefore = app
+            if (rig.navigator.lastSafetyVerdict.value?.reasons?.contains(NavigationSafetyGate.TOO_CLOSE_BESIDE) == true) besideStops++
             if (now.collided) hits++
             nearest = minOf(nearest, gap(now))
             val moves = abs(now.json["v"]!!.jsonPrimitive.double) > 0.02 || abs(now.json["w"]!!.jsonPrimitive.double) > 0.1
@@ -335,6 +430,7 @@ class SimAutonomyBench {
                 rig.action("""{"action":"dropBox"}""")
             }
             if (i % 10 == 0) say(line(rig, start, i))
+            if (dropped && dropBoxAfterM != null && gap(now) < 0.2) say("close ${f(gap(now))} m: ${boxAt(rig, now)} ${line(rig, start, i)} remembered (ahead/left)=${remembered(rig)}")
         }
         val seconds = (System.currentTimeMillis() - t0) / 1000.0
         // A goal also ends without arriving: E-stop, lost link, no measured progress.
@@ -345,6 +441,7 @@ class SimAutonomyBench {
         repeat(8) { rig.tick() }
         say("end ${line(rig, start, i + 8)}")
         summary(rig, start, origin.xM, origin.yM, origin.yawDeg)
+        say("lost distance: ${lost.entries.sortedByDescending { it.value }.joinToString { "${it.key} ${f(it.value)}" }}; ticks held beside something: $besideStops")
         val end = rig.truth()
         val c = cos(start.theta); val s = sin(start.theta)
         val miss = hypot(end.x - (start.x + x * c - y * s), end.y - (start.y + x * s + y * c))
