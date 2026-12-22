@@ -13,9 +13,9 @@ import kotlin.math.sin
  * and body-frame positions into persistent local map coordinates.
  */
 class MapCoordinateTransformer(
-    val gridResolutionM: Float = 0.25f,
-    val gridWidthCells: Int = 24,
-    val gridHeightCells: Int = 24,
+    val gridResolutionM: Float = LocalSpatialMap.CELL_M,
+    val gridWidthCells: Int = LocalSpatialMap.GRID_CELLS,
+    val gridHeightCells: Int = LocalSpatialMap.GRID_CELLS,
 ) {
     val originGridX: Int = gridWidthCells / 2
     val originGridY: Int = gridHeightCells / 2

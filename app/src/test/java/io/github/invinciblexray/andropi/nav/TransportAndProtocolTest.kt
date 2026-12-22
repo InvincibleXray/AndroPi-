@@ -184,10 +184,10 @@ class TransportAndProtocolTest {
     fun testMockSimulation_AutonomousNavigatorExecutesRoute() = runBlocking {
         val map = LocalSpatialMap()
         // Clear 2m path ahead
-        for (gx in 10..22) {
-            for (gy in 10..14) {
-                map.cells[gx][gy].state = MapCellState.FREE
-                map.cells[gx][gy].confidence = 0.95f
+        for (column in map.cells) {
+            for (cell in column.filter { it.mapXM in -0.5f..2.5f && it.mapYM in -0.5f..0.5f }) {
+                cell.state = MapCellState.FREE
+                cell.confidence = 0.95f
             }
         }
 

@@ -538,18 +538,21 @@ class GeometricVisionPipeline(
             nowMs = System.currentTimeMillis(),
         )
 
-        if (localPose != null && memory != null && measuredForwardSpeedMps != null && abs(yawRateNow) <= MAX_MEMORY_TURN_RAD_S) {
+        // The cells keep what the last pictures showed. In a fast turn that is another direction.
+        val isTurningFast = abs(yawRateNow) > MAX_MEMORY_TURN_RAD_S
+        if (localPose != null && memory != null && measuredForwardSpeedMps != null && !isTurningFast) {
             memory.floorSeen(localPose, floor.floorPoints)
             memory.add(floor.obstacles, localPose, startTimeMs)
         }
 
         val mapState = if (localPose != null && spatialMapper != null) {
             spatialMapper.updateFromVision(
-                // The cells keep what the last pictures showed. In a fast turn that is another direction.
-                occupancyCells = if (abs(yawRateNow) <= MAX_MEMORY_TURN_RAD_S) occupancyGrid.cells else emptyList(),
+                occupancyCells = if (isTurningFast) emptyList() else occupancyGrid.cells,
                 roverPose = localPose,
                 landmarks = localizer.landmarkManager.activeLandmarks,
                 timestampNs = frame.timestampNs,
+                floorSeen = if (isTurningFast) emptyList() else floor.floorPoints,
+                cameraHeightM = cameraGeometry?.heightM ?: 0f,
             )
         } else null
 

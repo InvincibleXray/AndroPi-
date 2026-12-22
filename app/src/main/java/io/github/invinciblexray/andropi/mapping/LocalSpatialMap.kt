@@ -10,14 +10,14 @@ import kotlin.math.hypot
  * Designed for constant memory footprint and zero heap allocation on the Cortex-A53 hot path.
  */
 class LocalSpatialMap(
-    val gridWidth: Int = 24,
-    val gridHeight: Int = 24,
-    val resolutionM: Float = 0.25f,
+    val gridWidth: Int = GRID_CELLS,
+    val gridHeight: Int = GRID_CELLS,
+    val resolutionM: Float = CELL_M,
     private val maxKeyframes: Int = 12,
     private val confidenceDecayPerSec: Float = 0.92f,
     private val minConfidenceThreshold: Float = 0.20f,
 ) {
-    // 576 pre-allocated cells
+    // Pre-allocated cells
     val cells: Array<Array<LocalMapCell>> = Array(gridWidth) { gx ->
         Array(gridHeight) { gy ->
             val xm = (gx - gridWidth / 2) * resolutionM
@@ -67,8 +67,11 @@ class LocalSpatialMap(
      * [inflationCells] cells around it clear. Where the obstacle was measured to the decimetre the
      * distance counts from there: a quarter-metre cell on each side would close a gap that the
      * rover fits through. [withEarlier]: also where something stood in an earlier run.
+     *
+     * [rover]: where it is now. Standing nearer to something than [clearanceM] it could not leave any
+     * more, so the first steps only have to bring it no nearer to that thing.
      */
-    fun obstacleMask(inflationCells: Int, withEarlier: Boolean = false): Array<BooleanArray> {
+    fun obstacleMask(inflationCells: Int, withEarlier: Boolean = false, rover: LocalPose? = null): Array<BooleanArray> {
         val mask = Array(gridWidth) { BooleanArray(gridHeight) }
         val measured = Array(gridWidth) { BooleanArray(gridHeight) }
         val reach = kotlin.math.ceil(clearanceM / resolutionM).toInt() + 1
@@ -76,10 +79,16 @@ class LocalSpatialMap(
             val (x, y) = point
             val px = Math.round(x / resolutionM) + gridWidth / 2
             val py = Math.round(y / resolutionM) + gridHeight / 2
+            val roverM = if (rover == null) clearanceM else kotlin.math.hypot(x - rover.xM, y - rover.yM)
             for (gx in px - reach..px + reach) for (gy in py - reach..py + reach) {
                 if (gx !in 0 until gridWidth || gy !in 0 until gridHeight) continue
                 if (gx == px && gy == py && i < obstaclePoints.size) measured[gx][gy] = true
-                if (kotlin.math.hypot(cells[gx][gy].mapXM - x, cells[gx][gy].mapYM - y) <= clearanceM) mask[gx][gy] = true
+                val cell = cells[gx][gy]
+                val away = kotlin.math.hypot(cell.mapXM - x, cell.mapYM - y)
+                if (away > clearanceM) continue
+                val isWayOut = rover != null && roverM < clearanceM && away >= roverM &&
+                    kotlin.math.hypot(cell.mapXM - rover.xM, cell.mapYM - rover.yM) <= WAY_OUT_M
+                if (!isWayOut) mask[gx][gy] = true
             }
         }
         for (gx in 0 until gridWidth) for (gy in 0 until gridHeight) {
@@ -133,6 +142,12 @@ class LocalSpatialMap(
             }
         }
         cell.lastUpdatedMs = timestampMs
+    }
+
+    /** Nothing is known about this cell any more. */
+    fun forgetCell(gridX: Int, gridY: Int) {
+        cells[gridX][gridY].state = MapCellState.UNCERTAIN
+        cells[gridX][gridY].confidence = 0f
     }
 
     /**
@@ -291,5 +306,13 @@ class LocalSpatialMap(
         lastDecayTimeMs = 0L
     }
 
+    companion object {
+        /** A quarter of a metre was too coarse: whether a gap was open depended on where the lines of the grid ran. */
+        const val CELL_M = 0.10f
+        /** 6 m by 6 m, the start of the drive in the middle. */
+        const val GRID_CELLS = 60
+        /** This near to the rover, places only have to be no nearer to a thing than the rover is now. */
+        const val WAY_OUT_M = 0.30f
+    }
 }
 

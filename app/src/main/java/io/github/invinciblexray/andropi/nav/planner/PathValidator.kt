@@ -37,7 +37,7 @@ class PathValidator(
         }
 
         val map = worldModel.spatialMap
-        val blocked = map.obstacleMask((worldModel.inflationRadiusM / map.resolutionM).toInt().coerceAtLeast(1))
+        val blocked = map.obstacleMask((worldModel.inflationRadiusM / map.resolutionM).toInt().coerceAtLeast(1), rover = worldModel.pose)
 
         val stepSizeM = map.resolutionM * 0.5f
 

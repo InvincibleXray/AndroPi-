@@ -169,7 +169,7 @@ class SimCameraTest {
 
     @Test
     fun `belief is valid JSON in map metres`() {
-        val map = LocalSpatialMap().apply {
+        val map = LocalSpatialMap(gridWidth = 24, gridHeight = 24, resolutionM = 0.25f).apply {
             updateCell(16, 12, MapCellState.OCCUPIED, 0.9f, 1L)
             updateCell(13, 11, MapCellState.FREE, 0.9f, 1L)
         }
