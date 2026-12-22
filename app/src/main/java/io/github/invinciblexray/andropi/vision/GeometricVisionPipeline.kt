@@ -61,6 +61,7 @@ class GeometricVisionPipeline(
     private var previousSmall: SmallImage? = null
     private var lastYawRate = 0f
     private var rockingUntilNs = 0L
+    private val grainyTracker = LucasKanadeOpticalFlow(windowRadius = 7)
     private var previousPoints: List<FeaturePoint> = emptyList()
 
     /** Turn of the camera between two picture times from all gyro samples, null = unknown. */
@@ -109,7 +110,11 @@ class GeometricVisionPipeline(
             reset()
             lastRotationDegrees = picture.rotationDegrees
         }
-        val frame = picture.upright()
+        val upright = picture.upright()
+        val frame = upright?.let(NoisyPicture::smoothed)
+        // Grain moves the points by a good part of a pixel: small moves then mean nothing.
+        val grainy = frame !== upright
+        val minMovePx = if (grainy) GRAINY_MOVE_PX else CLEAR_MOVE_PX
         if (frame == null) {
             onGeometricResult?.invoke(
                 GeometricVisionResult(
@@ -210,7 +215,7 @@ class GeometricVisionPipeline(
         val smallNow = SmallImage.of(frame)
         previousSmall = smallNow
         val rawVectors = if (tracker is LucasKanadeOpticalFlow && smallPrev != null && smallNow != null) {
-            tracker.trackFrom(prev, frame, currentPointsToTrack) { p ->
+            (if (grainy) grainyTracker else tracker).trackFrom(prev, frame, currentPointsToTrack) { p ->
                 SmallImage.coarse(smallPrev, smallNow, p.x, p.y, gyroFlow.dx(p.x, p.y), gyroFlow.dy(p.x, p.y))
             }
         } else tracker.track(prev, frame, currentPointsToTrack)
@@ -283,7 +288,9 @@ class GeometricVisionPipeline(
         val rawFoe = foeEstimator.estimate(motionVectors, frame.width, frame.height)
         val foeDampingFactor = compensatedFlow.confidenceMultiplier *
             (if (consistency.state == VisualImuConsistency.CONFLICTING) 0.5f else 1.0f)
-        val foe = (if (shakenFoe == null) rawFoe else rawFoe.copy(x = shakenFoe.first, y = shakenFoe.second))
+        // Shaken or grainy pictures give a point that jumps about; then the way the camera is mounted says it better.
+        val knownFoe = shakenFoe ?: if (grainy && freshGyro && geoNow != null) Pair(frame.width / 2f, horizonY) else null
+        val foe = (if (knownFoe == null) rawFoe else rawFoe.copy(x = knownFoe.first, y = knownFoe.second))
             .copy(confidence = (rawFoe.confidence * foeDampingFactor).coerceIn(0.0f, 1.0f))
 
         // Step 9: Estimate Visual-Inertial Motion State
@@ -340,9 +347,10 @@ class GeometricVisionPipeline(
         lastMeasuredForwardSpeedMps = measuredForwardSpeedMps
 
         // Step 8: Estimate Regional TTC on rotation-compensated vectors
-        val floor = splitFloor(motionVectors, cameraGeometry, measuredForwardSpeedMps, measuredDtSec, foe.x, foe.y, frame.width, frame.height)
+        val floor = splitFloor(motionVectors, cameraGeometry, measuredForwardSpeedMps, measuredDtSec, foe.x, foe.y, frame.width, frame.height, minMovePx, grainy)
         val rawTtc = ttcEstimator.estimate(
-            vectors = floor.aboveFloor,
+            vectors = if (grainy) floor.aboveFloor.filter { it.length >= minMovePx } else floor.aboveFloor,
+            strayPoints = if (grainy) 2 else 0,
             foeX = foe.x,
             foeY = foe.y,
             isDivergent = foe.isDivergent,
@@ -647,7 +655,7 @@ class GeometricVisionPipeline(
      */
     private fun splitFloor(
         vectors: List<FlowVector>, geometry: io.github.invinciblexray.andropi.core.model.CameraGeometry?,
-        speedMps: Float?, dtSec: Float?, foeX: Float, foeY: Float, width: Int, height: Int,
+        speedMps: Float?, dtSec: Float?, foeX: Float, foeY: Float, width: Int, height: Int, minMovePx: Float, grainy: Boolean,
     ): FloorSplit {
         if (geometry == null || speedMps == null || dtSec == null || speedMps < SectorClearancePolicy.MIN_MEASURED_SPEED_MPS) {
             return FloorSplit(vectors, null, null, null)
@@ -668,13 +676,15 @@ class GeometricVisionPipeline(
             val floorM = if (looksDown) geometry.heightM / kotlin.math.tan(decl) else Double.MAX_VALUE
             val isAbove = rangeM < FLOOR_TOLERANCE * floorM
             val topM = geometry.heightM - rangeM * kotlin.math.tan(decl)
-            if (isAbove && rDot >= 0.5f && rangeM <= ObstacleMemory.MAX_RANGE_M && topM in MIN_OBSTACLE_HEIGHT_M..MAX_OBSTACLE_HEIGHT_M) {
+            // Grain can lift a floor point a little; a real thing moves clearly more than the floor behind it.
+            val overFloorPx = rDot - speedMps * dtSec * r / floorM
+            if (isAbove && rDot >= minMovePx && (!grainy || overFloorPx >= minMovePx) && rangeM <= ObstacleMemory.MAX_RANGE_M && topM in MIN_OBSTACLE_HEIGHT_M..MAX_OBSTACLE_HEIGHT_M) {
                 // The rover drove on during the two pictures.
                 obstacles.add(ObstaclePoint(rangeM - speedMps * dtSec, -(v.prevX - width / 2f) / fx * rangeM))
             }
             if (!looksDown) return@filter true
             // A move of less than half a pixel is too small to tell the floor from a box.
-            if (!isAbove && rangeM <= floorM / FLOOR_TOLERANCE && rDot >= 0.5f) {
+            if (!isAbove && rangeM <= floorM / FLOOR_TOLERANCE && rDot >= minMovePx) {
                 val sector = if (v.prevX < width * 0.33f) 0 else if (v.prevX > width * 0.67f) 2 else 1
                 floorRanges[sector].add((FLOOR_TOLERANCE * floorM).toFloat())
             }
@@ -693,6 +703,8 @@ class GeometricVisionPipeline(
         /** A rocking phone turns more than this (0.1 degrees) between two pictures. */
         const val ROCKING_RAD = 0.0017
         const val ROCKING_HOLD_NS = 500_000_000L
+        const val CLEAR_MOVE_PX = 0.5f
+        const val GRAINY_MOVE_PX = 1.2f
         const val FLOOR_TOLERANCE = 0.8
         const val MIN_OBSTACLE_HEIGHT_M = 0.03
         const val MAX_OBSTACLE_HEIGHT_M = 0.60

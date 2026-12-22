@@ -31,7 +31,9 @@ class RegionalTtcEstimator(
         isDivergent: Boolean,
         deltaSec: Float,
         imageWidth: Int,
-        imageHeight: Int
+        imageHeight: Int,
+        /** The shortest times of this many points per sector are not believed: grain makes single points jump. */
+        strayPoints: Int = 0,
     ): RegionalTtcResult {
         // If flow field is not divergent (e.g. rotating, stationary, or parallel), TTC cannot be reliably computed
         if (!isDivergent || deltaSec <= 0.0f) {
@@ -75,9 +77,9 @@ class RegionalTtcEstimator(
             }
         }
 
-        val leftSector = assessSector("LEFT", leftTtcList)
-        val centerSector = assessSector("CENTER", centerTtcList)
-        val rightSector = assessSector("RIGHT", rightTtcList)
+        val leftSector = assessSector("LEFT", leftTtcList, strayPoints)
+        val centerSector = assessSector("CENTER", centerTtcList, strayPoints)
+        val rightSector = assessSector("RIGHT", rightTtcList, strayPoints)
 
         // Find critical sector and overall risk
         val sectors = listOf(leftSector, centerSector, rightSector)
@@ -97,14 +99,14 @@ class RegionalTtcEstimator(
         )
     }
 
-    private fun assessSector(name: String, ttcValues: List<Float>): SectorTtc {
+    private fun assessSector(name: String, ttcValues: List<Float>, strayPoints: Int): SectorTtc {
         if (ttcValues.size < minSectorFeatures) {
             return SectorTtc(name, null, null, SectorRisk.SAFE, ttcValues.size, fewPointsTtcSec = ttcValues.minOrNull())
         }
 
         val sorted = ttcValues.sorted()
         val median = sorted[sorted.size / 2]
-        val minTtc = sorted.first()
+        val minTtc = sorted[minOf(strayPoints, sorted.size / 2)]
 
         val risk = when {
             median < criticalTtcSec || minTtc < (criticalTtcSec * 0.6f) -> SectorRisk.CRITICAL

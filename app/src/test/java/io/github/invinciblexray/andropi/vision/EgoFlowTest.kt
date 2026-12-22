@@ -78,6 +78,27 @@ class EgoFlowTest {
         assertEquals(floorTurn, seen.headingRad(20f), 1e-9)
     }
 
+    /** Fine pattern of a floor, with the grain of a camera in a dark room. */
+    private fun grainyFloor(grain: Double): CameraFrame {
+        val random = java.util.Random(5)
+        val buffer = ByteBuffer.allocateDirect(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            buffer.put((60 + 8 * sin(x / 11f) * cos(y / 9f) + random.nextGaussian() * grain).toInt().coerceIn(0, 255).toByte())
+        }
+        buffer.flip()
+        return CameraFrame(sequenceNumber = 1, timestampNs = 1, width = w, height = h, yBuffer = buffer)
+    }
+
+    @Test
+    fun grainIsSmoothedAway_andACleanPictureIsLeftAlone() {
+        val clean = grainyFloor(0.5)
+        assertTrue("a clean picture is the same one", NoisyPicture.smoothed(clean) === clean)
+        val grainy = grainyFloor(7.0)
+        val before = NoisyPicture.noise(grainy.luma!!, w, h)
+        val after = NoisyPicture.noise(NoisyPicture.smoothed(grainy).luma!!, w, h)
+        assertTrue("grain $before -> $after", before > 5f && after < before / 3)
+    }
+
     @Test
     fun coarseSearchFindsLargeMoves() {
         val a = SmallImage.of(picture(0f, 0f))!!
