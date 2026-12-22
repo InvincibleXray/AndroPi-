@@ -49,7 +49,7 @@ class SelfCalibrationTest {
     @Test
     fun `a rocking phone must show a larger error before anything changes`() {
         fun rock(errorDeg: Double) = repeat(100) { tilt.addRocking(0.015f, (0.015 * Math.toRadians(errorDeg) * 0.5).toFloat(), 0.5f) }
-        rock(0.6)
+        rock(0.9)
         assertNull(calibration.onDriveEnd(LearnedCorrections.NONE))
         calibration.forgetDrive()
         rock(2.0)

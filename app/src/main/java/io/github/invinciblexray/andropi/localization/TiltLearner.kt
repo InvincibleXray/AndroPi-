@@ -93,8 +93,8 @@ class TiltLearner {
         private const val MAX_PICTURES = 400
         const val MAX_UNCERTAIN_DEG = 0.5f
         const val NOTICEABLE_DEG = 0.4f
-        /** Simulated drives with a rocking phone and the right tilt gave 0.4 to 0.7 degrees. */
-        const val NOTICEABLE_ROCKING_DEG = 0.8f
+        /** Simulated drives with a rocking phone and the right tilt gave up to 0.9 degrees, those 2 degrees off 1.4 to 1.9. */
+        const val NOTICEABLE_ROCKING_DEG = 1.1f
         /** Floor seen under much the same angle says nothing about the tilt. */
         private const val MIN_SPAN = 0.8
         private const val MIN_STEP_M = 0.006
