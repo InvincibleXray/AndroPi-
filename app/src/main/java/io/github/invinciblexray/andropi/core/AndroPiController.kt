@@ -1386,6 +1386,9 @@ class AndroPiController(private val appContext: Context) {
           geometryTrust = geo?.geometryTrust ?: io.github.invinciblexray.andropi.vision.GeometryTrustLevel.UNTRUSTED,
           motionState = geo?.motionState ?: io.github.invinciblexray.andropi.vision.MotionState.UNKNOWN,
           recommendedCorridor = geo?.recommendedCorridor ?: io.github.invinciblexray.andropi.vision.RecommendedCorridor.CENTER,
+          isKnownThingAhead = geo?.isKnownThingAhead == true,
+          isWayAheadUnmeasured = geo?.isWayAheadUnmeasured == true,
+          isStandingAllowance = geo?.isStandingAllowance == true,
           ttcResult = geo?.ttcResult,
           visualConfidence = geo?.motionConfidence ?: 0f,
           roverSize = spatialMapper.obstacles.roverSize, // as the map was made with

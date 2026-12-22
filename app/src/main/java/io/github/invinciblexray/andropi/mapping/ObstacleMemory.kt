@@ -16,7 +16,7 @@ data class ObstaclePoint(val aheadM: Float, val leftM: Float)
  * Distance comes from motion, so a rover that stopped in front of a box measures nothing any more.
  * Without memory it would take "nothing measured" for "nothing there", creep on and stop again until
  * it touches the box. Here a place stays occupied until the camera, while driving, saw the floor
- * behind it, or until nothing has confirmed it for [FORGET_MS].
+ * behind it, or until nothing has confirmed it for [FORGET_MS] ([FORGET_LASTING_MS] when well measured).
  *
  * Thread-safe. Positions are in the map frame of [LocalPose].
  */
@@ -177,7 +177,7 @@ class ObstacleMemory {
     private fun isOutdated(c: Cell, pose: LocalPose, nowMs: Long): Boolean {
         val distance = hypot(c.x - pose.xM, c.y - pose.yM)
         // So near that one more try could touch it: only floor seen behind it makes it go away.
-        return distance > FAR_M || (nowMs - c.lastSeenMs > FORGET_MS && distance > KEEP_WITHIN_M)
+        return distance > FAR_M || (nowMs - c.lastSeenMs > (if (c.pictures >= LASTING_PICTURES) FORGET_LASTING_MS else FORGET_MS) && distance > KEEP_WITHIN_M)
     }
 
     private fun toMap(ahead: Float, left: Float, pose: LocalPose): Pair<Float, Float> {
@@ -220,6 +220,8 @@ class ObstacleMemory {
         const val MIN_SEEN_THROUGH = 3
         const val FAR_M = 3.0f
         const val FORGET_MS = 30_000L
+        /** Well measured: the rover often comes back to its other side later than after half a minute. */
+        const val FORGET_LASTING_MS = 180_000L
         const val KEEP_WITHIN_M = 0.50f
     }
 }

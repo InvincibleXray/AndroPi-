@@ -77,7 +77,9 @@ internal val desktopLuma = JpegLumaDecoder { jpeg, width, height, out ->
  * commands) on this PC, against the running simulator, measured against the simulator's truth.
  * Same steps as AndroPiController's navigation loop.
  */
-internal class SimRig(private val host: String, private val scope: CoroutineScope) {
+internal class SimRig(val host: String, private val scope: CoroutineScope) {
+    /** A second simulator on this PC: ANDROPI_SIM_HOST=127.0.0.2 with ANDROPI_SIM_HTTP=<its page port>. */
+    private val httpPort = System.getenv("ANDROPI_SIM_HTTP") ?: "8090"
     private val wifi = WifiTransport(scope = scope)
     val manager = RoverTransportManager(FakeMediumTransport("ESP32 USB", TransportType.USB), wifi, scope = scope)
     val sender = RoverCommandSender(manager)
@@ -144,7 +146,7 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
     class Truth(val x: Double, val y: Double, val theta: Double, val collided: Boolean, val json: JsonObject)
 
     fun truth(): Truth {
-        val c = URL("http://127.0.0.1:8090/events").openConnection() as HttpURLConnection
+        val c = URL("http://127.0.0.1:$httpPort/events").openConnection() as HttpURLConnection
         val line = c.inputStream.bufferedReader().use { r -> r.readLine() }.also { c.disconnect() }
         val j = Json.parseToJsonElement(line.removePrefix("data: ")).jsonObject
         val p = j["pose"]!!.jsonObject
@@ -153,7 +155,7 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
     }
 
     fun action(body: String) {
-        val c = URL("http://127.0.0.1:8090/action").openConnection() as HttpURLConnection
+        val c = URL("http://127.0.0.1:$httpPort/action").openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true; c.setRequestProperty("Content-Type", "application/json")
         c.outputStream.use { it.write(body.toByteArray()) }
         check(c.responseCode == 204) { "action $body -> ${c.responseCode}" }
@@ -180,6 +182,7 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
             geometryTrust = g?.geometryTrust ?: GeometryTrustLevel.UNTRUSTED,
             motionState = g?.motionState ?: MotionState.UNKNOWN,
             recommendedCorridor = g?.recommendedCorridor ?: RecommendedCorridor.CENTER,
+            isKnownThingAhead = g?.isKnownThingAhead == true, isWayAheadUnmeasured = g?.isWayAheadUnmeasured == true, isStandingAllowance = g?.isStandingAllowance == true,
             ttcResult = g?.ttcResult,
             visualConfidence = g?.motionConfidence ?: 0f,
             roverSize = camera.roverSize,
@@ -249,7 +252,7 @@ class SimAutonomyBench {
         val scenarios = System.getenv("ANDROPI_SIM_SCENARIOS").orEmpty().ifEmpty { "still,forward,turn,goal,box" }.split(",")
         val cameraOnly = System.getenv("ANDROPI_SIM_CAMERA_ONLY") == "1"
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val rig = SimRig("127.0.0.1", scope)
+        val rig = SimRig(System.getenv("ANDROPI_SIM_HOST") ?: "127.0.0.1", scope)
         try {
             rig.connect()
             rig.action("""{"action":"fault","id":"us_front","value":$cameraOnly}""")
@@ -574,7 +577,7 @@ class SimAutonomyBench {
         val nav = rig.navigator.stateMachine.snapshot.value
         say("SUMMARY moving before=${f(moved(start, at))} m, after break ${f(moved(at, last))} m, still after ${stoppedAt} ms, nav=${nav.state}:${nav.reason}")
         rig.action("""{"action":"linkBlocked","value":false}""")
-        if (rig.camera.run == null || !rig.camera.state.value.isStreaming()) { rig.camera.configure(null); rig.camera.configure("127.0.0.1") }
+        if (rig.camera.run == null || !rig.camera.state.value.isStreaming()) { rig.camera.configure(null); rig.camera.configure(rig.host) }
         rig.waitFor("camera back") { rig.camera.state.value.isStreaming() }
         if (!rig.manager.status.value.isConnected) rig.manager.open()
         rig.waitFor("rover link back", 15_000) { rig.manager.status.value.isConnected }

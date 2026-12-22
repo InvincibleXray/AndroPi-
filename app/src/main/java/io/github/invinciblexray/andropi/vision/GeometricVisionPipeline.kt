@@ -434,6 +434,18 @@ class GeometricVisionPipeline(
         val centerDecision = remembered(centerNow, CorridorSector.CENTER)
         val rightDecision = remembered(rightNow, CorridorSector.RIGHT)
 
+        // In the map, a way past it can be chosen. Anything that seems nearer than what is remembered is not in there.
+        val knownAheadM = poseBefore?.let { memory?.nearestAheadM(it, 0f, startTimeMs) }
+        val isKnownThingAhead = knownAheadM != null && centerNow.confidence >= MIN_KNOWN_CONFIDENCE &&
+            centerNow.featureCount >= SectorClearancePolicy.MIN_SECTOR_FEATURES && centerNow.clearanceM >= minOf(knownAheadM - KNOWN_NEARER_M, SectorClearancePolicy.MIN_ROOM_M)
+
+        // Distance is time to contact times speed: while the rover starts, stops or turns there is little
+        // speed to measure with, and a free way looks short. A thing that is near shows a short time.
+        val soonestSec = minOf(ttc.minTtcSec ?: Float.MAX_VALUE, ttc.center.fewPointsTtcSec ?: Float.MAX_VALUE)
+        val isTooSlowToMeasure = measuredForwardSpeedMps == null || measuredForwardSpeedMps * safeTtcSec < SectorClearancePolicy.MIN_ROOM_M * 1.5f
+        val isWayAheadUnmeasured = isTooSlowToMeasure && !isStationaryBootstrap && soonestSec > SectorClearancePolicy.HAZARD_TTC_SEC &&
+            (knownAheadM == null || knownAheadM >= SectorClearancePolicy.MIN_ROOM_M)
+
         val leftConf = leftDecision.confidence
         val leftClearance = leftDecision.clearanceM
         val leftFeatCount = leftDecision.featureCount
@@ -580,6 +592,9 @@ class GeometricVisionPipeline(
             occupancySummary = occupancySummary,
             geometryTrust = geometryTrust.trustLevel,
             recommendedCorridor = fusedFreeSpace.recommendedCorridor,
+            isKnownThingAhead = isKnownThingAhead,
+            isWayAheadUnmeasured = isWayAheadUnmeasured,
+            isStandingAllowance = isStationaryBootstrap,
             localPose = localPose,
             mapState = mapState,
         )
@@ -724,6 +739,9 @@ class GeometricVisionPipeline(
         const val ROCKING_RAD = 0.0017
         const val ROCKING_HOLD_NS = 500_000_000L
         const val CLEAR_MOVE_PX = 0.5f
+        /** Below this the free space estimator calls a direction unknown. */
+        const val MIN_KNOWN_CONFIDENCE = 0.15f
+        const val KNOWN_NEARER_M = 0.10f
         const val GRAINY_MOVE_PX = 1.2f
         const val FLOOR_TOLERANCE = 0.8
         const val MIN_OBSTACLE_HEIGHT_M = 0.03

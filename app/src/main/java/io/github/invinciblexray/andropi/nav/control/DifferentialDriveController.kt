@@ -70,7 +70,6 @@ class DifferentialDriveController(
 
         // 6. Linear Velocity Control with Turn Clamping & Near-Goal Deceleration
         val absHeadingError = Math.abs(headingErrorRad)
-        val effectiveSpeedLimit = speedLimitMps.coerceIn(0.0f, maxLinearVelocityMps)
 
         val v: Float
         val direction: MotionDirection
@@ -82,10 +81,7 @@ class DifferentialDriveController(
             direction = if (headingErrorRad > 0) MotionDirection.TURN_LEFT else MotionDirection.TURN_RIGHT
         } else {
             // Forward motion scaled by heading alignment and goal distance
-            val alignmentFactor = cos(absHeadingError).coerceIn(0.2f, 1.0f)
-            val decelFactor = (distToGoal / 0.80f).coerceIn(0.35f, 1.0f)
-            v = (effectiveSpeedLimit * alignmentFactor * decelFactor)
-                .coerceAtLeast(minOf(effectiveSpeedLimit, MIN_DRIVE_MPS))
+            v = forwardSpeed(speedLimitMps, absHeadingError, distToGoal)
 
             direction = when {
                 w > 0.15f -> MotionDirection.ARC_LEFT
@@ -110,6 +106,13 @@ class DifferentialDriveController(
             source = "AUTONOMOUS_NAV",
             timestampMs = nowMs,
         )
+    }
+
+    /** Slower with a large heading error and near the goal. */
+    fun forwardSpeed(speedLimitMps: Float, headingErrorRad: Float, distToGoalM: Float): Float {
+        val limit = speedLimitMps.coerceIn(0.0f, maxLinearVelocityMps)
+        return (limit * cos(headingErrorRad).coerceIn(0.2f, 1.0f) * (distToGoalM / 0.80f).coerceIn(0.35f, 1.0f))
+            .coerceAtLeast(minOf(limit, MIN_DRIVE_MPS))
     }
 
     /**

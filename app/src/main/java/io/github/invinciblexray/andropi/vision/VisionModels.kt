@@ -120,5 +120,11 @@ data class GeometricVisionResult(
     val mapState: io.github.invinciblexray.andropi.mapping.LocalMapState? = null,
     /** Operator text when the pictures cannot be used at all, null = nothing wrong. */
     val problem: String? = null,
+    /** The way ahead is closed by a remembered thing and by nothing nearer that is not in the map. */
+    val isKnownThingAhead: Boolean = false,
+    /** This picture says nothing about the way ahead: no speed was measured, and nothing hints at a thing there. */
+    val isWayAheadUnmeasured: Boolean = false,
+    /** Taken standing still: that the way ahead is free is an allowance for the first centimetres, not a measurement. */
+    val isStandingAllowance: Boolean = false,
 )
 

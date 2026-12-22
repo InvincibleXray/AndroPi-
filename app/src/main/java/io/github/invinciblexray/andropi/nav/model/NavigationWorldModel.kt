@@ -31,6 +31,12 @@ data class NavigationWorldModel(
     val semanticObjects: List<WorldObject> = emptyList(),
     /** Operator text when the camera pictures cannot be used at all. */
     val visionProblem: String? = null,
+    /** The way straight ahead is closed only by a thing whose place was measured, and the picture is good. */
+    val isKnownThingAhead: Boolean = false,
+    /** This picture says nothing about the way ahead: no speed was measured, and nothing hints at a thing there. */
+    val isWayAheadUnmeasured: Boolean = false,
+    /** Taken standing still: that the way ahead is free is an allowance for the first centimetres, not a measurement. */
+    val isStandingAllowance: Boolean = false,
 ) {
     /** Combined collision radius for footprint inflation. */
     val inflationRadiusM: Float

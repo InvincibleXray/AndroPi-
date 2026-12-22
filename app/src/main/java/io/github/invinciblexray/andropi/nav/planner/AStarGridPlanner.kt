@@ -177,11 +177,14 @@ class AStarGridPlanner(
      *    UNCERTAIN is never traversed.
      * 4. If the subgoal is not at least [MIN_PROGRESS_M] closer to the goal than the rover cell ->
      *    Failure("WAITING_FOR_PERCEPTION ...").
+     *
+     * [lastEnd]: where the last partial path ended. Another place has to be clearly better than going
+     * on there, or the rover turns to and fro between two that are equally good.
      */
-    fun planFrontierSubgoal(worldModel: NavigationWorldModel, goal: LocalGoal): PlanningResult =
-        preferringEarlier(worldModel) { withEarlier -> planFrontierSubgoal(worldModel, goal, withEarlier) }
+    fun planFrontierSubgoal(worldModel: NavigationWorldModel, goal: LocalGoal, lastEnd: Waypoint? = null): PlanningResult =
+        preferringEarlier(worldModel) { withEarlier -> planFrontierSubgoal(worldModel, goal, lastEnd, withEarlier) }
 
-    private fun planFrontierSubgoal(worldModel: NavigationWorldModel, goal: LocalGoal, withEarlier: Boolean): PlanningResult {
+    private fun planFrontierSubgoal(worldModel: NavigationWorldModel, goal: LocalGoal, lastEnd: Waypoint?, withEarlier: Boolean): PlanningResult {
         val startTime = System.currentTimeMillis()
         val map = worldModel.spatialMap
         val w = map.gridWidth
@@ -253,7 +256,10 @@ class AStarGridPlanner(
                 parent[nIdx] = cur
                 queue.addLast(nIdx)
                 if (startDist - wayToGo[nIdx] < MIN_PROGRESS_M / map.resolutionM) continue
-                val d = wayToGo[nIdx] + turnCost(nx, ny)
+                val x = map.cells[nx][ny].mapXM
+                val y = map.cells[nx][ny].mapYM
+                val isElsewhere = lastEnd != null && hypot(x - lastEnd.xM, y - lastEnd.yM) > SAME_END_M
+                val d = wayToGo[nIdx] + turnCost(nx, ny) + if (isElsewhere) CHANGE_COST_M / map.resolutionM else 0f
                 // BFS order => on equal distance the first (shortest-hop) cell wins.
                 if (bestIdx == idx(startGx, startGy) || d < bestDist - 1e-6) {
                     bestDist = d
@@ -493,6 +499,8 @@ class AStarGridPlanner(
         // 8-connected neighbor offsets (first 4 axial, last 4 diagonal)
         /** A half turn counts like a metre of driving: about what it takes in time. */
         private const val HALF_TURN_COST_M = 1.0
+        private const val SAME_END_M = 0.35f
+        private const val CHANGE_COST_M = 0.4f
         /** A place that brings the rover less than this nearer to the goal is no real progress. */
         private const val MIN_PROGRESS_M = 0.25
         private val NEIGHBOR_DX = intArrayOf(0, 0, 1, -1, 1, 1, -1, -1)

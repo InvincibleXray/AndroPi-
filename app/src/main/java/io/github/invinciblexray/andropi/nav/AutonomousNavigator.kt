@@ -7,8 +7,11 @@ import io.github.invinciblexray.andropi.nav.arbiter.ArbitratedCommand
 import io.github.invinciblexray.andropi.nav.arbiter.CommandArbiter
 import io.github.invinciblexray.andropi.nav.avoidance.AvoidanceAction
 import io.github.invinciblexray.andropi.nav.avoidance.LocalObstacleAvoidance
+import io.github.invinciblexray.andropi.nav.control.BlindStarts
 import io.github.invinciblexray.andropi.nav.control.DifferentialDriveController
 import io.github.invinciblexray.andropi.nav.control.MotorStartLearner
+import io.github.invinciblexray.andropi.nav.control.SteerInSteps
+import io.github.invinciblexray.andropi.nav.control.WayChooser
 import io.github.invinciblexray.andropi.nav.control.MotionIntent
 import io.github.invinciblexray.andropi.nav.model.GoalValidationResult
 import io.github.invinciblexray.andropi.nav.model.GoalValidator
@@ -25,6 +28,7 @@ import io.github.invinciblexray.andropi.nav.state.AutonomousNavigationStateMachi
 import io.github.invinciblexray.andropi.nav.state.NavigationState
 import io.github.invinciblexray.andropi.nav.transport.RoverCommandSender
 import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
+import io.github.invinciblexray.andropi.vision.RecommendedCorridor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +53,12 @@ class AutonomousNavigator(
     /** Finds the duty that starts the motors; null = use what the sender was given. */
     val motorStart: MotorStartLearner? = null,
 ) {
+    private val ways = WayChooser()
+    private val steer = SteerInSteps()
+    private val blindStarts = BlindStarts()
+    /** When the vision last called the way ahead free. */
+    private var wayOpenMs = 0L
+
     private val _activeGoal = MutableStateFlow<LocalGoal?>(null)
     val activeGoal: StateFlow<LocalGoal?> = _activeGoal.asStateFlow()
 
@@ -104,7 +114,12 @@ class AutonomousNavigator(
         }
 
         _activeGoal.value = goal
+        _activePath.value = null
         resetStallWindow()
+        ways.reset()
+        blindStarts.reset()
+        wayOpenMs = 0L
+        steer.reset()
         // A manual stop from before must not hold the rover for ever. A button held right now goes on.
         if (manualSlot?.let { it.expiresAtMs == null || nowMs > it.expiresAtMs } == true) manualSlot = null
         // Plan initial path (full path first, known-free frontier subgoal as fallback)
@@ -139,7 +154,7 @@ class AutonomousNavigator(
         val full = planner.planPath(worldModel, goal)
         if (full is PlanningResult.Success) return PlanOutcome(full.path, null)
         val fullReason = (full as PlanningResult.Failure).reason
-        return when (val partial = planner.planFrontierSubgoal(worldModel, goal)) {
+        return when (val partial = planner.planFrontierSubgoal(worldModel, goal, _activePath.value?.takeIf { it.isPartial }?.waypoints?.lastOrNull())) {
             is PlanningResult.Success -> PlanOutcome(partial.path, null)
             is PlanningResult.Failure -> {
                 PlanOutcome(
@@ -208,6 +223,28 @@ class AutonomousNavigator(
         return MotionCommand(
             angularVelocityRadS = if (errorDeg > 0) LOOK_TURN_RAD_S else -LOOK_TURN_RAD_S,
             source = "LOOK_AROUND",
+            timestampNs = nowMs * 1_000_000L,
+        )
+    }
+
+    /** The next command along [path], or null when no direction is free. */
+    private fun driveAlong(path: PlannedPath, worldModel: NavigationWorldModel, goal: LocalGoal, speedLimitMps: Float, nowMs: Long): MotionCommand? {
+        val pose = worldModel.pose
+        val way = ways.choose(path, pose, worldModel.spatialMap, worldModel.roverSize.halfWidthM, mayDrive = true) ?: return null
+        if (!way.drive) return turnOnTheSpot(way.headingRad, worldModel, nowMs)
+        val yaw = Math.toRadians(pose.yawDeg.toDouble()).toFloat()
+        val v = controller.forwardSpeed(speedLimitMps, way.headingRad - yaw, hypot(goal.targetX - pose.xM, goal.targetY - pose.yM))
+        val w = steer.turnRate(v, way.headingRad, yaw, pose.timestampNs / 1_000_000L)
+        // Its side would come too close in the curve: turn on the spot instead of being stopped half way.
+        if (w != 0f && safetyGate.wouldTouch(v, w, worldModel)) return turnOnTheSpot(way.headingRad, worldModel, nowMs)
+        return MotionCommand(linearVelocityMps = v, angularVelocityRadS = w, source = "AUTONOMOUS_NAV", timestampNs = nowMs * 1_000_000L)
+    }
+
+    private fun turnOnTheSpot(headingRad: Float, worldModel: NavigationWorldModel, nowMs: Long): MotionCommand {
+        val error = Math.IEEEremainder(headingRad - Math.toRadians(worldModel.pose.yawDeg.toDouble()), 2 * Math.PI)
+        return MotionCommand(
+            angularVelocityRadS = if (error > 0) LOOK_TURN_RAD_S else -LOOK_TURN_RAD_S,
+            source = "TURN_TO_PATH",
             timestampNs = nowMs * 1_000_000L,
         )
     }
@@ -474,7 +511,19 @@ class AutonomousNavigator(
                     autonomousProposed = look ?: MotionCommand.STOP.copy(source = WAITING_FOR_PERCEPTION)
                 } else {
                     // Tactical Avoidance & Corridor Assessment
-                    val avoidanceAction = avoidance.evaluate(worldModel, _activePath.value, nowMs)
+                    // Starting and turning take the camera its measure of speed for a moment. What it saw
+                    // free just before is still there.
+                    val isUsedUp = blindStarts.isUsedUp(worldModel.pose) && worldModel.isStandingAllowance
+                    val isOpen = worldModel.recommendedCorridor != RecommendedCorridor.NONE_AVAILABLE && !isUsedUp
+                    if (isOpen) wayOpenMs = nowMs
+                    val isStillOpen = worldModel.isWayAheadUnmeasured && nowMs - wayOpenMs in 0..WAY_OPEN_MS
+                    val avoidanceAction = avoidance.evaluate(
+                        when {
+                            isUsedUp -> worldModel.copy(recommendedCorridor = RecommendedCorridor.NONE_AVAILABLE)
+                            isStillOpen -> worldModel.copy(recommendedCorridor = RecommendedCorridor.CENTER_CREEP)
+                            else -> worldModel
+                        }, _activePath.value, nowMs,
+                    )
                     var effectiveSpeedLimit = controller.maxLinearVelocityMps
 
                     when (avoidanceAction) {
@@ -519,23 +568,34 @@ class AutonomousNavigator(
                         effectiveSpeedLimit = minOf(effectiveSpeedLimit, FRONTIER_CREEP_SPEED_MPS)
                     }
                     val wayAheadClosed = (avoidanceAction as? AvoidanceAction.Stop)?.turnAllowed == true
+                    val isSettled = worldModel.isStandingAllowance || !worldModel.isWayAheadUnmeasured
                     if (!wayAheadClosed) lookWaitStartMs = null
-                    if (activeOrReplannedPath != null && !activeOrReplannedPath.isEmpty && effectiveSpeedLimit > 0.0f) {
-                        val intent = controller.computeMotion(
-                            path = activeOrReplannedPath,
-                            currentPose = worldModel.pose,
-                            goal = currentGoal,
-                            speedLimitMps = effectiveSpeedLimit,
-                            nowMs = nowMs,
-                        )
-                        autonomousProposed = intent.toMotionCommand()
+                    // Something measured stands ahead: slowly past it, on places seen free, instead of
+                    // standing until the whole way straight ahead is free.
+                    if (wayAheadClosed && worldModel.isKnownThingAhead) effectiveSpeedLimit = FRONTIER_CREEP_SPEED_MPS
+                    val drive = if (activeOrReplannedPath != null && !activeOrReplannedPath.isEmpty && effectiveSpeedLimit > 0.0f) {
+                        // The path is checked and keeps clear of everything; only past something close it takes a look at every curve.
+                        if (wayAheadClosed || ways.isGoingAround(worldModel.pose)) driveAlong(activeOrReplannedPath, worldModel, currentGoal, effectiveSpeedLimit, nowMs)
+                        else controller.computeMotion(
+                            path = activeOrReplannedPath, currentPose = worldModel.pose, goal = currentGoal, speedLimitMps = effectiveSpeedLimit, nowMs = nowMs,
+                        ).toMotionCommand()
+                    } else null
+                    blindStarts.note(
+                        worldModel.pose, drivesForward = drive != null && drive.linearVelocityMps > 0f, isAllowance = worldModel.isStandingAllowance,
+                        isMeasuredFree = isOpen && !worldModel.isStandingAllowance,
+                    )
+                    if (drive != null) {
+                        if (wayAheadClosed && drive.linearVelocityMps > 0f) {
+                            lookWaitStartMs = null
+                            stateMachine.transition(NavigationState.AVOIDING, PASSING, nowMs)
+                        }
+                        autonomousProposed = drive
                     } else {
                         val isWaiting = stateMachine.snapshot.value.reason.contains(WAITING_FOR_PERCEPTION)
                         // Once it looks to the sides, turning back to the path would undo every look.
                         var turn = if (wayAheadClosed && activeOrReplannedPath != null && !isLookingAside(worldModel, currentGoal)) {
-                            controller.turnTowards(
-                                activeOrReplannedPath, worldModel.pose, nowMs, worldModel.spatialMap.solidPoints, worldModel.roverSize.halfWidthM,
-                            )
+                            ways.choose(activeOrReplannedPath, worldModel.pose, worldModel.spatialMap, worldModel.roverSize.halfWidthM, mayDrive = false, isSettled = isSettled)
+                                ?.let { turnOnTheSpot(it.headingRad, worldModel, nowMs) }
                         } else null
                         if (turn != null) {
                             lookWaitStartMs = null
@@ -681,6 +741,9 @@ class AutonomousNavigator(
         /** N2: closer than this to the partial path end => wait for perception. */
         const val FRONTIER_ARRIVAL_M = 0.15f
 
+        /** At creep speed 7 cm; the way ahead had been seen free for half a metre. */
+        const val WAY_OPEN_MS = 400L
+        const val PASSING = "Slowly past something close"
         const val LOOKING_AROUND = "Turning on the spot to see more of the way to the goal"
         const val LOOK_WAIT_MS = 1_000L
         /** Nothing within this distance of the middle of the rover, or there is nothing else to see. */

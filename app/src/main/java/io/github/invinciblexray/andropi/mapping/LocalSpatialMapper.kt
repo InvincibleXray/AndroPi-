@@ -23,7 +23,7 @@ class LocalSpatialMapper(
     val obstacles = ObstacleMemory()
 
     private companion object {
-        /** Half the length of the rover (NavigationWorldModel.roverLengthM). */
+        /** The rover turns inside a circle through its corners, but not more than this is taken for free. */
         const val FOOTPRINT_RADIUS_M = 0.225f
         /** What the vision says about a direction counts this far to both sides of its middle. */
         const val HALF_STRIP_M = 0.125f
@@ -75,13 +75,14 @@ class LocalSpatialMapper(
         // The rover turns on the spot inside this circle, so nothing stands there. A cell that was
         // measured as occupied stays occupied.
         val res = transformer.gridResolutionM
-        val around = kotlin.math.ceil(FOOTPRINT_RADIUS_M / res).toInt()
+        val footprintM = minOf(FOOTPRINT_RADIUS_M, kotlin.math.hypot(obstacles.roverSize.widthM, obstacles.roverSize.lengthM) / 2)
+        val around = kotlin.math.ceil(footprintM / res).toInt()
         for (dx in -around..around) for (dy in -around..around) {
             val cell = transformer.mapToGrid(io.github.invinciblexray.andropi.fusion.Point2D(roverPose.xM + dx * res, roverPose.yM + dy * res)) ?: continue
             val (gx, gy) = cell
             val centerX = (gx - transformer.originGridX) * res
             val centerY = (gy - transformer.originGridY) * res
-            if (kotlin.math.hypot(centerX - roverPose.xM, centerY - roverPose.yM) > FOOTPRINT_RADIUS_M) continue
+            if (kotlin.math.hypot(centerX - roverPose.xM, centerY - roverPose.yM) > footprintM) continue
             if (spatialMap.cells[gx][gy].state == MapCellState.OCCUPIED) continue
             spatialMap.updateCell(gx, gy, MapCellState.FREE, confidence = 0.95f, timestampMs = nowMs)
         }

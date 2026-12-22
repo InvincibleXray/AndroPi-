@@ -241,7 +241,7 @@ class NavigationSafetyGate(
     }
 
     /** True when the next moments of this motion bring the rover nearer than its half width to a remembered obstacle. */
-    private fun wouldTouch(v: Float, w: Float, worldModel: NavigationWorldModel): Boolean {
+    internal fun wouldTouch(v: Float, w: Float, worldModel: NavigationWorldModel): Boolean {
         // The same width as for the way ahead: with more, the rover would face an open way and not be allowed to take it.
         val keepM = worldModel.roverSize.halfWidthM
         val pose = worldModel.pose
