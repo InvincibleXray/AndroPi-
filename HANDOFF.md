@@ -141,7 +141,7 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Quality, sirf 3 photo: phool aur insaan (portrait) sahi; mandir wali photo par "templetororor..." likhta raha, `max_tokens` ke bina PC par 42 s atka. Isliye **`max_tokens` zaroori**. Seema chhoti ho to objects khaali laut sakte hain. Form wale sawaal (kamra/bahar/seedhi) 3 me se 0 sahi (2 mein koi jawab nahi, portrait ko "stairs" kaha).
 - **YOLO se tulna nahi hui:** robot ki oonchai ki asli photo nahi thi.
 - App ka code nahi badla. Test files scratchpad mein, repo mein nahi.
-- **Next:** user ~20 cm oonchai se 8–10 ghar ki photo de; tab app ke YOLO se tulna, phir faisla.
+- **Faisla (user): Mirage skip.** App mein nahi judega; YOLO waisa hi rahega.
 
 ### 2026-12-22 (c) — Claude Code
 - User: pehle kamiyan theek karo (dabbe ki jagah → khud naap sudhaarna → kamre ka naksha → AI depth agar zaroori lage). Rust conversion **baad mein, sirf user ke kehne par**. Sab local commit, **push nahi**.
