@@ -307,10 +307,10 @@ class OdometryStallAndFrontierTest {
             if (cmd.angularVelocityRadS == 0f) faced += yaw
             yaw += Math.toDegrees(cmd.angularVelocityRadS.toDouble()).toFloat() * 0.1f * 6f // the rover turns faster than asked
         }
-        for (direction in listOf(0f, 90f, 150f, 30f)) {
-            assertTrue("looked towards $direction", faced.any { kotlin.math.abs(it - direction) <= 25f })
+        for (direction in listOf(0f, 90f, 150f, 30f, -20f, 200f)) {
+            assertTrue("looked towards $direction", faced.any { kotlin.math.abs(Math.IEEEremainder((it - direction).toDouble(), 360.0)) <= 25.0 })
         }
-        assertTrue("never swings far past the outermost look", faced.all { it in -1f..176f })
+        assertTrue("looked right at the goal", faced.any { kotlin.math.abs(it - 90f) <= 14f })
         assertEquals("then it waits", 0f, navigator.lastArbitratedCommand.value!!.command.angularVelocityRadS, 0f)
         assertTrue(navigator.stateMachine.snapshot.value.reason.startsWith(AutonomousNavigator.WAITING_FOR_PERCEPTION))
         assertNotNull(navigator.activeGoal.value)
@@ -361,5 +361,58 @@ class OdometryStallAndFrontierTest {
             assertEquals("never ahead", 0f, cmd.linearVelocityMps, 0f)
             assertEquals("turns only when the path leads elsewhere", turns, cmd.angularVelocityRadS > 0f)
         }
+    }
+
+    @Test
+    fun wayAheadClosedAndNothingInTheMap_looksToTheSidesInsteadOfStandingForEver() = runBlocking {
+        markFree(10..20, 10..20)
+        val navigator = AutonomousNavigator(commandSender = sender)
+        val base = System.currentTimeMillis()
+        var yaw = 0f
+        fun closed(now: Long) = world(now).copy(
+            pose = LocalPose(yawDeg = yaw, trackingState = TrackingQuality.TRACKING),
+            recommendedCorridor = io.github.invinciblexray.andropi.vision.RecommendedCorridor.NONE_AVAILABLE,
+        )
+        assertTrue(navigator.setGoal(LocalGoal(targetX = 1.5f, targetY = 0f), closed(base)).isValid)
+        val faced = mutableListOf<Float>()
+        var turns = 0
+        for (k in 0..300) {
+            val now = base + k * 100L
+            val cmd = navigator.tick(closed(now), safety(now), isTransportConnected = true, nowMs = now).command
+            assertEquals("never forward while it is closed", 0f, cmd.linearVelocityMps, 0f)
+            if (k < 10) assertEquals("first gives the camera time", 0f, cmd.angularVelocityRadS, 0f)
+            if (cmd.angularVelocityRadS != 0f) turns++ else faced += yaw
+            yaw += Math.toDegrees(cmd.angularVelocityRadS.toDouble()).toFloat() * 0.1f * 6f
+        }
+        for (direction in listOf(60f, -60f, -110f, 110f)) {
+            assertTrue("looked towards $direction", faced.any { kotlin.math.abs(Math.IEEEremainder((it - direction).toDouble(), 360.0)) <= 25.0 })
+        }
+        assertTrue("looks each way once, not again and again ($turns turns)", turns <= 30)
+        assertEquals(AutonomousNavigator.SEEN_NO_WAY, navigator.stateMachine.snapshot.value.reason)
+        assertNotNull("the goal stays", navigator.activeGoal.value)
+    }
+
+    @Test
+    fun somethingRightInFront_isNotLookedAt_becauseItFillsThePicture() = runBlocking {
+        markFree(12..12, 12..12)
+        /** Tick of the first turn, facing the goal from the start. */
+        suspend fun firstTurn(obstacles: List<Pair<Float, Float>>): Int {
+            val navigator = AutonomousNavigator(commandSender = sender)
+            val base = System.currentTimeMillis()
+            fun wm(now: Long) = world(now).also { it.spatialMap.obstaclePoints = obstacles }
+            navigator.setGoal(LocalGoal(targetX = 1.0f, targetY = 0.0f), wm(base))
+            return (0..60).first { k ->
+                val now = base + k * 100L
+                navigator.tick(wm(now), safety(now), isTransportConnected = true, nowMs = now).command.angularVelocityRadS != 0f
+            }
+        }
+        val free = firstTurn(emptyList())
+        val blocked = firstTurn(listOf(0.25f to 0f))
+        assertTrue("goes on to the sides at once: $blocked, else $free", blocked <= free)
+        val controller = io.github.invinciblexray.andropi.nav.control.DifferentialDriveController()
+        val box = listOf(0.25f to 0f)
+        assertEquals(false, controller.isOpen(LocalPose(), 0f, box, 0.35f))
+        assertEquals("beside it", true, controller.isOpen(LocalPose(), Math.toRadians(-60.0).toFloat(), box, 0.35f))
+        assertEquals("far enough", true, controller.isOpen(LocalPose(xM = -0.2f), 0f, box, 0.35f))
     }
 }

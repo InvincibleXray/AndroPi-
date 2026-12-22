@@ -363,4 +363,20 @@ class GoalAndPlanningTest {
             assertTrue("yaw $yaw leads to ${end.yM}", end.yM * yaw > 0f)
         }
     }
+
+    @Test
+    fun aGoalThatSeemsTooCloseToAThing_isApproachedOnFreeCells_andRefusedOnlyWhenNoneIsNearer() {
+        markFreeCorridor(11, 15, 10, 14)
+        val goal = LocalGoal(targetX = 1.5f, targetY = 0f)
+        map.obstaclePoints = listOf(1.25f to -0.10f)
+        val result = planner.planFrontierSubgoal(createWorldModel(), goal)
+        assertTrue("$result", result is PlanningResult.Success)
+        val path = (result as PlanningResult.Success).path
+        val blocked = planner.buildInflatedCollisionGrid(createWorldModel())
+        assertTrue("keeps its distance", path.waypoints.drop(1).none { blocked[it.gridX][it.gridY] })
+        val end = path.waypoints.last()
+        val there = createWorldModel().let { it.copy(pose = it.pose.copy(xM = end.xM, yM = end.yM)) }
+        val refused = planner.planFrontierSubgoal(there, goal)
+        assertEquals(AStarGridPlanner.GOAL_NEAR_OBSTACLE, (refused as PlanningResult.Failure).reason)
+    }
 }

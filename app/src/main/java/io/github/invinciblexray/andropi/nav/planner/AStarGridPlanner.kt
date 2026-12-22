@@ -157,7 +157,7 @@ class AStarGridPlanner(
      * the reachable known-FREE cell closest to [goal], when — and only when — the goal is
      * unreachable merely because UNCERTAIN cells lie in between:
      *
-     * 1. Goal cell outside the map or inside an (inflated) OCCUPIED cell -> Failure.
+     * 1. Goal cell outside the map or on an OCCUPIED cell -> Failure.
      * 2. Classification check: an A* on a grid where only inflated OCCUPIED cells block must
      *    reach the goal. This optimistic grid is used ONLY to decide "blocked by unknown vs.
      *    blocked by obstacles"; it is never returned or driven. If it fails the goal is walled
@@ -187,15 +187,15 @@ class AStarGridPlanner(
         }
 
         // 2. Obstacle-only classification grid (analysis only, never driven).
-        val obstacleOnly = buildInflatedCollisionGrid(worldModel, uncertainIsBlocked = false)
-        if (obstacleOnly[goalGx][goalGy]) {
-            return PlanningResult.Failure(GOAL_NEAR_OBSTACLE)
-        }
+        val obstacleOnly = buildInflatedCollisionGrid(worldModel, uncertainIsBlocked = false, withEarlier = withEarlier)
+        // The back of a thing seen from the front is only roughly known. So a goal that seems too close
+        // to it is approached as long as there are free cells nearer to it, and refused after that.
+        val goalSeemsTooClose = obstacleOnly[goalGx][goalGy]
         // Way still to go from every cell, around the known obstacles. Going around one starts
         // sideways, which the straight distance to the goal would count as no progress.
         val wayToGo = distancesTo(goalGx, goalGy, obstacleOnly, startGx, startGy)
         if (wayToGo[startGy * w + startGx] == Double.MAX_VALUE) {
-            return PlanningResult.Failure(GOAL_WALLED_OFF)
+            return PlanningResult.Failure(if (goalSeemsTooClose) GOAL_NEAR_OBSTACLE else GOAL_WALLED_OFF)
         }
 
         // 3. BFS over strictly known-free, footprint-safe cells.
@@ -251,7 +251,7 @@ class AStarGridPlanner(
         // 4. Require real progress (>= 1 cell closer to the goal than the rover cell).
         if (bestIdx == idx(startGx, startGy)) {
             return PlanningResult.Failure(
-                "WAITING_FOR_PERCEPTION: no reachable known-FREE cell closer to the goal",
+                if (goalSeemsTooClose) GOAL_NEAR_OBSTACLE else "WAITING_FOR_PERCEPTION: no reachable known-FREE cell closer to the goal",
                 expandedNodes = expanded,
                 planningTimeMs = elapsed,
             )

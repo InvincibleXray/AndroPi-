@@ -160,6 +160,10 @@ class AutonomousNavigator(
     private var lookGoal: LocalGoal? = null
     private val lookedEverywhere: Boolean get() = lookIndex >= LOOK_OFFSETS_DEG.size
 
+    private fun isLookingAside(worldModel: NavigationWorldModel, goal: LocalGoal): Boolean =
+        goal === lookGoal && (lookIndex > 0 || lookTurning) && !lookedEverywhere &&
+            hypot(worldModel.pose.xM - lookX, worldModel.pose.yM - lookY) <= LOOK_NEW_PLACE_M
+
     /**
      * The camera sees only ahead. When no known-free cell leads on, wait a moment, then turn on the
      * spot towards the goal, then to both sides of it. Never drives forward: unknown stays unknown
@@ -175,10 +179,17 @@ class AutonomousNavigator(
             lookTurning = false
             lookWaitStartMs = null
         }
+        val goalBearingDeg = Math.toDegrees(kotlin.math.atan2((goal.targetY - pose.yM).toDouble(), (goal.targetX - pose.xM).toDouble()))
+        // Something right in front there would fill the picture: that look shows nothing of the way.
+        while (!lookedEverywhere && !controller.isOpen(
+                pose, Math.toRadians(goalBearingDeg + LOOK_OFFSETS_DEG[lookIndex]).toFloat(), worldModel.spatialMap.solidPoints, LOOK_NEED_ROOM_M,
+                worldModel.roverSize.halfWidthM,
+            )
+        ) lookIndex++
         if (lookedEverywhere) return null
         val since = lookWaitStartMs ?: nowMs.also { lookWaitStartMs = it }
         val errorDeg = Math.IEEEremainder(goalBearingDeg + LOOK_OFFSETS_DEG[lookIndex] - pose.yawDeg, 360.0)
-        if (kotlin.math.abs(errorDeg) <= LOOK_TOLERANCE_DEG) {
+        if (kotlin.math.abs(errorDeg) <= if (lookIndex == 0) LOOK_AT_GOAL_TOLERANCE_DEG else LOOK_TOLERANCE_DEG) {
             // Facing it: give the camera time before the next direction.
             if (lookTurning) {
                 lookTurning = false
@@ -459,7 +470,6 @@ class AutonomousNavigator(
                     )
                     autonomousProposed = look ?: MotionCommand.STOP.copy(source = WAITING_FOR_PERCEPTION)
                 } else {
-                    lookWaitStartMs = null
                     // Tactical Avoidance & Corridor Assessment
                     val avoidanceAction = avoidance.evaluate(worldModel, _activePath.value, nowMs)
                     var effectiveSpeedLimit = controller.maxLinearVelocityMps
@@ -505,6 +515,8 @@ class AutonomousNavigator(
                         // Frontier pursuit: creep speed only.
                         effectiveSpeedLimit = minOf(effectiveSpeedLimit, FRONTIER_CREEP_SPEED_MPS)
                     }
+                    val wayAheadClosed = (avoidanceAction as? AvoidanceAction.Stop)?.turnAllowed == true
+                    if (!wayAheadClosed) lookWaitStartMs = null
                     if (activeOrReplannedPath != null && !activeOrReplannedPath.isEmpty && effectiveSpeedLimit > 0.0f) {
                         val intent = controller.computeMotion(
                             path = activeOrReplannedPath,
@@ -516,9 +528,21 @@ class AutonomousNavigator(
                         autonomousProposed = intent.toMotionCommand()
                     } else {
                         val isWaiting = stateMachine.snapshot.value.reason.contains(WAITING_FOR_PERCEPTION)
-                        val turn = if ((avoidanceAction as? AvoidanceAction.Stop)?.turnAllowed == true && activeOrReplannedPath != null) {
-                            controller.turnTowards(activeOrReplannedPath, worldModel.pose, nowMs, worldModel.spatialMap.obstaclePoints)
+                        // Once it looks to the sides, turning back to the path would undo every look.
+                        var turn = if (wayAheadClosed && activeOrReplannedPath != null && !isLookingAside(worldModel, currentGoal)) {
+                            controller.turnTowards(
+                                activeOrReplannedPath, worldModel.pose, nowMs, worldModel.spatialMap.solidPoints, worldModel.roverSize.halfWidthM,
+                            )
                         } else null
+                        if (turn != null) {
+                            lookWaitStartMs = null
+                        } else if (wayAheadClosed) {
+                            // Already facing the path and yet not free, with nothing in the map to go around:
+                            // standing here would never show more. Look to the sides.
+                            turn = lookAround(worldModel, currentGoal, nowMs)
+                            if (turn != null) stateMachine.transition(NavigationState.STOPPING, LOOKING_AROUND, nowMs)
+                            else if (lookedEverywhere) stateMachine.transition(NavigationState.STOPPING, SEEN_NO_WAY, nowMs)
+                        }
                         autonomousProposed = turn ?: MotionCommand.STOP.copy(
                             source = if (isWaiting) WAITING_FOR_PERCEPTION else "STOPPED_${stateMachine.currentState}",
                         )
@@ -655,6 +679,8 @@ class AutonomousNavigator(
 
         const val LOOKING_AROUND = "Turning on the spot to see more of the way to the goal"
         const val LOOK_WAIT_MS = 1_000L
+        /** Nothing within this distance of the middle of the rover, or there is nothing else to see. */
+        const val LOOK_NEED_ROOM_M = 0.35f
         /** One 10 Hz tick of turning, then a pause longer than the delay of heading and picture. */
         const val TURN_STEP_MS = 90L
         const val TURN_PAUSE_MS = 400L
@@ -664,8 +690,11 @@ class AutonomousNavigator(
         private const val TURN_MAX_TICKS = 3
         const val LOOK_TURN_RAD_S = 0.6f
         const val LOOK_TOLERANCE_DEG = 25.0
+        /** Looking 20 degrees past a goal 0.4 m away, it never saw the floor there free. One step turns about 20. */
+        const val LOOK_AT_GOAL_TOLERANCE_DEG = 14.0
         const val LOOK_NEW_PLACE_M = 0.15f
-        private val LOOK_OFFSETS_DEG = doubleArrayOf(0.0, 60.0, -60.0)
+        /** With a box close ahead the way out is beside the rover, not half ahead. */
+        private val LOOK_OFFSETS_DEG = doubleArrayOf(0.0, 60.0, -60.0, -110.0, 110.0)
     }
 }
 
