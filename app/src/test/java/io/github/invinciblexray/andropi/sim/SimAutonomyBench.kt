@@ -170,12 +170,13 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
 
 /**
  * Run with ANDROPI_SIM_BENCH=<output file>, the simulator and its page open. Measures, judges nothing.
- * A scenario can name hard conditions of the simulator first: "blur+shake/box". ANDROPI_SIM_CAMERA_ONLY=1
+ * A scenario can name hard conditions of the simulator first: "blur+shake/box", also where the phone
+ * sits: "h12+t15/goal" is 12 cm high and tilted 15 degrees down; "p75" sets the app's min PWM. ANDROPI_SIM_CAMERA_ONLY=1
  * breaks the ultrasonic sensor for the whole run.
  */
 class SimAutonomyBench {
     private companion object {
-        val CONDITIONS = listOf("blur", "shake", "plainFloor", "dark", "person")
+        val CONDITIONS = listOf("blur", "shake", "plainFloor", "dark", "person", "boMotors")
         const val ROVER_RADIUS_M = 0.14
     }
 
@@ -197,6 +198,9 @@ class SimAutonomyBench {
             for (scenario in scenarios) {
                 val wanted = scenario.substringBefore('/', "").split("+")
                 for (id in CONDITIONS) rig.action("""{"action":"condition","id":"$id","value":false}""")
+                fun number(key: Char) = wanted.firstNotNullOfOrNull { Regex("$key(-?\\d+)").matchEntire(it)?.groupValues?.get(1)?.toDouble() }
+                rig.sender.driveMinPwm = number('p')?.toInt() ?: RoverCommandSender.NO_DRIVE_MIN_PWM
+                rig.action("""{"action":"mount","heightM":${(number('h') ?: 20.0) / 100},"pitchDeg":${number('t') ?: 0.0}}""")
                 rig.reset()
                 for (id in CONDITIONS) if (id in wanted) rig.action("""{"action":"condition","id":"$id","value":true}""")
                 repeat(5) { rig.tick() }
@@ -219,6 +223,7 @@ class SimAutonomyBench {
                 }
             }
             for (id in CONDITIONS) rig.action("""{"action":"condition","id":"$id","value":false}""")
+            rig.action("""{"action":"mount","heightM":0.2,"pitchDeg":0}""")
             rig.action("""{"action":"fault","id":"us_front","value":false}""")
         } finally {
             File(file).writeText(out.toString())

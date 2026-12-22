@@ -399,7 +399,8 @@ class AutonomousNavigator(
                 resetStallWindow()
                 stateMachine.transition(
                     NavigationState.LOCALIZATION_LOST,
-                    "$ODOMETRY_STALLED: forward command for > ${STALL_WINDOW_MS} ms but pose moved only ${"%.3f".format(moved)} m; goal cleared",
+                    "$ODOMETRY_STALLED: told to drive for ${STALL_WINDOW_MS / 1000f} s, but the camera saw only ${"%.2f".format(moved)} m. " +
+                        "The floor has no pattern, or the motors do not start (Settings: Autonomous min PWM). Goal cleared",
                     nowMs,
                 )
                 autonomousProposed = MotionCommand.STOP.copy(source = ODOMETRY_STALLED)

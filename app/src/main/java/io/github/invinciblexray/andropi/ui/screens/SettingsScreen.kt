@@ -496,6 +496,7 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
     var vfovText by remember(settings.cameraVfovOverrideDeg) { mutableStateOf(fmt(settings.cameraVfovOverrideDeg, 1)) }
     var trackText by remember(settings.trackWidthM) { mutableStateOf(fmt(settings.trackWidthM, 3)) }
     var pivotText by remember(settings.pivotMinPwm) { mutableStateOf(settings.pivotMinPwm.toString()) }
+    var driveText by remember(settings.driveMinPwm) { mutableStateOf(settings.driveMinPwm.toString()) }
     var profile by remember(settings.performanceProfile) { mutableStateOf(settings.performanceProfile) }
     val effective = remember(settings) { viewModel.currentCameraGeometry() }
     val heightValue = heightText.toFloatInput()
@@ -592,7 +593,19 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
                 colors = appTextFieldColors(),
             )
         }
-        Text("Sent to the ESP32 on connect and on save.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+        OutlinedTextField(
+            value = driveText,
+            onValueChange = { driveText = it.filter(Char::isDigit) },
+            label = { Text("Autonomous min PWM") },
+            supportingText = {
+                Text("${NodeSettings.MIN_DRIVE_PWM} – ${NodeSettings.MAX_DRIVE_MIN_PWM}. 45 = off. Yellow BO motors need about 75: raise it until the wheels just start")
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+            colors = appTextFieldColors(),
+        )
+        Text("Track width and pivot PWM are sent to the ESP32 on connect and on save.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
     }
 
     AppCard(title = "Performance profile") {
@@ -617,6 +630,7 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
                     vfovOverrideDeg = vfovText.toFloatInput() ?: settings.cameraVfovOverrideDeg,
                     trackWidthM = trackText.toFloatInput() ?: settings.trackWidthM,
                     pivotMinPwm = pivotText.trim().toIntOrNull() ?: settings.pivotMinPwm,
+                    driveMinPwm = driveText.trim().toIntOrNull() ?: settings.driveMinPwm,
                     profile = profile,
                 )
             }

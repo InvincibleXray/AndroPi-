@@ -78,6 +78,8 @@ data class NodeSettings(
   val trackWidthM: Float = DEFAULT_TRACK_WIDTH_M,
   /** Minimum PWM the firmware uses for in-place pivots (ground needs more than the 45 deadband). */
   val pivotMinPwm: Int = DEFAULT_PIVOT_MIN_PWM,
+  /** Duty from which the motors really start, used for autonomous driving only. 45 = off (firmware deadband). */
+  val driveMinPwm: Int = MIN_DRIVE_PWM,
   /** Lite / Balanced / Power. Currently only caps the on-device AI inference rate. */
   val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
   /** Drive the PC simulator instead of a real rover. Off by default, never enabled silently. */
@@ -153,6 +155,9 @@ data class NodeSettings(
     const val MAX_TRACK_WIDTH_M = 0.60f // = firmware CONFIG clamp
     const val MIN_PIVOT_PWM = 45 // firmware deadband / CONFIG clamp
     const val MAX_PIVOT_PWM = 255
+    const val MIN_DRIVE_PWM = 45
+    /** More would make slow driving fast on motors that do not need it. */
+    const val MAX_DRIVE_MIN_PWM = 110
 
     /** Legacy hardcoded values, used only when nothing better is known. */
     const val FALLBACK_HFOV_DEG = 68f
@@ -177,6 +182,8 @@ data class NodeSettings(
     fun isValidSimulatorHost(host: String): Boolean = IPV4.matches(host.trim())
 
     fun sanitizePivotMinPwm(v: Int): Int = v.coerceIn(MIN_PIVOT_PWM, MAX_PIVOT_PWM)
+
+    fun sanitizeDriveMinPwm(v: Int): Int = v.coerceIn(MIN_DRIVE_PWM, MAX_DRIVE_MIN_PWM)
 
     /** FOV override: 0 (auto) or a value inside [MIN_FOV_OVERRIDE_DEG, MAX_FOV_OVERRIDE_DEG]. */
     fun sanitizeFovOverrideDeg(v: Float): Float =
@@ -264,6 +271,7 @@ class SettingsStore(private val context: Context) {
       cameraVfovOverrideDeg = NodeSettings.sanitizeFovOverrideDeg(p[KEY_CAMERA_VFOV_OVERRIDE] ?: 0f),
       trackWidthM = NodeSettings.sanitizeTrackWidthM(p[KEY_TRACK_WIDTH_M] ?: NodeSettings.DEFAULT_TRACK_WIDTH_M),
       pivotMinPwm = NodeSettings.sanitizePivotMinPwm(p[KEY_PIVOT_MIN_PWM] ?: NodeSettings.DEFAULT_PIVOT_MIN_PWM),
+      driveMinPwm = NodeSettings.sanitizeDriveMinPwm(p[KEY_DRIVE_MIN_PWM] ?: NodeSettings.MIN_DRIVE_PWM),
       performanceProfile = PerformanceProfile.fromName(p[KEY_PERFORMANCE_PROFILE]),
       simulatorMode = p[KEY_SIMULATOR_MODE] ?: false,
       simulatorHost = p[KEY_SIMULATOR_HOST] ?: "",
@@ -310,6 +318,7 @@ class SettingsStore(private val context: Context) {
       p[KEY_CAMERA_VFOV_OVERRIDE] = NodeSettings.sanitizeFovOverrideDeg(next.cameraVfovOverrideDeg)
       p[KEY_TRACK_WIDTH_M] = NodeSettings.sanitizeTrackWidthM(next.trackWidthM)
       p[KEY_PIVOT_MIN_PWM] = NodeSettings.sanitizePivotMinPwm(next.pivotMinPwm)
+      p[KEY_DRIVE_MIN_PWM] = NodeSettings.sanitizeDriveMinPwm(next.driveMinPwm)
       p[KEY_PERFORMANCE_PROFILE] = next.performanceProfile.name
       p[KEY_SIMULATOR_MODE] = next.simulatorMode
       p[KEY_SIMULATOR_HOST] = next.simulatorHost.trim()
@@ -346,6 +355,7 @@ class SettingsStore(private val context: Context) {
     val KEY_CAMERA_VFOV_OVERRIDE = floatPreferencesKey("camera_vfov_override_deg")
     val KEY_TRACK_WIDTH_M = floatPreferencesKey("track_width_m")
     val KEY_PIVOT_MIN_PWM = intPreferencesKey("pivot_min_pwm")
+    val KEY_DRIVE_MIN_PWM = intPreferencesKey("drive_min_pwm")
     val KEY_PERFORMANCE_PROFILE = stringPreferencesKey("performance_profile")
     val KEY_SIMULATOR_MODE = booleanPreferencesKey("simulator_mode")
     val KEY_SIMULATOR_HOST = stringPreferencesKey("simulator_host")

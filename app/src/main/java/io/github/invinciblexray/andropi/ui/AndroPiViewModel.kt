@@ -435,6 +435,7 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
     vfovOverrideDeg: Float,
     trackWidthM: Float,
     pivotMinPwm: Int,
+    driveMinPwm: Int,
     profile: io.github.invinciblexray.andropi.core.config.PerformanceProfile,
   ) {
     viewModelScope.launch {
@@ -447,6 +448,7 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
           cameraVfovOverrideDeg = NodeSettings.sanitizeFovOverrideDeg(vfovOverrideDeg),
           trackWidthM = NodeSettings.sanitizeTrackWidthM(trackWidthM),
           pivotMinPwm = NodeSettings.sanitizePivotMinPwm(pivotMinPwm),
+          driveMinPwm = NodeSettings.sanitizeDriveMinPwm(driveMinPwm),
           performanceProfile = profile,
         )
       }

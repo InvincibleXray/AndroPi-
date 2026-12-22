@@ -49,6 +49,39 @@ class DriveProtocolAndSenderTest {
     private fun doc(line: String): JsonObject = Json.parseToJsonElement(line).jsonObject
     private fun JsonObject.f(key: String): Float = this[key]?.jsonPrimitive?.content?.toFloat() ?: Float.NaN
 
+    /** What the firmware makes of a DRIVE frame: duty of the left and right wheel. */
+    private fun duties(line: String, track: Float = 0.20f): Pair<Int, Int> {
+        val v = doc(line).f("v"); val w = doc(line).f("w")
+        return Math.round((v - w * track / 2) * 255) to Math.round((v + w * track / 2) * 255)
+    }
+
+    @Test
+    fun driveMinPwm_liftsSlowAutonomousDrivingOnly() = runBlocking {
+        suspend fun wire(v: Float, w: Float, source: String): String {
+            assertTrue(sender.sendCommand(MotionCommand(linearVelocityMps = v, angularVelocityRadS = w, source = source), force = true))
+            return mockTransport.sentRawLines.last()
+        }
+        assertEquals("off: as asked", 31 to 31, duties(wire(0.12f, 0f, "NAV")))
+        sender.driveMinPwm = 75
+        val straight = duties(wire(0.12f, 0f, "NAV"))
+        assertEquals(straight.first, straight.second)
+        assertTrue("starts, but stays slow: $straight", straight.first in 76..100)
+        val arc = duties(wire(0.12f, 0.6f, "NAV"))
+        assertTrue("still turns left: $arc", arc.first in 75 until arc.second)
+        assertTrue("faster stays faster", duties(wire(0.35f, 0f, "NAV")).first > straight.first)
+        // The app goes on reasoning with what it asked for, not with the duty that takes.
+        assertEquals(0.35f, sender.lastSentMotion!!.linearMps, 0f)
+
+        assertEquals("manual Slow keeps its duty 64", 64, duties(wire(0.25f, 0f, "OPERATOR_MANUAL")).first)
+        val turn = doc(wire(0f, 0.6f, "LOOK_AROUND"))
+        assertEquals("turning on the spot has its own minimum", 0.6f, turn.f("w"), 1e-4f)
+        assertEquals(0f, turn.f("v"), 0f)
+        for (v in listOf(0.05f, 0.35f, 1f)) for (w in listOf(-2f, -1.2f, 1.2f, 2f)) {
+            val d = doc(wire(v, w, "NAV"))
+            assertTrue("in range and never backwards: $d", d.f("v") in 0f..1f && d.f("w") in -2f..2f)
+        }
+    }
+
     // ------------------------------------------------------------------ codec
 
     @Test

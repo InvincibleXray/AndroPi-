@@ -6,6 +6,8 @@ import io.github.invinciblexray.andropi.core.model.MotionCommand
 import io.github.invinciblexray.andropi.robot.transport.RobotTransport
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.abs
+import kotlin.math.sign
 
 /**
  * Validating transport sender managing command sequencing, timestamping,
@@ -42,6 +44,30 @@ class RoverCommandSender(
     private var sequenceNumber: Long = 1L
     private var lastCommandSentMs: Long = 0L
     private var lastSentCommand: MotionCommand? = null
+
+    /**
+     * The duty from which the rover's motors really turn, for autonomous driving. Cheap gear motors do
+     * nothing at the low duty of a slow command. [NO_DRIVE_MIN_PWM] sends every command as it is.
+     * [trackWidthM] has to be the one the firmware splits the command with.
+     */
+    @Volatile var driveMinPwm: Int = NO_DRIVE_MIN_PWM
+    @Volatile var trackWidthM: Float = 0.20f
+
+    /**
+     * (v, w) that makes the firmware give both wheels a duty between [driveMinPwm] and full, in the
+     * same order as asked. Manual driving keeps its verified duties, and turning on the spot has its
+     * own minimum in the firmware.
+     */
+    private fun liftedForMotors(c: MotionCommand): Pair<Float, Float> {
+        val v = c.linearVelocityMps
+        val w = c.angularVelocityRadS
+        if (driveMinPwm <= NO_DRIVE_MIN_PWM || abs(v) < PIVOT_LINEAR_MPS || c.source.contains("MANUAL", ignoreCase = true)) return v to w
+        val min = driveMinPwm / 255f
+        fun lift(wheel: Float) = if (abs(wheel) < STILL_WHEEL_MPS) 0f else sign(wheel) * (min + abs(wheel) * (1f - min))
+        val left = lift(v - w * trackWidthM / 2f)
+        val right = lift(v + w * trackWidthM / 2f)
+        return ((left + right) / 2f).coerceIn(-1f, 1f) to ((right - left) / trackWidthM).coerceIn(-2f, 2f)
+    }
 
     val currentSeq: Long get() = sequenceNumber
 
@@ -126,9 +152,10 @@ class RoverCommandSender(
             // Straight manual drive (w = 0) maps on the firmware through the same
             // applyMotion(v, 0) -> roundf(|v| / 1.0 * 255) as legacy MOVE_FORWARD, so the
             // physically verified Slow/Normal/Fast PWM 64/128/255 is unchanged.
+            val (wireV, wireW) = liftedForMotors(command)
             val json = BridgeCodec.encodeDrive(
-                linearMps = command.linearVelocityMps,
-                angularRadS = command.angularVelocityRadS,
+                linearMps = wireV,
+                angularRadS = wireW,
                 ttlMs = if (isAutoTurn(command)) minOf(driveTtlMs, autoTurnTtlMs) else driveTtlMs,
                 seq = sequenceNumber++,
                 timestampMs = nowMs,
@@ -248,6 +275,11 @@ class RoverCommandSender(
         const val DEFAULT_MOTION_REFRESH_MS = 150L
         /** An automatic turn goes out on every 10 Hz tick, well inside its short lifetime. */
         const val AUTO_TURN_REFRESH_MS = 90L
+        /** The firmware's own deadband: at this value nothing is changed. */
+        const val NO_DRIVE_MIN_PWM = 45
+        /** Below this forward speed the firmware turns on the spot (PIVOT_LINEAR_THRESHOLD_MPS). */
+        private const val PIVOT_LINEAR_MPS = 0.05f
+        private const val STILL_WHEEL_MPS = 0.02f
         const val MIN_TRACK_WIDTH_M = 0.08f
         const val MAX_TRACK_WIDTH_M = 0.60f
         const val MIN_PIVOT_PWM = 45

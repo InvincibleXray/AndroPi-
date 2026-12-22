@@ -643,6 +643,9 @@ class AndroPiController(private val appContext: Context) {
 
     logGeometryIfChanged()
 
+    commandSender.driveMinPwm = s.driveMinPwm
+    commandSender.trackWidthM = s.trackWidthM
+
     // Push changed track width / pivot PWM to the firmware while connected.
     val desiredRoverConfig = s.trackWidthM to s.pivotMinPwm
     val connected = runCatching { transport.status.value.isConnected }.getOrDefault(false)
@@ -763,6 +766,7 @@ class AndroPiController(private val appContext: Context) {
       "camera_geometry_effective" to "h=${g.heightM} m pitch=${g.mountPitchDeg}° hfov=${"%.1f".format(g.hfovDeg)}° vfov=${"%.1f".format(g.vfovDeg)}°",
       "track_width_m" to s.trackWidthM.toString(),
       "pivot_min_pwm" to s.pivotMinPwm.toString(),
+      "drive_min_pwm" to s.driveMinPwm.toString(),
       "rover_config_last_sent" to (lastRoverConfigSent?.let { "track=${it.first} pivot=${it.second}" } ?: "none"),
     )
     return LogExportFormatter.format(

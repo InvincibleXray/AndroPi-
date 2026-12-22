@@ -24,6 +24,9 @@ class NodeSettingsGeometryTest {
         assertEquals(0f, s.cameraVfovOverrideDeg, 1e-6f)
         assertEquals(0.20f, s.trackWidthM, 1e-6f) // current firmware ROVER_TRACK_WIDTH_M
         assertEquals(100, s.pivotMinPwm)
+        assertEquals(45, s.driveMinPwm)
+        assertEquals(45, NodeSettings.sanitizeDriveMinPwm(0))
+        assertEquals(110, NodeSettings.sanitizeDriveMinPwm(255))
         assertEquals(PerformanceProfile.BALANCED, s.performanceProfile)
     }
 
