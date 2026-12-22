@@ -304,16 +304,14 @@ fun AutonomousNavCard(
         title = "Autonomous",
         trailing = { StatusChip(state.friendly(), state.tone()) },
     ) {
-        if (!hasGoal) {
-            Text(
-                "Tap a point on the map to set a goal, or use the button below.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextMuted,
-            )
-        }
-        navigationState?.reason?.takeIf { it.isNotBlank() && state != NavigationState.IDLE }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = TextMuted)
-        }
+        // One text that always takes two lines, or the buttons below would move under the finger.
+        Text(
+            navigationState?.reason?.takeIf { it.isNotBlank() && state != NavigationState.IDLE }
+                ?: if (hasGoal) "" else "Tap a point on the map to set a goal, or use the buttons below.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted,
+            minLines = 2,
+        )
         MetricRow("Goal", if (hasGoal) f("%+.1f, %+.1f m", activeGoal!!.targetX, activeGoal.targetY) else "None")
         MetricRow(
             "Path",

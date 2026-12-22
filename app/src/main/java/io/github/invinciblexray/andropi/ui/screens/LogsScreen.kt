@@ -42,6 +42,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import io.github.invinciblexray.andropi.ui.components.collectForDisplay
 import io.github.invinciblexray.andropi.core.LogLevel
 import io.github.invinciblexray.andropi.ui.AndroPiViewModel
 import io.github.invinciblexray.andropi.ui.components.common.EmptyState
@@ -184,7 +185,7 @@ fun LogsScreen(viewModel: AndroPiViewModel) {
 private fun RecorderCard(viewModel: AndroPiViewModel) {
     val state by viewModel.recorder.collectAsState()
     val recordings by viewModel.recordings.collectAsState()
-    val status by viewModel.status.collectAsState()
+    val status by viewModel.status.collectForDisplay()
     var deleting by remember { mutableStateOf<File?>(null) }
     LaunchedEffect(state.recording) { viewModel.refreshRecordings() }
 

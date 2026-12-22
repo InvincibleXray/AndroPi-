@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.invinciblexray.andropi.ui.components.collectForDisplay
 import io.github.invinciblexray.andropi.BuildConfig
 import io.github.invinciblexray.andropi.core.CameraResolution
 import io.github.invinciblexray.andropi.core.NodeSettings
@@ -96,7 +97,7 @@ private fun String.toFloatInput(): Float? = trim().replace(',', '.').toFloatOrNu
 @Composable
 fun SettingsScreen(viewModel: AndroPiViewModel) {
     val settings by viewModel.settings.collectAsState()
-    val status by viewModel.status.collectAsState()
+    val status by viewModel.status.collectForDisplay()
     val busy by viewModel.busy.collectAsState()
     var section by rememberSaveable { mutableStateOf(SettingsSection.ROVER) }
 

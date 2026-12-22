@@ -19,6 +19,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import io.github.invinciblexray.andropi.ui.components.collectForDisplay
 import io.github.invinciblexray.andropi.bridge.LinkStatus
 import io.github.invinciblexray.andropi.core.MirrorLevel
 import io.github.invinciblexray.andropi.ui.AndroPiViewModel
@@ -42,7 +43,7 @@ private fun f(fmt: String, v: Any?): String = if (v == null) "—" else String.f
 
 @Composable
 fun SensorsScreen(viewModel: AndroPiViewModel) {
-    val status by viewModel.status.collectAsState()
+    val status by viewModel.status.collectForDisplay()
     val panel by viewModel.sensorPanel.collectAsState()
     val bridge = status.bridge
     val t = bridge.telemetry

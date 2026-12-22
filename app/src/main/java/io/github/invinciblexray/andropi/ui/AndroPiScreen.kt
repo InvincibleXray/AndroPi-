@@ -34,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.invinciblexray.andropi.ui.components.collectForDisplay
 import io.github.invinciblexray.andropi.ui.components.common.DangerButton
 import io.github.invinciblexray.andropi.ui.components.common.SecondaryButton
 import io.github.invinciblexray.andropi.ui.screens.CameraScreen
@@ -42,6 +43,7 @@ import io.github.invinciblexray.andropi.ui.screens.LogsScreen
 import io.github.invinciblexray.andropi.ui.screens.SensorsScreen
 import io.github.invinciblexray.andropi.ui.screens.SettingsScreen
 import io.github.invinciblexray.andropi.ui.screens.StatusStrip
+import io.github.invinciblexray.andropi.ui.screens.safetyStatus
 import io.github.invinciblexray.andropi.ui.theme.AppBackground
 import io.github.invinciblexray.andropi.ui.theme.AppOnPrimary
 import io.github.invinciblexray.andropi.ui.theme.AppPrimary
@@ -63,8 +65,10 @@ private fun AndroPiTab.icon(): ImageVector = when (this) {
  */
 @Composable
 fun AndroPiScreen(viewModel: AndroPiViewModel) {
-    val status by viewModel.status.collectAsState()
     val navState by viewModel.navigationState.collectAsState()
+    val status by viewModel.status.collectForDisplay { shown, new ->
+        shown.running != new.running || safetyStatus(shown, viewModel.navigationState.value) != safetyStatus(new, viewModel.navigationState.value)
+    }
     val recorder by viewModel.recorder.collectAsState()
     val activeTab by viewModel.tab.collectAsState()
     val message by viewModel.message.collectAsState()

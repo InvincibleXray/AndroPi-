@@ -85,7 +85,7 @@ import kotlin.math.sin
  * Tactical 2D Local Spatial Map Display.
  *
  * Visualizes the real Phase 5 [LocalSpatialMap] and [LocalPose] without mock or decorative data:
- * - Fixed 24x24 spatial grid cells (0.25m resolution, 6.0m x 6.0m total area)
+ * - Spatial grid cells (0.10 m, 6.0 m x 6.0 m total area)
  * - True occupancy classification: OCCUPIED (solid obstacle), FREE (clear ground), UNCERTAIN (unknown)
  * - Salient visual-inertial landmarks and historical keyframe origins
  * - Real-time Rover pose arrow and heading beam anchored to start origin
@@ -235,7 +235,7 @@ fun LocalMapView(
                 gridLineM += 0.5f
             }
 
-            // 2. Draw Map Cells from LocalSpatialMap (24x24 fixed array)
+            // 2. Draw Map Cells from LocalSpatialMap
             val cellScreenHalfSize = (spatialMap.resolutionM * scalePxPerM * 0.5f)
             val cellSizePx = spatialMap.resolutionM * scalePxPerM
 
@@ -462,7 +462,10 @@ fun LocalMapView(
                 text = "Map 6 × 6 m  ·  KF ${keyframes.size}  ·  LM ${landmarks.size}",
                 style = MaterialTheme.typography.labelMedium,
                 color = TextSecondary,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier
+                    .weight(1f, fill = false) // the buttons get their room first
                     .clip(Shapes.Small)
                     .background(AppSurface.copy(alpha = 0.88f))
                     .padding(horizontal = Dimens.SpaceM, vertical = 6.dp),
@@ -471,7 +474,7 @@ fun LocalMapView(
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceXs)) {
                 MapOverlayButton(
                     icon = if (centerOnRover) Icons.Filled.MyLocation else Icons.Filled.LocationSearching,
-                    label = if (centerOnRover) "Follow" else "Origin",
+                    label = if (centerOnRover) "Rover" else "Origin",
                     active = centerOnRover,
                     description = if (centerOnRover) "Map follows rover. Tap to center on origin." else "Map centered on origin. Tap to follow rover.",
                     onClick = onToggleCenter,

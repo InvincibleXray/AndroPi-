@@ -50,6 +50,7 @@ import io.github.invinciblexray.andropi.ui.components.common.AppCard
 import io.github.invinciblexray.andropi.ui.components.common.Banner
 import io.github.invinciblexray.andropi.ui.components.common.SegmentedControl
 import io.github.invinciblexray.andropi.ui.components.common.Tone
+import io.github.invinciblexray.andropi.ui.components.collectForDisplay
 import io.github.invinciblexray.andropi.ui.theme.AppOutline
 import io.github.invinciblexray.andropi.ui.theme.AppSurface
 import io.github.invinciblexray.andropi.ui.theme.Dimens
@@ -79,23 +80,23 @@ fun DriveScreen(
     viewModel: AndroPiViewModel,
     onResetRequest: () -> Unit,
 ) {
-    val status by viewModel.status.collectAsState()
+    val status by viewModel.status.collectForDisplay()
     val settings by viewModel.settings.collectAsState()
-    val localPose by viewModel.localPose.collectAsState()
-    val mapState by viewModel.mapState.collectAsState()
+    val localPose by viewModel.localPose.collectForDisplay()
+    val mapState by viewModel.mapState.collectForDisplay()
     val centerOnRover by viewModel.centerOnRover.collectAsState()
     val zoom by viewModel.mapZoom.collectAsState()
     val activeGoal by viewModel.activeGoal.collectAsState()
-    val activePath by viewModel.activePath.collectAsState()
-    val navState by viewModel.navigationState.collectAsState()
-    val lastCommand by viewModel.lastArbitratedCommand.collectAsState()
-    val safetyVerdict by viewModel.lastSafetyVerdict.collectAsState()
-    val semanticObjects by viewModel.semanticObjects.collectAsState()
-    val things by viewModel.things.collectAsState()
+    val activePath by viewModel.activePath.collectForDisplay()
+    val navState by viewModel.navigationState.collectForDisplay()
+    val lastCommand by viewModel.lastArbitratedCommand.collectForDisplay()
+    val safetyVerdict by viewModel.lastSafetyVerdict.collectForDisplay()
+    val semanticObjects by viewModel.semanticObjects.collectForDisplay()
+    val things by viewModel.things.collectForDisplay()
     val followStatus by viewModel.followStatus.collectAsState()
     val roverMode by viewModel.roverMode.collectAsState()
     val showCameraPip by viewModel.showCameraPip.collectAsState()
-    val trackedObjects by viewModel.trackedObjects.collectAsState()
+    val trackedObjects by viewModel.trackedObjects.collectForDisplay()
     val showBoxes by viewModel.showBoundingBoxes.collectAsState()
     val showGrid by viewModel.showGrid.collectAsState()
     val isTorch by viewModel.isTorchEnabled.collectAsState()

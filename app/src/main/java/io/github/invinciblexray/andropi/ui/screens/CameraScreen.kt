@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import io.github.invinciblexray.andropi.ui.components.collectForDisplay
 import io.github.invinciblexray.andropi.ui.AndroPiViewModel
 import io.github.invinciblexray.andropi.ui.components.CameraPreviewView
 import io.github.invinciblexray.andropi.ui.components.SimCameraView
@@ -23,10 +24,10 @@ import io.github.invinciblexray.andropi.ui.theme.Shapes
 /** Live camera with detections (left) and the visual-inertial motion view (right). */
 @Composable
 fun CameraScreen(viewModel: AndroPiViewModel) {
-    val status by viewModel.status.collectAsState()
+    val status by viewModel.status.collectForDisplay()
     val simCamera by viewModel.simCameraState.collectAsState()
-    val trackedObjects by viewModel.trackedObjects.collectAsState()
-    val semanticObjects by viewModel.semanticObjects.collectAsState()
+    val trackedObjects by viewModel.trackedObjects.collectForDisplay()
+    val semanticObjects by viewModel.semanticObjects.collectForDisplay()
     val showBoxes by viewModel.showBoundingBoxes.collectAsState()
     val showGrid by viewModel.showGrid.collectAsState()
     val isTorch by viewModel.isTorchEnabled.collectAsState()
