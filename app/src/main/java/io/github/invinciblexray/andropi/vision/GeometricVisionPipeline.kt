@@ -513,12 +513,16 @@ class GeometricVisionPipeline(
         previousPoints = survivingPoints
         previousFrame = frame
 
+        if (shake != null && motionEstimate.motionState == MotionState.FORWARD_TRANSLATION) {
+            localizer?.motionEstimator?.tiltLearner?.addRocking(shake.forwardM, shake.tiltStepM, shake.tiltGain)
+        }
+
         // Step 14: Visual-Inertial Localization & Local Spatial Mapping
         val localPose = localizer?.update(
             ransacResult = ransacResult,
             foe = foe,
-            compensatedFlow = compensatedFlow.copy(compensatedVectors = floorVectors),
-            gyroTurnRad = gyroTurn?.headingRad(DistanceEstimator.effectiveCameraPitchDeg(cameraGeometry?.mountPitchDeg ?: 0f, imuReading))?.toFloat(),
+            compensatedFlow = compensatedFlow.copy(compensatedVectors = floorVectors, isShakeTakenOut = shake != null),
+            gyroTurnRad = gyroTurn?.headingRad(cameraGeometry?.let { DistanceEstimator.cameraPitchDeg(it, imuReading) } ?: 0f)?.toFloat(),
             motionState = motionEstimate.motionState,
             geometryTrust = geometryTrust.trustLevel,
             imageWidth = frame.width,

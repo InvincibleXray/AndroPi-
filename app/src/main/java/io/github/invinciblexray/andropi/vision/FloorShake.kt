@@ -18,7 +18,11 @@ internal class FloorShake(
     val yawRad: Float, val pitchRad: Float, val rollRad: Float,
     /** The camera moved up and to the right by this much. */
     val upM: Float, val rightM: Float,
-    private val forwardM: Float, private val cameraPitchRad: Float,
+    /** Forward step times the angle (rad) the camera looks further down than assumed, as far as this one pair tells. */
+    val tiltStepM: Float,
+    /** How much of the real value reaches [tiltStepM]: 1 = all; near 0 = the points could hardly tell. */
+    val tiltGain: Float,
+    val forwardM: Float, private val cameraPitchRad: Float,
     private val heightM: Float, private val f: Float, private val fy: Float, private val cx: Float, private val cy: Float,
 ) {
     /** Picture point (x, y) that all points move away from, or null when the rover hardly moved forward. */
@@ -44,6 +48,8 @@ internal class FloorShake(
         private const val MIN_FORWARD_M = 0.002f
         /** Expected size of forward step, up, right, yaw, pitch and roll; the step is as good as free. */
         private val EXPECTED = doubleArrayOf(0.2, 0.002, 0.004, 0.003, 0.006, 0.006)
+        /** A few degrees of wrong tilt at a normal step. */
+        private const val EXPECTED_TILT_STEP_M = 0.001
         private const val UNKNOWNS = 6
         private const val PIXEL_NOISE = 0.5
         private const val MAX_UP_M = 0.006f
@@ -54,14 +60,15 @@ internal class FloorShake(
             if (!(heightM > 0f)) return null
             val s = sin(cameraPitchRad.toDouble()); val c = cos(cameraPitchRad.toDouble())
             val f = turn.f.toDouble()
-            // Two rows (dx, dy) for each point well below the horizon: columns as in EXPECTED, then what was seen.
+            // Two rows (dx, dy) for each point well below the horizon: columns as in EXPECTED, what was seen, a wrong tilt.
             val rows = ArrayList<DoubleArray>()
             for (v in vectors) {
                 val x = (v.prevX - turn.cx) / f; val y = (v.prevY - turn.cy) / fy.toDouble()
                 val nearness = (y * c + s) / heightM
                 if (nearness * heightM < 0.08) continue
-                rows.add(doubleArrayOf(f * nearness * x * c, -f * nearness * x * s, -f * nearness, f * (1 + x * x), -f * x * y, f * y, (v.dx - turn.dx(v.prevX, v.prevY)).toDouble()))
-                rows.add(doubleArrayOf(fy * nearness * (s + y * c), fy * nearness * (c - y * s), 0.0, fy * x * y, -fy * (1 + y * y), -fy * x, (v.dy - turn.dy(v.prevX, v.prevY)).toDouble()))
+                val steeper = (c - y * s) / heightM // what one more radian of tilt adds to nearness
+                rows.add(doubleArrayOf(f * nearness * x * c, -f * nearness * x * s, -f * nearness, f * (1 + x * x), -f * x * y, f * y, (v.dx - turn.dx(v.prevX, v.prevY)).toDouble(), f * x * (steeper * c - nearness * s)))
+                rows.add(doubleArrayOf(fy * nearness * (s + y * c), fy * nearness * (c - y * s), 0.0, fy * x * y, -fy * (1 + y * y), -fy * x, (v.dy - turn.dy(v.prevX, v.prevY)).toDouble(), 2 * fy * nearness * steeper * heightM))
             }
             val n = rows.size / 2
             if (n < MIN_POINTS) return null
@@ -78,7 +85,10 @@ internal class FloorShake(
             val (forward, up, right, yaw, pitch) = result.map { it.toFloat() }
             val roll = result[5].toFloat()
             if (abs(up) > MAX_UP_M || listOf(yaw, pitch, roll).any { abs(it) > MAX_TURN_RAD }) return null
-            return FloorShake(yaw, pitch, roll, up, right, forward, cameraPitchRad, heightM, turn.f, fy, turn.cx, turn.cy)
+            // Only for learning: the correction itself is made with the tilt as assumed.
+            val tilt = solve(rows, weights, withTilt = true) ?: return null
+            val gain = 1 - tilt[UNKNOWNS + 1] / (EXPECTED_TILT_STEP_M * EXPECTED_TILT_STEP_M)
+            return FloorShake(yaw, pitch, roll, up, right, tilt[UNKNOWNS].toFloat(), gain.toFloat().coerceIn(0f, 1f), forward, cameraPitchRad, heightM, turn.f, fy, turn.cx, turn.cy)
         }
 
         private fun hypotOff(a: DoubleArray, b: DoubleArray, r: DoubleArray): Double {
@@ -87,24 +97,37 @@ internal class FloorShake(
             return sqrt(ea * ea + eb * eb)
         }
 
-        /** Weighted least squares with the expected sizes as a gentle pull to zero. */
-        private fun solve(rows: List<DoubleArray>, weights: DoubleArray): DoubleArray? {
-            val m = Array(UNKNOWNS) { DoubleArray(UNKNOWNS + 1) }
+        /**
+         * Weighted least squares with the expected sizes as a gentle pull to zero. With [withTilt] two more
+         * values follow: forward step times wrong tilt, and the variance left for it.
+         */
+        private fun solve(rows: List<DoubleArray>, weights: DoubleArray, withTilt: Boolean = false): DoubleArray? {
+            val columns = if (withTilt) (0 until UNKNOWNS) + (UNKNOWNS + 1) else (0 until UNKNOWNS).toList()
+            val size = columns.size
+            val m = Array(size) { DoubleArray(size + 2) }
             for ((i, r) in rows.withIndex()) {
                 val w = weights[i / 2] / (PIXEL_NOISE * PIXEL_NOISE)
-                for (a in 0 until UNKNOWNS) for (b in 0..UNKNOWNS) m[a][b] += w * r[a] * r[b]
-            }
-            for (a in 0 until UNKNOWNS) m[a][a] += 1 / (EXPECTED[a] * EXPECTED[a])
-            for (p in 0 until UNKNOWNS) {
-                val best = (p until UNKNOWNS).maxByOrNull { abs(m[it][p]) }!!
-                val t = m[p]; m[p] = m[best]; m[best] = t
-                if (abs(m[p][p]) < 1e-12) return null
-                for (a in 0 until UNKNOWNS) if (a != p) {
-                    val q = m[a][p] / m[p][p]
-                    for (b in p..UNKNOWNS) m[a][b] -= q * m[p][b]
+                for (a in 0 until size) {
+                    for (b in 0 until size) m[a][b] += w * r[columns[a]] * r[columns[b]]
+                    m[a][size] += w * r[columns[a]] * r[UNKNOWNS]
                 }
             }
-            return DoubleArray(UNKNOWNS) { m[it][UNKNOWNS] / m[it][it] }
+            for (a in 0 until size) {
+                val expected = if (a < UNKNOWNS) EXPECTED[a] else EXPECTED_TILT_STEP_M
+                m[a][a] += 1 / (expected * expected)
+            }
+            m[size - 1][size + 1] = 1.0
+            for (p in 0 until size) {
+                val best = (p until size).maxByOrNull { abs(m[it][p]) }!!
+                val t = m[p]; m[p] = m[best]; m[best] = t
+                if (abs(m[p][p]) < 1e-12) return null
+                for (a in 0 until size) if (a != p) {
+                    val q = m[a][p] / m[p][p]
+                    for (b in p until size + 2) m[a][b] -= q * m[p][b]
+                }
+            }
+            val result = DoubleArray(size) { m[it][size] / m[it][it] }
+            return if (withTilt) result + m[size - 1][size + 1] / m[size - 1][size - 1] else result
         }
     }
 }

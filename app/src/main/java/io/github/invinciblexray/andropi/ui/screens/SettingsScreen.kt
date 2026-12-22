@@ -643,6 +643,32 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
         Text("Track width and pivot PWM are sent to the ESP32 on connect and on save.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
     }
 
+    AppCard(title = "Learned while driving") {
+        SwitchRow(
+            title = "Correct small errors by itself",
+            description = "After an autonomous drive the rover adjusts camera tilt, distances and the power that starts the motors. Stopping distances never change.",
+            checked = settings.selfCalibration,
+            onCheckedChange = { viewModel.setSelfCalibration(it) },
+        )
+        val learned = settings.learned
+        Text(
+            if (learned.isEmpty) "Nothing learned yet"
+            else "Camera tilt ${if (learned.tiltDeg > 0) "+" else ""}${fmt(learned.tiltDeg, 1)}° · distances ×${fmt(learned.distanceScale, 2)} · " +
+                "motors start at ${if (learned.driveMinPwm > 0) learned.driveMinPwm else settings.driveMinPwm} PWM",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted,
+        )
+        SecondaryButton(text = "Forget learned values", onClick = { viewModel.forgetLearned() }, enabled = !learned.isEmpty)
+        val places by viewModel.rememberedPlaces.collectAsState()
+        Text(
+            if (places == 0) "No places remembered. After a drive the rover keeps what stood around its start."
+            else "Remembers what stood around $places start place${if (places == 1) "" else "s"}. Used only to plan a way around, never as proof that a way is free.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted,
+        )
+        SecondaryButton(text = "Forget places", onClick = { viewModel.forgetPlaces() }, enabled = places > 0)
+    }
+
     AppCard(title = "Performance profile") {
         SegmentedControl(
             options = PerformanceProfile.entries.map { it to it.label },

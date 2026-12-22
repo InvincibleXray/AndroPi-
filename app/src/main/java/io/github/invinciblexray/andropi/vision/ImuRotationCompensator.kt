@@ -30,6 +30,8 @@ class ImuRotationCompensator(
         val pitchRateDps: Float,
         val confidenceMultiplier: Float,
         val isRotationDominant: Boolean,
+        /** The floor was used to take the rocking of the phone out as well. */
+        val isShakeTakenOut: Boolean = false,
     )
 
     fun compensate(

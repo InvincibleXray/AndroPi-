@@ -28,6 +28,8 @@ data class GroundPlaneOdometryResult(
     val confidence: Float,
     /** True when the [CameraGeometry] used was operator-calibrated. */
     val isGeometryCalibrated: Boolean,
+    /** What single floor points said, for [TiltLearner]. */
+    val floorSteps: List<TiltLearner.FloorStep> = emptyList(),
 )
 
 /**
@@ -101,6 +103,7 @@ object GroundPlaneOdometry {
         val heightM = geometry.heightM.toDouble()
 
         val displacements = ArrayList<Float>(vectors.size)
+        val angles = ArrayList<Double>(vectors.size)
         for (v in vectors) {
             if (!v.isValid) continue
             val declPrev = basePitchRad + atan(((v.prevY - cy) / fy).toDouble())
@@ -112,7 +115,10 @@ object GroundPlaneOdometry {
             val zCurr = heightM / tan(declCurr)
             if (zPrev > MAX_GROUND_RANGE_M || zCurr > MAX_GROUND_RANGE_M) continue
             val d = (zPrev - zCurr).toFloat()
-            if (d.isFinite()) displacements.add(d)
+            if (d.isFinite()) {
+                displacements.add(d)
+                angles.add((declPrev + declCurr) / 2)
+            }
         }
         if (displacements.size < MIN_GROUND_POINTS) return null
 
@@ -157,7 +163,11 @@ object GroundPlaneOdometry {
         val compensationFactor = if (isRotationCompensated) 1.0f else UNCOMPENSATED_CONFIDENCE_SCALE
         val confidence = (inlierFraction * countFactor * agreementFactor * compensationFactor).coerceIn(0.0f, 1.0f)
 
+        // Wider than the agreement above: with a wrong tilt the far points make another step.
+        val floorSteps = displacements.indices.filter { displacements[it] / estimateM in 0.5f..2f }
+            .map { TiltLearner.FloorStep(angles[it], displacements[it].toDouble()) }
         return GroundPlaneOdometryResult(
+            floorSteps = floorSteps,
             forwardDisplacementM = estimateM,
             inlierCount = inliers.size,
             groundPointCount = displacements.size,
@@ -210,6 +220,9 @@ class VisualMotionEstimator(
     /** Translation confidence multiplier while the camera height is not operator-calibrated. */
     private val uncalibratedTranslationConfidenceScale: Float = 0.35f,
 ) {
+
+    /** Watches while driving straight whether the assumed camera tilt fits what the floor does. */
+    val tiltLearner = TiltLearner()
 
     /** Last ground-plane measurement (null when none could be made for the last frame). */
     @Volatile
@@ -280,6 +293,8 @@ class VisualMotionEstimator(
             )
         } else null
         lastGroundPlaneResult = ground
+        // Taking the rocking out takes most of a wrong tilt out as well; the pipeline reports those pictures itself.
+        if (ground != null && motionState == MotionState.FORWARD_TRANSLATION && isRotationCompensated && !compensatedFlow.isShakeTakenOut) tiltLearner.add(ground.floorSteps)
         lastMeasuredForwardSpeedMps = ground?.let { it.forwardDisplacementM / boundedDt }
 
         val groundScaleState = when {

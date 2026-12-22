@@ -139,7 +139,10 @@ class AndroPiController(private val appContext: Context) {
       Log.i("MOTION", message)
     },
   )
-  val navigator = io.github.invinciblexray.andropi.nav.AutonomousNavigator(commandSender = commandSender)
+  private val motorStart = io.github.invinciblexray.andropi.nav.control.MotorStartLearner(
+    NodeSettings.MIN_DRIVE_PWM, NodeSettings.MAX_DRIVE_MIN_PWM,
+  )
+  val navigator = io.github.invinciblexray.andropi.nav.AutonomousNavigator(commandSender = commandSender, motorStart = motorStart)
 
   /** Optional rover sensors (firmware auto-detect, protocol 1.2) + phone IMU, for the SENSORS card. */
   val sensorRegistry = io.github.invinciblexray.andropi.robot.sensors.SensorRegistry()
@@ -192,7 +195,42 @@ class AndroPiController(private val appContext: Context) {
    * Camera geometry resolved from the operator settings (height / mount pitch / FOV overrides)
    * plus the auto-detected HFOV. Replaces the old hardcoded 0.95 m / 68° / 52°.
    */
-  fun currentCameraGeometry(): CameraGeometry = _settings.value.cameraGeometry(autoHfovDeg)
+  fun currentCameraGeometry(): CameraGeometry {
+    val s = _settings.value
+    return (if (s.selfCalibration) s.learned else LearnedCorrections.NONE).applyTo(s.cameraGeometry(autoHfovDeg))
+  }
+
+  /** Learned from the simulated rover: only for this run of the app, never for the real one. */
+  @Volatile private var simLearned = LearnedCorrections.NONE
+  private val selfCalibration by lazy { SelfCalibration(localizer.motionEstimator.tiltLearner, motorStart) }
+  private var hadGoal = false // navigation loop only
+
+  private fun applyMotorStart(s: NodeSettings) {
+    motorStart.setByHand = s.driveMinPwm
+    val learned = if (s.simulatorMode) simLearned else s.learned
+    motorStart.remember(learned.driveMinPwm.takeIf { s.selfCalibration && it > 0 })
+    motorStart.enabled = s.selfCalibration
+  }
+
+  /** After a drive: small errors of the camera position and the motors are taken into account from now on. */
+  private fun learnFromDrive(simulated: Boolean) {
+    val s = _settings.value
+    if (!s.selfCalibration || s.simulatorMode != simulated) return
+    val next = selfCalibration.onDriveEnd(if (simulated) simLearned else s.learned) ?: return
+    logbook.info(
+      TAG,
+      "Learned from the drive${if (simulated) " (simulator, not saved)" else ""}: camera tilt ${"%+.1f".format(next.tiltDeg)}°, " +
+        "distances x${"%.2f".format(next.distanceScale)}, motors start at ${if (next.driveMinPwm > 0) next.driveMinPwm else s.driveMinPwm} PWM",
+    )
+    if (simulated) simLearned = next else scope.launch { settingsStore.update { it.copy(learned = next) } }
+  }
+
+  /** Forgets everything learned about the real and the simulated rover. */
+  fun forgetLearned() {
+    simLearned = LearnedCorrections.NONE
+    selfCalibration.forgetDrive()
+    scope.launch { settingsStore.update { it.copy(learned = LearnedCorrections.NONE) } }
+  }
 
   init {
     scope.launch {
@@ -429,7 +467,10 @@ class AndroPiController(private val appContext: Context) {
     // Camera geometry + last transmitted motion for the geometric pipeline (F3 / ZUPT context).
     // CommandedMotion is intent, never measured displacement.
     geometricVisionPipeline.cameraGeometryProvider = {
-      flightTap.camera(if (visionSimulated) simCamera.geometry else currentCameraGeometry())
+      flightTap.camera(
+        if (visionSimulated) simCamera.geometry?.let { g -> if (_settings.value.selfCalibration) simLearned.applyTo(g) else g }
+        else currentCameraGeometry(),
+      )
     }
     geometricVisionPipeline.gyroTurnProvider = { from, to ->
       flightTap.turn(from, to, if (visionSimulated) simCamera.cameraTurnBetween(from, to) else imu.cameraTurnBetween(from, to))
@@ -575,6 +616,8 @@ class AndroPiController(private val appContext: Context) {
       geometricVisionPipeline.reset()
       localizer.resetOrigin()
       spatialMapper.clear()
+      leaveRoom()
+      selfCalibration.distance.clear()
       latestGeoResult = null
       latestGeoResultAtMs = 0L
       flightRecorder.reset(reason)
@@ -600,6 +643,7 @@ class AndroPiController(private val appContext: Context) {
   private suspend fun applyLinkMode(s: NodeSettings) {
     val desired = s.simulatorMode to s.simulatorHost
     val previous = appliedLinkMode ?: (false to "")
+    if (desired.first != previous.first) selfCalibration.forgetDrive() // another rover
     // The address alone matters only while the simulator is in use.
     if (desired.first != previous.first || (desired.first && desired.second != previous.second)) {
       navigator.onTransportDisconnected()
@@ -644,7 +688,7 @@ class AndroPiController(private val appContext: Context) {
 
     logGeometryIfChanged()
 
-    commandSender.driveMinPwm = s.driveMinPwm
+    applyMotorStart(s)
     commandSender.trackWidthM = s.trackWidthM
 
     // Push changed track width / pivot PWM to the firmware while connected.
@@ -1326,6 +1370,8 @@ class AndroPiController(private val appContext: Context) {
           spatialMapper.obstacles.addRange(
             listOfNotNull(esp32State.ultrasonicFrontM, esp32State.tofFrontM).minOrNull(), worldModel.pose, now,
           )
+          // Learning must never stop this loop: it also carries every stop.
+          runCatching { selfCalibration.distance.add(worldModel.pose, listOfNotNull(esp32State.ultrasonicFrontM, esp32State.tofFrontM).minOrNull()) }
         }
 
         val imuState = currentStatus.imu
@@ -1406,6 +1452,13 @@ class AndroPiController(private val appContext: Context) {
             )
           }
         }
+
+        val hasGoal = navigator.activeGoal.value != null
+        if (hadGoal && !hasGoal) {
+          runCatching { learnFromDrive(simulated) }
+          runCatching { saveRoom(simulated) }
+        }
+        hadGoal = hasGoal
 
         if (simView != null && tickCount % 2 == 0L) runCatching { reportBelief(worldModel) }
 

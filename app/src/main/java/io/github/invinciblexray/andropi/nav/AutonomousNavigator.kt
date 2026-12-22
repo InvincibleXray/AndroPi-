@@ -8,6 +8,7 @@ import io.github.invinciblexray.andropi.nav.arbiter.CommandArbiter
 import io.github.invinciblexray.andropi.nav.avoidance.AvoidanceAction
 import io.github.invinciblexray.andropi.nav.avoidance.LocalObstacleAvoidance
 import io.github.invinciblexray.andropi.nav.control.DifferentialDriveController
+import io.github.invinciblexray.andropi.nav.control.MotorStartLearner
 import io.github.invinciblexray.andropi.nav.control.MotionIntent
 import io.github.invinciblexray.andropi.nav.model.GoalValidationResult
 import io.github.invinciblexray.andropi.nav.model.GoalValidator
@@ -45,6 +46,8 @@ class AutonomousNavigator(
     val safetyGate: NavigationSafetyGate = NavigationSafetyGate(),
     val commandSender: RoverCommandSender,
     val stateMachine: AutonomousNavigationStateMachine = AutonomousNavigationStateMachine(),
+    /** Finds the duty that starts the motors; null = use what the sender was given. */
+    val motorStart: MotorStartLearner? = null,
 ) {
     private val _activeGoal = MutableStateFlow<LocalGoal?>(null)
     val activeGoal: StateFlow<LocalGoal?> = _activeGoal.asStateFlow()
@@ -608,6 +611,7 @@ class AutonomousNavigator(
             !verdict.safeCommand.emergencyStop &&
             verdict.safeCommand.linearVelocityMps > STALL_MIN_FORWARD_MPS
         updateStallWindow(autonomousForwardSent, manualSelected, worldModel, nowMs)
+        motorStart?.let { commandSender.driveMinPwm = it.tick(autonomousForwardSent, worldModel.pose.xM, worldModel.pose.yM, nowMs) }
 
         return arbitrated
     }

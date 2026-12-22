@@ -457,11 +457,29 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
           ),
           pivotMinPwm = NodeSettings.sanitizePivotMinPwm(pivotMinPwm),
           driveMinPwm = NodeSettings.sanitizeDriveMinPwm(driveMinPwm),
+          // New measurements by hand: what was learned with the old ones no longer fits.
+          learned = io.github.invinciblexray.andropi.core.LearnedCorrections.NONE,
           performanceProfile = profile,
         )
       }
       _message.value = "Rover geometry saved (camera height marked calibrated)"
     }
+  }
+
+  fun setSelfCalibration(on: Boolean) {
+    viewModelScope.launch { controller.updateSettings { it.copy(selfCalibration = on) } }
+  }
+
+  val rememberedPlaces = controller.rememberedPlaces
+
+  fun forgetPlaces() {
+    controller.forgetPlaces()
+    _message.value = "Remembered places forgotten"
+  }
+
+  fun forgetLearned() {
+    controller.forgetLearned()
+    _message.value = "Learned corrections forgotten"
   }
 
   /**

@@ -46,6 +46,17 @@ class FloorShakeTest {
     }
 
     @Test
+    fun aWrongTilt_isFoundBesideTheRocking() {
+        for (error in listOf(-0.035, 0.035)) {
+            // Rocking up and down in turn, as over many pictures.
+            val pairs = listOf(1, -1).map { FloorShake.fit(floor(0.015, 0.001 * it, 0.002 * it, 0.0, tilt = 0.1 + error), gyro, 0.1f, heightM, f)!! }
+            for (s in pairs) assertTrue("gain ${s.tiltGain}", s.tiltGain in 0.05f..1f)
+            val found = pairs.sumOf { it.forwardM * it.tiltStepM.toDouble() } / pairs.sumOf { it.forwardM * it.forwardM * it.tiltGain.toDouble() }
+            assertEquals(error, found, 0.012)
+        }
+    }
+
+    @Test
     fun aWrongYawOfTheGyro_isNotTakenForRoll() {
         val wrong = TurnFlow(0.003f, f, cx, cy)
         val s = FloorShake.fit(floor(0.015, 0.0, 0.0, 0.0), wrong, 0f, heightM, f)!!

@@ -85,6 +85,10 @@ data class NodeSettings(
   val pivotMinPwm: Int = DEFAULT_PIVOT_MIN_PWM,
   /** Duty from which the motors really start, used for autonomous driving only. 45 = off (firmware deadband). */
   val driveMinPwm: Int = MIN_DRIVE_PWM,
+  /** The rover corrects small errors of its own measurements after each drive. */
+  val selfCalibration: Boolean = true,
+  /** What it found so far on the real rover; what it learns in the simulator is never stored. */
+  val learned: LearnedCorrections = LearnedCorrections.NONE,
   /** Lite / Balanced / Power. Currently only caps the on-device AI inference rate. */
   val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
   /** Drive the PC simulator instead of a real rover. Off by default, never enabled silently. */
@@ -288,6 +292,8 @@ class SettingsStore(private val context: Context) {
       trackWidthM = NodeSettings.sanitizeTrackWidthM(p[KEY_TRACK_WIDTH_M] ?: NodeSettings.DEFAULT_TRACK_WIDTH_M),
       pivotMinPwm = NodeSettings.sanitizePivotMinPwm(p[KEY_PIVOT_MIN_PWM] ?: NodeSettings.DEFAULT_PIVOT_MIN_PWM),
       driveMinPwm = NodeSettings.sanitizeDriveMinPwm(p[KEY_DRIVE_MIN_PWM] ?: NodeSettings.MIN_DRIVE_PWM),
+      selfCalibration = p[KEY_SELF_CALIBRATION] ?: true,
+      learned = LearnedCorrections(p[KEY_LEARNED_TILT] ?: 0f, p[KEY_LEARNED_SCALE] ?: 1f, p[KEY_LEARNED_PWM] ?: 0).bounded(),
       performanceProfile = PerformanceProfile.fromName(p[KEY_PERFORMANCE_PROFILE]),
       simulatorMode = p[KEY_SIMULATOR_MODE] ?: false,
       simulatorHost = p[KEY_SIMULATOR_HOST] ?: "",
@@ -338,6 +344,11 @@ class SettingsStore(private val context: Context) {
       p[KEY_TRACK_WIDTH_M] = NodeSettings.sanitizeTrackWidthM(next.trackWidthM)
       p[KEY_PIVOT_MIN_PWM] = NodeSettings.sanitizePivotMinPwm(next.pivotMinPwm)
       p[KEY_DRIVE_MIN_PWM] = NodeSettings.sanitizeDriveMinPwm(next.driveMinPwm)
+      p[KEY_SELF_CALIBRATION] = next.selfCalibration
+      val learned = next.learned.bounded()
+      p[KEY_LEARNED_TILT] = learned.tiltDeg
+      p[KEY_LEARNED_SCALE] = learned.distanceScale
+      p[KEY_LEARNED_PWM] = learned.driveMinPwm
       p[KEY_PERFORMANCE_PROFILE] = next.performanceProfile.name
       p[KEY_SIMULATOR_MODE] = next.simulatorMode
       p[KEY_SIMULATOR_HOST] = next.simulatorHost.trim()
@@ -376,6 +387,12 @@ class SettingsStore(private val context: Context) {
     val KEY_TRACK_WIDTH_M = floatPreferencesKey("track_width_m")
     val KEY_PIVOT_MIN_PWM = intPreferencesKey("pivot_min_pwm")
     val KEY_DRIVE_MIN_PWM = intPreferencesKey("drive_min_pwm")
+    val KEY_SELF_CALIBRATION = booleanPreferencesKey("self_calibration")
+    val KEY_ROVER_WIDTH_M = floatPreferencesKey("rover_width_m")
+    val KEY_ROVER_LENGTH_M = floatPreferencesKey("rover_length_m")
+    val KEY_LEARNED_TILT = floatPreferencesKey("learned_tilt_deg")
+    val KEY_LEARNED_SCALE = floatPreferencesKey("learned_distance_scale")
+    val KEY_LEARNED_PWM = intPreferencesKey("learned_drive_min_pwm")
     val KEY_PERFORMANCE_PROFILE = stringPreferencesKey("performance_profile")
     val KEY_SIMULATOR_MODE = booleanPreferencesKey("simulator_mode")
     val KEY_SIMULATOR_HOST = stringPreferencesKey("simulator_host")
