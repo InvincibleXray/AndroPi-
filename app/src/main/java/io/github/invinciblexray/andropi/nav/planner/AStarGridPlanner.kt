@@ -87,7 +87,19 @@ class AStarGridPlanner(
     /**
      * Plans a collision-free path from current pose to [goal] using the world model.
      */
-    fun planPath(worldModel: NavigationWorldModel, goal: LocalGoal): PlanningResult {
+    fun planPath(worldModel: NavigationWorldModel, goal: LocalGoal): PlanningResult =
+        preferringEarlier(worldModel) { withEarlier -> planPath(worldModel, goal, withEarlier) }
+
+    /**
+     * First around everything that stood here in an earlier run. When that leaves no way, only what
+     * was measured in this run counts: the thing may be gone, and every cell driven was seen free now.
+     */
+    private fun preferringEarlier(worldModel: NavigationWorldModel, plan: (withEarlier: Boolean) -> PlanningResult): PlanningResult {
+        if (worldModel.spatialMap.earlierPoints.isEmpty()) return plan(false)
+        return plan(true) as? PlanningResult.Success ?: plan(false)
+    }
+
+    private fun planPath(worldModel: NavigationWorldModel, goal: LocalGoal, withEarlier: Boolean): PlanningResult {
         val startTime = System.currentTimeMillis()
         val map = worldModel.spatialMap
 
@@ -107,7 +119,7 @@ class AStarGridPlanner(
         }
 
         // Build footprint-inflated collision grid
-        val inflatedBlocked = buildInflatedCollisionGrid(worldModel)
+        val inflatedBlocked = buildInflatedCollisionGrid(worldModel, withEarlier = withEarlier)
 
         // Validate goal cell isn't blocked
         if (inflatedBlocked[goalGx][goalGy]) {
@@ -168,7 +180,10 @@ class AStarGridPlanner(
      * 4. If the subgoal is not at least one cell closer to the goal than the rover cell ->
      *    Failure("WAITING_FOR_PERCEPTION ...").
      */
-    fun planFrontierSubgoal(worldModel: NavigationWorldModel, goal: LocalGoal): PlanningResult {
+    fun planFrontierSubgoal(worldModel: NavigationWorldModel, goal: LocalGoal): PlanningResult =
+        preferringEarlier(worldModel) { withEarlier -> planFrontierSubgoal(worldModel, goal, withEarlier) }
+
+    private fun planFrontierSubgoal(worldModel: NavigationWorldModel, goal: LocalGoal, withEarlier: Boolean): PlanningResult {
         val startTime = System.currentTimeMillis()
         val map = worldModel.spatialMap
         val w = map.gridWidth
@@ -199,7 +214,7 @@ class AStarGridPlanner(
         }
 
         // 3. BFS over strictly known-free, footprint-safe cells.
-        val strict = buildInflatedCollisionGrid(worldModel)
+        val strict = buildInflatedCollisionGrid(worldModel, withEarlier = withEarlier)
         val parent = IntArray(w * h) { -1 }
         val visited = BooleanArray(w * h)
         fun idx(x: Int, y: Int) = y * w + x
@@ -351,10 +366,11 @@ class AStarGridPlanner(
     fun buildInflatedCollisionGrid(
         worldModel: NavigationWorldModel,
         uncertainIsBlocked: Boolean = true,
+        withEarlier: Boolean = false,
     ): Array<BooleanArray> {
         val map = worldModel.spatialMap
         val inflationCells = (worldModel.inflationRadiusM / map.resolutionM).toInt().coerceAtLeast(1)
-        val blocked = map.obstacleMask(inflationCells)
+        val blocked = map.obstacleMask(inflationCells, withEarlier)
         if (uncertainIsBlocked) {
             // UNKNOWN IS NOT SAFE: unknown cells are blocked
             for (gx in 0 until map.gridWidth) for (gy in 0 until map.gridHeight) {

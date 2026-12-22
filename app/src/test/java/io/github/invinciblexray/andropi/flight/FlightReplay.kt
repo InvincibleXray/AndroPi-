@@ -25,13 +25,22 @@ class FlightReplay {
     var end: FlightEntry? = null
     var withoutResult = 0
 
+    /** Called for each tick of the recording, with what this code knows at that moment. */
+    var onTick: ((FlightTick, VisualInertialLocalizer, LocalSpatialMapper) -> Unit)? = null
+
+    /** Changes the camera geometry of the recording: what if the app had been told something else? */
+    var geometry: (io.github.invinciblexray.andropi.core.model.CameraGeometry) -> io.github.invinciblexray.andropi.core.model.CameraGeometry = { it }
+
+    /** Tilt error found in the drive (degrees), null = not enough seen. */
+    var tiltErrorDeg: Float? = null
+
     fun run(input: InputStream): FlightReplay {
         val localizer = VisualInertialLocalizer()
         val mapper = LocalSpatialMapper()
         val pipeline = GeometricVisionPipeline(localizer = localizer, spatialMapper = mapper)
         var now: FlightFrame? = null
         var result: GeometricVisionResult? = null
-        pipeline.cameraGeometryProvider = { now?.camera?.toGeometry() }
+        pipeline.cameraGeometryProvider = { now?.camera?.toGeometry()?.let(geometry) }
         pipeline.commandedMotionProvider = { now?.command?.toMotion(System.currentTimeMillis()) }
         pipeline.gyroTurnProvider = { from, to -> now?.turns?.firstOrNull { it.fromNs == from && it.toNs == to }?.toTurn() }
         pipeline.onGeometricResult = { result = it }
@@ -39,7 +48,7 @@ class FlightReplay {
             when (entry.type) {
                 FlightEntry.START -> start = entry
                 FlightEntry.END -> end = entry
-                FlightEntry.TICK -> entry.tick?.let { ticks.add(it); rowsBefore.add(rows.size) }
+                FlightEntry.TICK -> entry.tick?.let { ticks.add(it); rowsBefore.add(rows.size); onTick?.invoke(it, localizer, mapper) }
                 FlightEntry.RESET -> { pipeline.reset(); localizer.resetOrigin(); mapper.clear() }
                 FlightEntry.FRAME -> {
                     val f = entry.frame!!
@@ -55,6 +64,7 @@ class FlightReplay {
                 }
             }
         }
+        tiltErrorDeg = localizer.motionEstimator.tiltLearner.tiltErrorDeg
         return this
     }
 

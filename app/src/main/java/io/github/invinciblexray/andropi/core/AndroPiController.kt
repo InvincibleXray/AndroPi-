@@ -97,6 +97,34 @@ class AndroPiController(private val appContext: Context) {
     encodeLuma = { luma, w, h -> io.github.invinciblexray.andropi.sensors.YuvJpeg.encodeLuma(luma, w, h, quality = 92) },
     onLog = { logbook.info("FLIGHT", it) },
   )
+  /** Obstacles of earlier drives from places the camera recognises; those of the simulator only until the app closes. */
+  private val savedRooms = io.github.invinciblexray.andropi.mapping.RoomMemory(java.io.File(appContext.filesDir, "rooms.json"))
+  private val simRooms = io.github.invinciblexray.andropi.mapping.RoomMemory(null)
+  private val _rememberedPlaces = MutableStateFlow(savedRooms.size)
+  /** Start places of the real rover whose surroundings are remembered. */
+  val rememberedPlaces: StateFlow<Int> = _rememberedPlaces.asStateFlow()
+
+  /** After a drive: keeps what stood around, unless the rover did not know where it was. */
+  private fun saveRoom(simulated: Boolean) {
+    val pose = localizer.localPoseFlow.value
+    if (pose.trackingState != io.github.invinciblexray.andropi.localization.TrackingQuality.TRACKING) return
+    val rooms = if (simulated) simRooms else savedRooms
+    val obstacles = spatialMapper.obstacles.lastingPositions()
+    // Writing must not hold up the loop that also carries every stop.
+    scope.launch(Dispatchers.IO) {
+      rooms.save(obstacles, System.currentTimeMillis())
+      _rememberedPlaces.value = savedRooms.size
+    }
+  }
+
+  fun forgetPlaces() {
+    scope.launch(Dispatchers.IO) {
+      savedRooms.forgetAll()
+      simRooms.forgetAll()
+      _rememberedPlaces.value = 0
+    }
+  }
+
   private val flightTap = io.github.invinciblexray.andropi.flight.FlightTap(flightRecorder)
 
   fun startRecording(): Boolean {
@@ -599,6 +627,13 @@ class AndroPiController(private val appContext: Context) {
       spatialMapper.obstacles.roverSize = roverSize(simulated)
       geometricVisionPipeline.processFrame(frame, imu)
       runCatching {
+        val hfov = (if (simulated) simCamera.geometry else currentCameraGeometry())?.hfovDeg
+        (if (simulated) simRooms else savedRooms).look(frame, localizer.localPoseFlow.value, hfov)?.let {
+          spatialMapper.obstacles.loadEarlier(it)
+          logbook.info(TAG, "Place recognised: ${it.size} spots remembered from an earlier drive")
+        }
+      }
+      runCatching {
         flightTap.end(frame, simulated, imu, pictureResult, localizer.localPoseFlow.value, geometricVisionPipeline.lastMeasuredForwardSpeedMps)
       }.onFailure { logbook.warn("FLIGHT", "Picture not recorded: ${it.message}") }
     }
@@ -625,12 +660,20 @@ class AndroPiController(private val appContext: Context) {
     logbook.info(TAG, "Position and map reset: $reason")
   }
 
+  private fun roverSize(simulated: Boolean) = if (simulated) simCamera.roverSize else _settings.value.roverSize
+
+  private fun leaveRoom() {
+    savedRooms.leave()
+    simRooms.leave()
+  }
+
   /** Operator "Reset": the current place becomes the map origin. */
   fun resetLocalizationAndMap() {
     navigator.clearGoal()
     synchronized(visionLock) {
       localizer.resetOrigin()
       spatialMapper.clear()
+      leaveRoom()
       if (visionSimulated) simCamera.markOrigin()
     }
   }

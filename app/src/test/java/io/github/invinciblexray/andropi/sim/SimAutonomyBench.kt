@@ -1,5 +1,7 @@
 package io.github.invinciblexray.andropi.sim
 
+import io.github.invinciblexray.andropi.core.model.CameraFrame
+import io.github.invinciblexray.andropi.flight.FlightFormat
 import io.github.invinciblexray.andropi.flight.FlightRecorder
 import io.github.invinciblexray.andropi.flight.FlightReplay
 import io.github.invinciblexray.andropi.flight.FlightTap
@@ -7,11 +9,18 @@ import io.github.invinciblexray.andropi.flight.FlightTick
 import io.github.invinciblexray.andropi.nav.safety.NavigationSafetyGate
 import io.github.invinciblexray.andropi.control.safety.SafetyController
 import io.github.invinciblexray.andropi.core.ImuReading
+import io.github.invinciblexray.andropi.core.LearnedCorrections
+import io.github.invinciblexray.andropi.core.NodeSettings
+import io.github.invinciblexray.andropi.core.SelfCalibration
+import io.github.invinciblexray.andropi.core.model.CameraGeometry
 import io.github.invinciblexray.andropi.core.model.MotionCommand
 import io.github.invinciblexray.andropi.esp32.transport.WifiTransport
 import io.github.invinciblexray.andropi.localization.VisualInertialLocalizer
 import io.github.invinciblexray.andropi.mapping.LocalSpatialMapper
+import io.github.invinciblexray.andropi.mapping.PlaceView
+import io.github.invinciblexray.andropi.mapping.RoomMemory
 import io.github.invinciblexray.andropi.nav.AutonomousNavigator
+import io.github.invinciblexray.andropi.nav.control.MotorStartLearner
 import io.github.invinciblexray.andropi.nav.model.LocalGoal
 import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
 import io.github.invinciblexray.andropi.nav.safety.RoverSafetyInputs
@@ -72,11 +81,16 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
     private val wifi = WifiTransport(scope = scope)
     val manager = RoverTransportManager(FakeMediumTransport("ESP32 USB", TransportType.USB), wifi, scope = scope)
     val sender = RoverCommandSender(manager)
-    val navigator = AutonomousNavigator(commandSender = sender)
+    val motorStart = MotorStartLearner(RoverCommandSender.NO_DRIVE_MIN_PWM, NodeSettings.MAX_DRIVE_MIN_PWM)
+    val navigator = AutonomousNavigator(commandSender = sender, motorStart = motorStart)
     private val safety = SafetyController(manager)
     val localizer = VisualInertialLocalizer()
     val mapper = LocalSpatialMapper()
     val pipeline = GeometricVisionPipeline(localizer = localizer, spatialMapper = mapper)
+    val calibration = SelfCalibration(localizer.motionEstimator.tiltLearner, motorStart)
+    /** What the app is told wrongly about the camera, and what it has learned about it so far. */
+    @Volatile var wrong: (CameraGeometry) -> CameraGeometry = { it }
+    @Volatile var learned = LearnedCorrections.NONE
     @Volatile var geo: GeometricVisionResult? = null
     @Volatile private var geoAtMs = 0L
     /** A real phone does not know exactly when a picture was taken: the gyro is read this much too late. */
@@ -98,6 +112,10 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
         return CameraTurn(turn.yawRad + late { it.gyroZ }, turn.pitchRad + late { it.gyroX }, turn.rollRad + late { it.gyroY })
     }
 
+    /** ANDROPI_SIM_ROOMS=1: every drive knows what the ones before it saw. */
+    val rememberRooms = System.getenv("ANDROPI_SIM_ROOMS") == "1"
+    val rooms = RoomMemory(null)
+
     val camera: SimCamera = SimCamera(
         scope = scope,
         decoder = desktopLuma,
@@ -105,17 +123,19 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
             rates[f.timestampNs] = i
             tap.begin()
             pictureResult = null
+            mapper.obstacles.roverSize = camera.roverSize
             pipeline.processFrame(f, i)
+            if (rememberRooms) rooms.look(f, localizer.localPoseFlow.value, camera.geometry?.hfovDeg)?.let { mapper.obstacles.loadEarlier(it); println("ROOM recognised, ${it.size} spots") }
             tap.end(f, true, i, pictureResult, localizer.localPoseFlow.value, pipeline.lastMeasuredForwardSpeedMps)
         },
         onRestart = {
-            navigator.clearGoal(); pipeline.reset(); localizer.resetOrigin(); mapper.clear(); geo = null; geoAtMs = 0L
+            rooms.leave(); navigator.clearGoal(); pipeline.reset(); localizer.resetOrigin(); mapper.clear(); geo = null; geoAtMs = 0L
         },
         onLog = { println("SIM $it") },
     )
 
     init {
-        pipeline.cameraGeometryProvider = { tap.camera(camera.geometry) }
+        pipeline.cameraGeometryProvider = { tap.camera(camera.geometry?.let { learned.applyTo(wrong(it)) }) }
         pipeline.commandedMotionProvider = { tap.command(sender.lastSentMotion) }
         pipeline.gyroTurnProvider = { from, to -> tap.turn(from, to, gyroTurn(from, to)) }
         pipeline.onGeometricResult = { geo = it; pictureResult = it; geoAtMs = System.currentTimeMillis() }
@@ -162,6 +182,7 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
             recommendedCorridor = g?.recommendedCorridor ?: RecommendedCorridor.CENTER,
             ttcResult = g?.ttcResult,
             visualConfidence = g?.motionConfidence ?: 0f,
+            roverSize = camera.roverSize,
             timestampMs = if (g != null) camera.state.value.evidenceTimeMs(geoAtMs, now) else 0L,
         )
     }
@@ -174,6 +195,7 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
         val rover = if (up) manager.latestTelemetry else null
         val sim = camera.state.value
         val world = world(now)
+        calibration.distance.add(world.pose, rover?.ultrasonicFrontM)
         val inputs = RoverSafetyInputs.select(
             simulatorMode = manager.simulatorMode, hasGoal = navigator.activeGoal.value != null, worldModel = world,
             phone = sim.phoneState(now), visibilityScore = sim.visibility?.score, rover = rover,
@@ -207,7 +229,7 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
 /**
  * Run with ANDROPI_SIM_BENCH=<output file>, the simulator and its page open. Measures, judges nothing.
  * A scenario can name hard conditions of the simulator first: "blur+shake/box", also where the phone
- * sits: "h12+t15/goal" is 12 cm high and tilted 15 degrees down; "p75" sets the app's min PWM, "s50" half the shaking, "g10" a gyro 10 ms late. ANDROPI_SIM_CAMERA_ONLY=1
+ * sits: "h12+t15/goal" is 12 cm high and tilted 15 degrees down, "a11" 11 cm ahead of the wheels; "p75" sets the app's min PWM, "s50" half the shaking, "g10" a gyro 10 ms late. ANDROPI_SIM_CAMERA_ONLY=1
  * breaks the ultrasonic sensor for the whole run.
  */
 class SimAutonomyBench {
@@ -235,8 +257,10 @@ class SimAutonomyBench {
                 val wanted = scenario.substringBefore('/', "").split("+")
                 for (id in CONDITIONS) rig.action("""{"action":"condition","id":"$id","value":false}""")
                 fun number(key: Char) = wanted.firstNotNullOfOrNull { Regex("$key(-?\\d+)").matchEntire(it)?.groupValues?.get(1)?.toDouble() }
-                rig.sender.driveMinPwm = number('p')?.toInt() ?: RoverCommandSender.NO_DRIVE_MIN_PWM
-                rig.action("""{"action":"mount","heightM":${(number('h') ?: 20.0) / 100},"pitchDeg":${number('t') ?: 0.0}}""")
+                rig.motorStart.setByHand = number('p')?.toInt() ?: RoverCommandSender.NO_DRIVE_MIN_PWM
+                // "e2": told a tilt 2 degrees too small, "u10" told a height 10 % too great.
+                rig.wrong = { it.copy(tiltTrimDeg = -(number('e') ?: 0.0).toFloat(), heightM = it.heightM * (1f + (number('u') ?: 0.0).toFloat() / 100)) }
+                rig.action("""{"action":"mount","heightM":${(number('h') ?: 20.0) / 100},"pitchDeg":${number('t') ?: 0.0},"aheadM":${(number('a') ?: 2.0) / 100}}""")
                 rig.action("""{"action":"shakeStrength","value":${(number('s') ?: 100.0) / 100}}""")
                 rig.gyroLateMs = number('g') ?: 0.0
                 rig.reset()
@@ -261,11 +285,15 @@ class SimAutonomyBench {
                     "nowifi" -> stopTest(rig) { rig.action("""{"action":"linkBlocked","value":true}""") }
                     else -> error("unknown scenario $name")
                 }
+                if (rig.recorder.isRecording) File("${rig.recorder.state.value.file}.world.json").writeText(rig.truth().json["world"].toString())
                 rig.recorder.stop()
                 rig.recorder.awaitSaved()
+                say("measured: tilt ${rig.localizer.motionEstimator.tiltLearner.tiltErrorDeg} degrees off, distance x${rig.calibration.distance.scale}, motors start at ${rig.motorStart.learned}")
+                rig.rooms.save(rig.mapper.obstacles.lastingPositions(), 0L)
+                rig.calibration.onDriveEnd(rig.learned)?.let { rig.learned = it; say("LEARNED $it") }
             }
             for (id in CONDITIONS) rig.action("""{"action":"condition","id":"$id","value":false}""")
-            rig.action("""{"action":"mount","heightM":0.2,"pitchDeg":0}""")
+            rig.action("""{"action":"mount","heightM":0.2,"pitchDeg":0,"aheadM":0.02}""")
             rig.action("""{"action":"shakeStrength","value":1}""")
             rig.action("""{"action":"fault","id":"us_front","value":false}""")
         } finally {
@@ -286,7 +314,29 @@ class SimAutonomyBench {
         val folder = System.getenv("ANDROPI_SIM_REPLAY").orEmpty()
         assumeTrue("ANDROPI_SIM_REPLAY not set", folder.isNotEmpty())
         for (file in File(folder).listFiles().orEmpty().filter { it.name.endsWith(".flight") }.sortedBy { it.name }) {
-            val r = file.inputStream().buffered().use { FlightReplay().run(it) }
+            val r = FlightReplay()
+            // What if the app had been told another lens position or tilt? "_AHEAD" in metres, "_TILT" degrees too much.
+            fun env(name: String) = System.getenv("ANDROPI_SIM_REPLAY_$name")?.toFloat()
+            r.geometry = { it.copy(aheadM = env("AHEAD") ?: it.aheadM, tiltTrimDeg = env("TILT") ?: 0f) }
+            // How much nearer the dropped box really is than the nearest remembered place of it.
+            val world = File("$file.world.json").takeIf { it.exists() }?.let { Json.parseToJsonElement(it.readText()).jsonObject["obstacles"]!!.jsonArray.last().jsonObject }
+            val tooFar = ArrayList<Double>()
+            r.onTick = { t, localizer, mapper ->
+                fun d(k: String) = world!![k]!!.jsonPrimitive.double
+                if (world != null && "w" in world) {
+                    val dx = d("x") - t.x; val dy = d("y") - t.y
+                    val real = hypot(maxOf(abs(dx) - d("w") / 2, 0.0), maxOf(abs(dy) - d("d") / 2, 0.0))
+                    if (real < 0.35) {
+                        // The box as the app must see it: same place seen from the rover, in the app's own map.
+                        val p = localizer.localPoseFlow.value
+                        val turn = Math.toRadians((p.yawDeg - t.yawDeg).toDouble())
+                        val cx = p.xM + dx * cos(turn) - dy * sin(turn); val cy = p.yM + dx * sin(turn) + dy * cos(turn)
+                        val near = mapper.obstacles.positions(p, System.currentTimeMillis()).filter { (x, y) -> hypot(x - cx, y - cy) < 0.32 }
+                        near.minOfOrNull { (x, y) -> hypot(x - p.xM, y - p.yM) }?.let { tooFar.add(it - real) } ?: tooFar.add(0.5)
+                    }
+                }
+            }
+            file.inputStream().buffered().use { r.run(it) }
             val first = r.ticks.firstOrNull() ?: continue
             val a = Math.toRadians(first.yawDeg.toDouble())
             val errors = ArrayList<Double>()
@@ -314,7 +364,44 @@ class SimAutonomyBench {
                     from = i
                 }
             }
+            if (tooFar.isNotEmpty()) println("  BOX seems further off by: median ${f(tooFar.sorted()[tooFar.size / 2])} m, worst tenth ${f(tooFar.sorted()[tooFar.size * 9 / 10])} m (${tooFar.size} moments within 0.35 m)")
+            println("  TILT the camera looks ${r.tiltErrorDeg?.let { f(it.toDouble()) } ?: "?"} degrees further down than told")
             println("REPLAY ${r.start?.phone} drove ${f(hypot(last.x - first.x, last.y - first.y))} m: error at the end ${f(errors.lastOrNull() ?: -1.0)} m, largest ${f(errors.maxOrNull() ?: -1.0)} m (${errors.size} moments standing, ${r.rows.size} pictures)")
+        }
+    }
+
+    /**
+     * ANDROPI_SIM_PLACES=<folder>: how alike the first picture of a drive and later ones are, by how far
+     * off they were taken. Tells whether the start of a drive is mixed up with another place.
+     */
+    @Test
+    fun places() {
+        val folder = System.getenv("ANDROPI_SIM_PLACES").orEmpty()
+        assumeTrue("ANDROPI_SIM_PLACES not set", folder.isNotEmpty())
+        val starts = ArrayList<PlaceView>()
+        val found = java.util.TreeMap<String, ArrayList<PlaceView.Match>>()
+        for (file in File(folder).listFiles().orEmpty().filter { it.name.endsWith(".flight") }.sortedBy { it.name }) {
+            var n = 0
+            file.inputStream().buffered().use { input ->
+                FlightFormat.read(input) { entry, jpeg ->
+                    val f = entry.frame ?: return@read
+                    val pose = f.result ?: return@read
+                    if (n++ % 4 != 0) return@read
+                    val y = java.nio.ByteBuffer.allocateDirect(f.w * f.h)
+                    check(desktopLuma.decode(jpeg!!, f.w, f.h, y)); y.rewind()
+                    val view = PlaceView.of(CameraFrame(f.seq, f.tNs, f.w, f.h, yBuffer = y), f.camera?.hfovDeg ?: 60f)!!
+                    if (n == 1) starts.add(view)
+                    val off = hypot(pose.x, pose.y)
+                    val turned = abs(Math.IEEEremainder(pose.yawDeg.toDouble(), 360.0))
+                    val key = (if (off < 0.05) "0-5 cm" else if (off < 0.15) "05-15 cm" else if (off < 0.4) "15-40 cm" else "40+ cm") + ", turned " +
+                        (if (turned < 5) "0-5" else if (turned < 20) "05-20" else "20+")
+                    for (start in starts) view.compare(start)?.let { found.getOrPut(key) { ArrayList() }.add(it) }
+                }
+            }
+        }
+        for ((key, m) in found) {
+            val s = m.map { it.similarity }.sorted()
+            println("PLACE $key: alike ${f(s.first())} .. ${f(s[s.size / 2])} .. ${f(s.last())}, taken for the start ${m.count { it.similarity >= RoomMemory.MIN_SIMILARITY }} of ${m.size}")
         }
     }
 
@@ -379,7 +466,7 @@ class SimAutonomyBench {
             return dx * cos(a) + dy * sin(a) to -dx * sin(a) + dy * cos(a)
         }
         fun show(points: List<Pair<Double, Double>>) = points.joinToString(" ") { "(${f(it.first)},${f(it.second)})" }
-        val near = world.spatialMap.obstaclePoints.map { body(it.first, it.second) }.filter { hypot(it.first, it.second) < 1.0 }
+        val near = world.spatialMap.solidPoints.map { body(it.first, it.second) }.filter { hypot(it.first, it.second) < 1.0 }
         val path = rig.navigator.activePath.value
         val free = rig.geo?.freeSpace
         return "corridor=${world.recommendedCorridor} center=${free?.center} | remembered ${show(near)} | " +
@@ -412,7 +499,7 @@ class SimAutonomyBench {
         var besideStops = 0
         var before = start
         var appBefore = origin
-        while (rig.navigator.activeGoal.value != null && i < 300) {
+        while (rig.navigator.activeGoal.value != null && i < 450) {
             rig.tick(); i++
             val now = rig.truth()
             val app = rig.localizer.localPoseFlow.value
