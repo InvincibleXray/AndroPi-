@@ -149,17 +149,42 @@ class SafetyControllerTest {
         assertTrue(verdict.reasons.any { it.contains("rollover", ignoreCase = true) })
     }
 
+    private fun see(score: Float?, nowMs: Long) = safetyController.evaluate(
+        esp32 = Esp32SensorState(ultrasonicFrontM = 3.0f, timestampMs = nowMs),
+        phone = null,
+        visibilityScore = score,
+        isTransportConnected = true,
+        nowMs = nowMs,
+    )
+
     @Test
     fun zeroAtmosphericVisibility_triggersEmergencyStop() {
-        val verdict = safetyController.evaluate(
-            esp32 = Esp32SensorState(ultrasonicFrontM = 3.0f),
-            phone = null,
-            visibilityScore = 0.05f, // < 0.10
-            isTransportConnected = true,
-        )
+        // Holds still at once (2026-12-22, agreed with the operator), E-stop when it lasts 1 s.
+        assertTrue(see(0.05f, 10_000L).holdStill)
+        val verdict = see(0.05f, 11_000L)
 
         assertEquals(SafetyLevel.EMERGENCY_STOP, verdict.level)
         assertTrue(verdict.reasons.any { it.contains("visibility", ignoreCase = true) })
+        assertEquals("stays on while nothing is seen", SafetyLevel.EMERGENCY_STOP, see(0.05f, 15_000L).level)
+        assertEquals(SafetyLevel.NOMINAL, see(0.8f, 15_100L).level)
+    }
+
+    @Test
+    fun oneUnclearPicture_holdsStillWithoutEmergencyStop() = runTest {
+        val blurred = see(0.05f, 10_000L)
+        assertEquals(SafetyLevel.CAUTION, blurred.level)
+        assertTrue(blurred.holdStill)
+        assertEquals(0f, blurred.speedLimitMps, 0f)
+        val clear = see(0.5f, 10_900L)
+        assertFalse(clear.holdStill)
+        assertEquals(SafetyLevel.NOMINAL, clear.level)
+        assertFalse("counted afresh after a clear picture", see(0.05f, 11_100L).isEmergencyStop)
+
+        transport.open()
+        safetyController.dispatchCommand(MotionCommand(linearVelocityMps = -0.3f, angularVelocityRadS = 0.6f), visibilityScore = 0.05f)
+        val sent = transport.sentCommands.last()
+        assertEquals(0f, sent.linearVelocityMps, 0f)
+        assertEquals("no turning either", 0f, sent.angularVelocityRadS, 0f)
     }
 
     @Test

@@ -35,6 +35,11 @@ data class SafetyState(
     val forwardBlocked: Boolean = false,
     /** Extra cap for forward speed only (e.g. side obstacle very close). */
     val forwardSpeedLimitMps: Float = Float.MAX_VALUE,
+    /**
+     * Nothing may move right now, turning and reversing included, but it is not an emergency (yet):
+     * the goal stays, and driving goes on when the cause is gone.
+     */
+    val holdStill: Boolean = false,
 ) {
     /** Applies the directional forward limits; never changes reverse or angular motion. */
     fun limitForward(linearMps: Float): Float {

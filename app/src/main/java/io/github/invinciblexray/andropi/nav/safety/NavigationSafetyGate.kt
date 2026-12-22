@@ -125,6 +125,19 @@ class NavigationSafetyGate(
             )
         }
 
+        // 2b. The picture is not clear right now: no motion at all, also no turning or reversing.
+        if (safetyState.holdStill) {
+            return SafetyGateVerdict(
+                safeCommand = MotionCommand.STOP.copy(
+                    source = "HOLD_STILL",
+                    timestampNs = nowMs * 1_000_000L,
+                ),
+                action = SafetyGateAction.STOP,
+                reasons = safetyState.reasons,
+                timestampMs = nowMs,
+            )
+        }
+
         // 3. Localization Loss
         if (worldModel.pose.trackingState == TrackingQuality.LOST) {
             return SafetyGateVerdict(

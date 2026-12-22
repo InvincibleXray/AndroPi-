@@ -19,8 +19,10 @@ import kotlin.math.abs
  * Rules:
  * 1. Neither UI nor AI components may ever command the hardware transport directly.
  * 2. Every [MotionCommand] MUST pass through [dispatchCommand].
- * 3. If chassis tilt > maxTiltDeg (25°), visibility < minVisibility (0.10), stale telemetry or
- *    link is disconnected: THE CONTROLLER OVERRIDES MOTOR COMMANDS TO EMERGENCY STOP.
+ * 3. If chassis tilt > maxTiltDeg (25°), stale telemetry or link is disconnected: THE CONTROLLER
+ *    OVERRIDES MOTOR COMMANDS TO EMERGENCY STOP. Visibility < minVisibility (0.10) stops all motion
+ *    at once (one picture can be blurred by turning) and is an EMERGENCY STOP after
+ *    [BLIND_ESTOP_MS] without a clear picture.
  * 4. Range-sensor proximity is DIRECTIONAL, never an E-stop (an E-stop would also block reverse
  *    and deadlock the rover at a wall):
  *    - front range (ultrasonic front / ToF front) < eStopDistanceM → forward motion blocked,
@@ -35,9 +37,14 @@ class SafetyController(
     private val _safetyState = MutableStateFlow(SafetyState.NOMINAL)
     val safetyState: StateFlow<SafetyState> = _safetyState.asStateFlow()
 
+    /** Since when no picture was clear enough to drive; null while the last one was. */
+    private var blindSinceMs: Long? = null
+
     /**
-     * Pure deterministic evaluation function, completely unit-testable on standard JVM.
+     * Deterministic evaluation function, completely unit-testable on standard JVM. The only thing it
+     * remembers is since when the camera sees nothing.
      */
+    @Synchronized
     fun evaluate(
         esp32: Esp32SensorState?,
         phone: PhoneSensorState?,
@@ -50,6 +57,7 @@ class SafetyController(
         var speedLimit = 1.0f
         var forwardBlocked = false
         var forwardSpeedLimit = Float.MAX_VALUE
+        var holdStill = false
 
         var emergencyReasons = 0
         fun escalate(newLevel: SafetyLevel, reason: String) {
@@ -132,10 +140,18 @@ class SafetyController(
 
         // 6. Environmental Visibility
         if (visibilityScore != null && visibilityScore < config.minVisibilityScore) {
-            escalate(
-                SafetyLevel.EMERGENCY_STOP,
-                "Zero atmospheric visibility score: ${"%.2f".format(visibilityScore)} < ${config.minVisibilityScore}",
-            )
+            val since = blindSinceMs?.takeIf { it <= nowMs } ?: nowMs
+            blindSinceMs = since
+            val score = "${"%.2f".format(visibilityScore)} < ${config.minVisibilityScore}"
+            if (nowMs - since >= BLIND_ESTOP_MS) {
+                escalate(SafetyLevel.EMERGENCY_STOP, "Zero atmospheric visibility score: $score")
+            } else {
+                holdStill = true
+                speedLimit = 0f
+                escalate(SafetyLevel.CAUTION, "Picture not clear (visibility $score): holding still until it is")
+            }
+        } else {
+            blindSinceMs = null
         }
 
         val verdict = SafetyState(
@@ -146,10 +162,11 @@ class SafetyController(
             minObstacleDistanceM = minObstacle,
             evaluatedAtMs = nowMs,
             telemetryTimestampMs = esp32?.timestampMs?.takeUnless { isEsp32Stale },
-            onlyTelemetryStale = isEsp32Stale && isTransportConnected && emergencyReasons == 1,
+            onlyTelemetryStale = isEsp32Stale && isTransportConnected && emergencyReasons == 1 && !holdStill,
             firmwareEstopLatched = esp32?.firmwareEstopLatched?.takeUnless { isEsp32Stale || !isTransportConnected },
             forwardBlocked = forwardBlocked,
             forwardSpeedLimitMps = forwardSpeedLimit,
+            holdStill = holdStill,
         )
 
         _safetyState.value = verdict
@@ -176,7 +193,7 @@ class SafetyController(
             SafetyLevel.EMERGENCY_STOP -> {
                 MotionCommand.EMERGENCY_STOP.copy(source = "SAFETY_GATE_ESTOP")
             }
-            SafetyLevel.CAUTION -> {
+            SafetyLevel.CAUTION -> if (verdict.holdStill) MotionCommand.STOP.copy(source = "SAFETY_GATE_HOLD") else {
                 // Clamp forward velocity to safety speed limit
                 val clampedLinear = proposed.linearVelocityMps.coerceIn(-verdict.speedLimitMps, verdict.speedLimitMps)
                 proposed.copy(linearVelocityMps = verdict.limitForward(clampedLinear))
@@ -203,6 +220,9 @@ class SafetyController(
     companion object {
         /** Forward speed cap while a side range sensor reports an obstacle closer than eStopDistanceM. */
         const val SIDE_CLOSE_FORWARD_LIMIT_MPS = 0.15f
+
+        /** The rover stands still from the first unclear picture; this long without a clear one is an E-stop. */
+        const val BLIND_ESTOP_MS = 1_000L
     }
 }
 

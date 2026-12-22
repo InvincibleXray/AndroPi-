@@ -61,6 +61,39 @@ class OdometryStallAndFrontierTest {
     private suspend fun AutonomousNavigator.tickAt(nowMs: Long, xM: Float = 0.0f): ArbitratedCommand =
         tick(worldModel = world(nowMs, xM), safetyState = safety(nowMs), isTransportConnected = true, nowMs = nowMs)
 
+    @Test
+    fun unclearPicture_holdsStillAndKeepsTheGoal() = runBlocking {
+        markFree(10..22, 10..14)
+        val navigator = AutonomousNavigator(commandSender = sender)
+        val base = System.currentTimeMillis()
+        val hold = { now: Long -> safety(now).copy(level = SafetyLevel.CAUTION, speedLimitMps = 0f, holdStill = true, reasons = listOf("Picture not clear")) }
+        assertTrue(navigator.setGoal(LocalGoal(targetX = 2.0f, targetY = 0.0f), world(base)).isValid)
+        navigator.tickAt(base)
+        assertTrue(navigator.lastSafetyVerdict.value!!.safeCommand.linearVelocityMps > 0f)
+
+        navigator.tick(world(base + 100), hold(base + 100), true, base + 100)
+        val held = navigator.lastSafetyVerdict.value!!
+        assertEquals(0f, held.safeCommand.linearVelocityMps, 0f)
+        assertEquals(0f, held.safeCommand.angularVelocityRadS, 0f)
+        assertFalse(held.safeCommand.emergencyStop)
+        assertNotNull("goal stays", navigator.activeGoal.value)
+        assertEquals("Picture not clear", navigator.stateMachine.snapshot.value.reason)
+
+        navigator.tickAt(base + 200)
+        assertTrue("drives on by itself", navigator.lastSafetyVerdict.value!!.safeCommand.linearVelocityMps > 0f)
+
+        // A held button does not drive either, and Clear does not release an E-stop without a clear picture.
+        navigator.setManualCommand(MotionCommand(linearVelocityMps = -0.3f, source = "OPERATOR_MANUAL"))
+        navigator.tick(world(base + 300), hold(base + 300), true, base + 300)
+        assertEquals(0f, navigator.lastSafetyVerdict.value!!.safeCommand.linearVelocityMps, 0f)
+        navigator.triggerEmergencyStop()
+        navigator.clearEmergencyStop()
+        navigator.tick(world(base + 400), hold(base + 400), true, base + 400)
+        assertEquals(NavigationState.ESTOP, navigator.stateMachine.currentState)
+        navigator.tickAt(base + 500)
+        assertEquals(NavigationState.IDLE, navigator.stateMachine.currentState)
+    }
+
     // ------------------------------------------------------------------ N1
 
     @Test

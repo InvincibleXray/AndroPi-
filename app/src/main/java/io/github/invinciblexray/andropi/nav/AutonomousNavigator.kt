@@ -330,7 +330,7 @@ class AutonomousNavigator(
         val telemetryAgeMs = safetyState.telemetryTimestampMs?.let { nowMs - it }
         val safetyEvaluationAgeMs = nowMs - safetyState.evaluatedAtMs
         val recoveryPrerequisitesVerified = isTransportConnected &&
-            !safetyState.isEmergencyStop &&
+            !safetyState.isEmergencyStop && !safetyState.holdStill &&
             telemetryAgeMs != null && telemetryAgeMs in 0..1_000L &&
             safetyEvaluationAgeMs in 0..1_000L &&
             (nowMs - worldModel.timestampMs) in 0..1_000L &&
@@ -403,6 +403,10 @@ class AutonomousNavigator(
                     nowMs,
                 )
                 autonomousProposed = MotionCommand.STOP.copy(source = ODOMETRY_STALLED)
+            } else if (safetyState.holdStill) {
+                // The goal and its path stay: driving goes on with the next clear picture.
+                stateMachine.transition(NavigationState.STOPPING, safetyState.reasons.lastOrNull() ?: "Holding still", nowMs)
+                autonomousProposed = MotionCommand.STOP.copy(source = "HOLD_STILL")
             } else {
                 // N2: while there is no path, or only a partial (frontier) path, re-plan every
                 // tick so the route grows with the map; hold STOP if no progress is possible.

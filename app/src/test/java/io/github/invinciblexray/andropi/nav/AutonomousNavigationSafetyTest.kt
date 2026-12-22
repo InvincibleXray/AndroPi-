@@ -302,6 +302,12 @@ class AutonomousNavigationSafetyTest {
 
         triggerNavigationLoop()
         delay(250L)
+        // At once: no motion at all, but one unclear picture is not an emergency yet.
+        val first = controller.navigator.lastSafetyVerdict.value!!
+        assertEquals(SafetyGateAction.STOP, first.action)
+        assertEquals(0.0f, first.safeCommand.linearVelocityMps, 0.0f)
+        assertEquals(0.0f, first.safeCommand.angularVelocityRadS, 0.0f)
+        delay(1_100L)
 
         val verdict = controller.navigator.lastSafetyVerdict.value
         val arbitrated = controller.navigator.lastArbitratedCommand.value
