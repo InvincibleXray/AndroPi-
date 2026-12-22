@@ -46,7 +46,7 @@ Uske baad browser me ye kholiye: `http://localhost:8090`
   - **Dark room**: kam roshni, daanedaar tasveer; dhundhlapan bhi dugna.
   - **Walking person**: raaste ke aar-paar chalta hai aur rover ke saamne ruk jaata hai. Takkar sirf rover ki galti se ho sakti hai.
   - **BO motors**: saste gear motor. Ek pahiya 10% tez, kam power par motor shuru hi nahi hoti, speed kam (~0.6 m/s). App mein **Settings > Autonomous min PWM** ko ~75 rakhein, warna Autonomous mein rover hilega hi nahi.
-- **Camera height / Tilt down**: phone kitna ooncha (8–50 cm) aur kitna neeche jhuka (−10° se 30°) hai. App ko ye khud pata chal jaata hai; asli robot par app ki Settings mein bharna hota hai.
+- **Camera height / Tilt down / Lens ahead**: phone kitna ooncha (8–50 cm), kitna neeche jhuka (−10° se 30°), aur lens pahiyon ke beech se kitna aage (−10 se 20 cm) hai. App ko ye khud pata chal jaata hai; asli robot par app ki Settings mein bharna hota hai.
 - **Break (sensor)**: `us_front`, `tof_front`, `enc`, ya `imu_ext` ka fault toggle karke dekhein.
 
 ## Kya sabit NAHI hota

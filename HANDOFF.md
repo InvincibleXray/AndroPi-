@@ -35,7 +35,9 @@
 | Ruk-ruk kar chalna + camera-only takkar | ✅ Theek, phone + simulator par naapa. Asli robot par **nahi** | `reports/SMOOTH_DRIVE_2026-12-20.md` |
 | Debug APK (aakhri) | ✅ `releases/andropi-sim-5/AndroPi-debug.apk`; app 560 tests 0 fail, simulator 68/68 | `assembleDebug` |
 | Hard conditions mein Autonomous (sirf camera) | ⚠️ blur aur shake theek, dark aadha. Dabbe ke bahut paas se nikal sakta hai (2–4 cm) | Session log 2026-12-22 (b) |
-| Debug APK (sabse nayi) | ✅ `releases/andropi-sim-9/AndroPi-debug.apk` (Redmi mein yahi). App 602 tests, 0 fail, 5 skip; simulator 81/81 | `testDebugUnitTest assembleDebug` |
+| Dabbe ki sahi jagah, khud naap sudhaarna, jagah yaad rakhna | ✅ App mein, simulator mein naapa. Asli robot par **nahi** | Session log 2026-12-22 (c) |
+| Debug APK (sabse nayi) | ✅ `releases/andropi-sim-10/AndroPi-debug.apk` (Redmi mein yahi). App 639 tests, 0 fail, 6 skip; simulator 81/81 | `testDebugUnitTest assembleDebug` |
+| Debug APK (purani) | ✅ `releases/andropi-sim-9/AndroPi-debug.apk`. App 602 tests, 0 fail, 5 skip; simulator 81/81 | `testDebugUnitTest assembleDebug` |
 | Debug APK (purani) | ✅ `releases/andropi-sim-7/AndroPi-debug.apk` (flight recorder isme hai). App 578 tests, 0 fail, 4 skip; simulator 78/78 | `testDebugUnitTest assembleDebug` |
 | Debug APK (simulator camera) | ✅ `releases/andropi-sim-3/AndroPi-debug.apk` (sudhaar ke bina) | `assembleDebug` |
 | Firmware compile | ❌ **Nahi hua** (arduino-cli / compiler nahi). User Arduino IDE se compile + flash kare | — |
@@ -108,7 +110,7 @@ Logs: F7 ke baad app se export karke agent ko do.
 ## 5. Open questions (user se poochhna hai)
 
 1. ~~`config.h` ka Wi-Fi password git mein jaaye ya nahi?~~ Resolved: `secrets.h` (gitignored), GitHub par nahi.
-2. Robot ki **track width** (dono pahiyon ke beech, center se center) aur phone camera ki **floor se height + neeche tilt**?
+2. Robot ki **track width** (dono pahiyon ke beech, center se center) aur phone camera ki **floor se height + neeche tilt**? Saath mein: **lens pahiyon ke dhure se kitna aage**, aur robot ki **poori chaudai + lambai** (Settings mein nayi fields).
 3. Laptop par `arduino-cli` installed hai? ESP32 board core version? (Nahi to firmware Arduino IDE se user compile/flash karega.)
 4. V1 ka backend (FastAPI telemetry, video upload, login) aage chahiye ya nahi?
 5. Mi 11X par Wireless debugging (Developer options) try kiya? Kaam kare to logs/APK install aasaan.
@@ -131,6 +133,23 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Next: ...
 - Blockers / questions: ...
 ```
+
+### 2026-12-22 (c) — Claude Code
+- User: pehle kamiyan theek karo (dabbe ki jagah → khud naap sudhaarna → kamre ka naksha → AI depth agar zaroori lage). Rust conversion **baad mein, sirf user ke kehne par**. Sab local commit, **push nahi**.
+- **Dabba door kyun yaad rehta tha:** do galat maan-na. (1) App maanti thi lens dhure se 11 cm aage hai; simulator mein 2 cm hai. (2) App robot ko 35×45 cm maanti thi, simulator ka 28 cm hai. Ek galti doosri ko chhupa rahi thi. Ab dono Settings mein hain (**Lens ahead of the wheels**, **Rover width/length**); asli robot par naapkar bharna **zaroori** hai. Recorded drives par doori ki galti (6 drives, median): 9→2, −5→−3, 5→−1, 6→1, 10→7, 8→8 cm.
+- Dabbe ka chhupa hissa (camera use nahi dekhta) ab side check mein thos maana jaata hai (`ObstacleMemory.hidden`). Raasta wahi seen-FREE cells se (niyam 12 waisa hi).
+- **Raasta band lage to** rover ab side mein dekhta hai (0, ±60, ±110°), idhar-udhar jhoolta nahi. Goal dabbe ke bahut paas lage to pehle free cells par paas jaata hai, tab "Goal blocked" kehta hai.
+- **Khud naap sudhaarna** (`core/SelfCalibration.kt`): har autonomous drive ke baad camera tilt, doori ka scale aur motor ki start power. Safety limit kabhi nahi seekhta. Settings > "Learned while driving" mein ON/OFF aur "Forget". Live: 2° galat tilt par doori ki galti 26 → 9 → 2 cm (3 drives); hilte phone par 13 → 8 → 5 cm. Sahi tilt ke saath ek hilti drive mein 0.6° jhootha seekha tha, isliye hilte phone ki seema ab 1.1° hai (1.1° se chhoti galti wahan nahi sudhregi). BO motor: start power 60 khud seekhi, goal 3/3. **Doori ka scale live nahi naapa** (sirf unit test), kyunki uske liye front ultrasonic chahiye.
+- Hilte phone par pehle ye galti dikhti hi nahi thi: `FloorShake` use hilna samajhkar hata deta tha. Ab tilt ka alag hissa nikalta hai. Doosri taraf ki galti (+2°) hilte phone par kam dikhti hai (−0.1 se −0.5°), to wo shayad nahi sudhregi.
+- **Jagah yaad rakhna** (`mapping/RoomMemory.kt`, 5 jagah tak): shuru ki tasveer se jagah pehchanta hai aur purani cheezon se bachkar raasta chunta hai. Purani yaad kabhi raasta band nahi karti aur kisi cell ko FREE nahi banati. Live 4/4 (dabba hatane ke baad bhi). **Seema:** robot ko usi jagah (~5 cm) aur usi disha mein rakhna hoga. Drive isse tez nahi hui (18.6 → 20.2 → 23.0 s). Shake + dabba, yaad ke saath: 4/5, faasla 13–22 cm, par 23–51 s.
+- **AI depth: abhi nahi.** Dabbe ki jagah ki galti naap ki thi, depth ki nahi; jo drives ab bhi atakti hain wo raasta dhoondhne mein atakti hain. Saade farsh aur andhere mein kaam aa sakta hai. Speed Redmi par **nahi naapi** (model download ke liye user ki haan chahiye).
+- **Live drives, sirf camera, dabba (12 me se 10 shake ke saath, PC), takkar 0:** aakhri do version milakar 12 me se 9 pahuncha (pichhla 5/6, aakhri 4/6); dabbe se sabse kam faasla 2–13 cm. Purana code 7/8 + 11–12/14 tha: **pahunchna behtar nahi hua**, dabbe ki jagah behtar hui.
+- **Redmi + simulator, sirf camera** (seema 1.1° wale chhote badlav se theek pehle ki APK): goal 3/3 (clean 7.4 s, shake 7.0 s, BO motor 17.4 s), shake + dabba **2/4** (50 s mein), takkar 0, dabbe se 10–22 cm. `andropi-sim-9` par dabba 3/3 tha, par 10 cm tak paas se. Aakhri APK sirf install ki, chalayi nahi.
+- **Baaki:** (1) kabhi 2–4 cm paas se nikalna; (2) dabbe wali drives mein 12–57 stops, isliye dheemi; (3) mudna shuru karte waqt kabhi jhootha point (ek drive mein asli khambe ko ~48 cm paas maan kar "Goal blocked" bola); (4) dark mein dabba; (5) blur + shake + BO + tilt ek saath dobara nahi chalaya.
+- Bench: `e2` (tilt 2° kam bataya), `u10` (height 10% zyada), `a11` (lens 11 cm aage), `ANDROPI_SIM_ROOMS=1`, `ANDROPI_SIM_PLACES=<folder>`, `ANDROPI_SIM_REPLAY_TILT/_AHEAD`.
+- Commits: code ek saath bana, isliye beech ke commit akele build karke nahi jaanche; sirf aakhri.
+- Physical: kuch nahi (robot nahi hai).
+- **Next:** Rust conversion jab user kahe aur bataye kaise. Robot milne par: lens aage, chaudai, lambai, height, tilt naapo (open question 2).
 
 ### 2026-12-22 (b) — Claude Code
 - User: abhi robot nahi, sirf phone; BO motor wala aam chhota robot maano. Kaam ka kram user ne "shuru karo" se manzoor kiya: blur → BO motor → shake/dark → AI depth. Pehle teen ho gaye (dark aadha). Sab local commit, **push nahi**.

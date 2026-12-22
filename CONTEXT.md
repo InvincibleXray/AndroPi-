@@ -70,6 +70,8 @@ Ek **vision-based autonomous ground robot**:
 **Physically naapna baaki (unknown):**
 - Track width: firmware 0.20 m vs app 0.35 m — kaunsa sahi, unknown.
 - Phone camera ki floor se height aur tilt (V1 mein galat 0.95 m hardcoded).
+- Phone ka **lens pahiyon ke dhure (wheel axle) se kitna aage** hai (cm). Setting: "Lens ahead of the wheels", default 0.11 m. 9 cm galat ho to dabba 5–10 cm galat jagah yaad rehta hai (simulator mein naapa).
+- Robot ki **poori chaudai aur lambai** (pahiye + phone ke saath). Setting: "Rover width / length", default 0.35 × 0.45 m (bada maana hua, surakshit). Asli se kam kabhi mat likho: saari dooriyan isi se banti hain.
 - PWM → asli speed mapping.
 
 **Dev laptop:** Intel i3 3rd gen — **bahut slow.** Full Gradle build kam se kam karo.
