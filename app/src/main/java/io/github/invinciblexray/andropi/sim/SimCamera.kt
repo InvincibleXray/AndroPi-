@@ -203,6 +203,9 @@ class SimCamera(
             ayG = frame.lateralAccelMps2 / G,
             azG = -frame.forwardAccelMps2 / G, // phone screen faces backwards: +Z is the rover's rear
             pitchDeg = frame.pitchDeg,
+            // The simulator reports the rocking of the rover, like a phone after "Calibrate level":
+            // the tilt of the mount is not in it.
+            pitchOffsetDeg = frame.mountPitchDeg,
             rollDeg = frame.rollDeg,
             gyroX = 0f,
             gyroY = 0f,

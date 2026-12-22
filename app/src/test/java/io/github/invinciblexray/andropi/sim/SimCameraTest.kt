@@ -15,6 +15,7 @@ import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
 import io.github.invinciblexray.andropi.nav.safety.NavigationSafetyGate
 import io.github.invinciblexray.andropi.nav.safety.SafetyGateAction
 import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
+import io.github.invinciblexray.andropi.perception.DistanceEstimator
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.InetAddress
@@ -124,6 +125,11 @@ class SimCameraTest {
                 pushTurned(1_400, 372.5, 5)
                 assertEquals(22.5, Math.toDegrees(camera.turnBetween(1_300_000_000L, 1_400_000_000L)!!), 1e-9)
                 assertNull(camera.turnBetween(1_200_000_000L, 1_400_000_000L))
+
+                // Mounted 10 degrees down, rocking 1 degree: the camera looks 11 degrees down.
+                out.write(header(1_500, 2).replace("\"mount_pitch_deg\":0", "\"mount_pitch_deg\":10").toByteArray() + jpeg); out.flush()
+                until("tilted frame") { seen.size == 6 }
+                assertEquals(11f, DistanceEstimator.effectiveCameraPitchDeg(camera.geometry!!.mountPitchDeg, seen.last().second), 1e-4f)
 
                 camera.sendBelief("{\"type\":\"belief\"}")
                 assertEquals("{\"type\":\"belief\"}", phone.getInputStream().bufferedReader().readLine())
