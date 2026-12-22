@@ -26,6 +26,7 @@ internal object NoisyPicture {
      * difference of neighbours is used, so that a slow change of brightness does not count.
      */
     fun noise(luma: ByteArray, width: Int, height: Int): Float {
+        NativeVision.noise(luma, width, height)?.let { return it }
         val found = ArrayList<Float>()
         for (y in 0 until height - SIDE step STEP) for (x in 0 until width - SIDE - 1 step STEP) {
             var sum = 0
@@ -45,6 +46,7 @@ internal object NoisyPicture {
 
     /** Mean of 5 x 5 pixels, first along the rows, then along the columns. The border stays as it is. */
     private fun average5(luma: ByteArray, w: Int, h: Int): ByteArray {
+        NativeVision.average(luma, w, h)?.let { return it }
         val rows = IntArray(w * h)
         for (y in 0 until h) {
             val o = y * w

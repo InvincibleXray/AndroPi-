@@ -215,7 +215,8 @@ class GeometricVisionPipeline(
         val smallNow = SmallImage.of(frame)
         previousSmall = smallNow
         val rawVectors = if (tracker is LucasKanadeOpticalFlow && smallPrev != null && smallNow != null) {
-            (if (grainy) grainyTracker else tracker).trackFrom(prev, frame, currentPointsToTrack) { p ->
+            val lk = if (grainy) grainyTracker else tracker
+            NativeVision.track(lk, prev, frame, smallPrev, smallNow, currentPointsToTrack, gyroFlow::dx, gyroFlow::dy) ?: lk.trackFrom(prev, frame, currentPointsToTrack) { p ->
                 SmallImage.coarse(smallPrev, smallNow, p.x, p.y, gyroFlow.dx(p.x, p.y), gyroFlow.dy(p.x, p.y))
             }
         } else tracker.track(prev, frame, currentPointsToTrack)

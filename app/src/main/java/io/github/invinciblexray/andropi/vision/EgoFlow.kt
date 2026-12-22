@@ -123,6 +123,7 @@ internal class SmallImage(val w: Int, val h: Int, val px: FloatArray) {
         fun of(frame: CameraFrame): SmallImage? {
             val b = frame.luma ?: return null
             val w = frame.width / SCALE; val h = frame.height / SCALE
+            NativeVision.small(b, frame.width, frame.height)?.let { return SmallImage(w, h, it) }
             val out = FloatArray(w * h)
             for (y in 0 until h) for (x in 0 until w) {
                 var s = 0

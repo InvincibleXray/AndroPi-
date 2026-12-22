@@ -350,6 +350,8 @@ class SimAutonomyBench {
                 }
             }
             file.inputStream().buffered().use { r.run(it) }
+            // Every number of every picture, to compare two versions exactly.
+            System.getenv("ANDROPI_SIM_REPLAY_DUMP")?.let { dump -> File("$dump.${file.name}.txt").writeText(r.rows.joinToString("\n") { it.pc.toString() }) }
             val first = r.ticks.firstOrNull() ?: continue
             val a = Math.toRadians(first.yawDeg.toDouble())
             val errors = ArrayList<Double>()

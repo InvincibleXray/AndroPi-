@@ -18,3 +18,6 @@ node_modules/
 # Recorded drives hold pictures from your home
 /flights/
 *.flight
+
+# Built by rust/build.ps1
+/rust/jniLibs/

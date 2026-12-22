@@ -36,6 +36,7 @@ class ShiTomasiFeatureDetector(
         val height = frame.height
 
         if (width < borderMargin * 2 || height < borderMargin * 2) return emptyList()
+        NativeVision.corners(luma, width, height, maxFeatures, minQuality, minDistance, patchRadius, borderMargin, sampleStep)?.let { return it }
 
         val startX = borderMargin
         val endX = width - borderMargin

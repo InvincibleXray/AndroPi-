@@ -48,6 +48,9 @@ android {
         noCompress += "tflite"
     }
 
+    // The vision library from rust/build.ps1. Without it the app uses the Kotlin versions of the same loops.
+    sourceSets["main"].jniLibs.srcDir("../rust/jniLibs")
+
     testOptions {
         unitTests.isReturnDefaultValues = true
     }

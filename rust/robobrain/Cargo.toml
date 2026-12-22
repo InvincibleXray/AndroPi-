@@ -1,0 +1,19 @@
+[package]
+name = "robobrain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# No other crates: everything the app loads is in this folder.
+[dependencies]
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 1
+# A mistake here must come back as "use the Kotlin version", never take the app down with it.
+panic = "unwind"
+strip = "symbols"
