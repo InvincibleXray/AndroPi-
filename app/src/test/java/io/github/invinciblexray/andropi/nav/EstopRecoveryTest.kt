@@ -233,6 +233,36 @@ class EstopRecoveryTest {
         assertEquals(0, sent("CLEAR_ESTOP"))
     }
 
+    // --- commands from the backend -----------------------------------------------------------
+
+    private fun remote() = navigator.setManualCommand(
+        forward.copy(source = AutonomousNavigator.REMOTE_MANUAL), holdMs = AutonomousNavigator.REMOTE_HOLD_MS, nowMs = now,
+    )
+
+    @Test
+    fun remoteCommand_stopsByItself_whenTheBackendGoesSilent() = runBlocking {
+        remote()
+        repeat(9) { tick() }
+        assertTrue(navigator.lastArbitratedCommand.value!!.command.linearVelocityMps > 0f)
+        repeat(3) { tick() }
+        assertEquals(0f, navigator.lastArbitratedCommand.value!!.command.linearVelocityMps, 0f)
+        assertFalse(transport.sentRawLines.last().contains("\"DRIVE\""))
+    }
+
+    @Test
+    fun remoteCommandsRunningThroughAnEstop_doNotDrive_butANewOneAfterAPauseDoes() = runBlocking {
+        remote(); tick()
+        val before = sent("DRIVE")
+        navigator.triggerEmergencyStop()
+        repeat(3) { remote(); tick(latched = true) }
+        navigator.clearEmergencyStop()
+        repeat(20) { remote(); tick() }
+        assertEquals("still the same stream of commands", before, sent("DRIVE"))
+        repeat(12) { tick() }
+        remote(); tick()
+        assertTrue("a new command drives again", sent("DRIVE") > before)
+    }
+
     // --- dead-man: a held button drives only while it is held --------------------------------
 
     @Test

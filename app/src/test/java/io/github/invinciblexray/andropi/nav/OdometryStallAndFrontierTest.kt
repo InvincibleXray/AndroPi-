@@ -236,6 +236,21 @@ class OdometryStallAndFrontierTest {
         assertTrue(navigator.stateMachine.snapshot.value.reason, navigator.stateMachine.snapshot.value.reason.contains(AutonomousNavigator.WAY_BLOCKED))
     }
 
+    @Test
+    fun anOldManualStop_doesNotHoldANewGoal_butAHeldButtonDoes() = runBlocking {
+        markFree(10..22, 10..14)
+        val base = System.currentTimeMillis()
+        val navigator = AutonomousNavigator(commandSender = sender)
+        val goal = LocalGoal(targetX = 2.0f, targetY = 0.0f)
+        navigator.setManualCommand(MotionCommand.STOP.copy(source = AutonomousNavigator.REMOTE_MANUAL))
+        navigator.setGoal(goal, world(base), nowMs = base)
+        assertTrue(navigator.tickAt(base).command.linearVelocityMps > 0.05f)
+
+        navigator.setManualCommand(MotionCommand(linearVelocityMps = -0.1f, source = "OPERATOR_MANUAL"), holdMs = 500L, nowMs = base)
+        navigator.setGoal(goal, world(base), nowMs = base)
+        assertEquals(-0.1f, navigator.tickAt(base).command.linearVelocityMps, 1e-3f)
+    }
+
     // ------------------------------------------------------------------ looking around
 
     @Test

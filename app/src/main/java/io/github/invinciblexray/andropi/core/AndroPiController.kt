@@ -1464,20 +1464,22 @@ class AndroPiController(private val appContext: Context) {
     when (cmd.type) {
       "EMERGENCY_STOP" -> navigator.triggerEmergencyStop("Remote emergency stop command received")
       "CLEAR_ESTOP" -> navigator.clearEmergencyStop()
-      "STOP" -> navigator.setManualCommand(io.github.invinciblexray.andropi.core.model.MotionCommand.STOP.copy(source = "REMOTE_MANUAL"))
-      "MOVE_FORWARD" -> navigator.setManualCommand(io.github.invinciblexray.andropi.core.model.MotionCommand(linearVelocityMps = cmd.value ?: 0.35f, source = "REMOTE_MANUAL"))
-      "MOVE_BACKWARD" -> navigator.setManualCommand(io.github.invinciblexray.andropi.core.model.MotionCommand(linearVelocityMps = -(cmd.value ?: 0.35f), source = "REMOTE_MANUAL"))
-      "TURN_LEFT" -> navigator.setManualCommand(io.github.invinciblexray.andropi.core.model.MotionCommand(angularVelocityRadS = 0.8f, source = "REMOTE_MANUAL"))
-      "TURN_RIGHT" -> navigator.setManualCommand(io.github.invinciblexray.andropi.core.model.MotionCommand(angularVelocityRadS = -0.8f, source = "REMOTE_MANUAL"))
-      "SET_SPEED" -> {
-        val speed = cmd.value ?: 0.35f
-        navigator.setManualCommand(io.github.invinciblexray.andropi.core.model.MotionCommand(linearVelocityMps = speed, source = "REMOTE_MANUAL"))
-      }
+      // A held button of the backend: without a new command the rover stops, also when the link is gone.
+      "STOP" -> remoteManual(0f, 0f)
+      "MOVE_FORWARD", "SET_SPEED" -> remoteManual(cmd.value ?: 0.35f, 0f)
+      "MOVE_BACKWARD" -> remoteManual(-(cmd.value ?: 0.35f), 0f)
+      "TURN_LEFT" -> remoteManual(0f, 0.8f)
+      "TURN_RIGHT" -> remoteManual(0f, -0.8f)
       else -> {
         // Informational or ping downlink frame
       }
     }
   }
+
+  private fun remoteManual(linearMps: Float, angularRadS: Float) = navigator.setManualCommand(
+    io.github.invinciblexray.andropi.core.model.MotionCommand(linearVelocityMps = linearMps, angularVelocityRadS = angularRadS, source = io.github.invinciblexray.andropi.nav.AutonomousNavigator.REMOTE_MANUAL),
+    holdMs = io.github.invinciblexray.andropi.nav.AutonomousNavigator.REMOTE_HOLD_MS,
+  )
 
   private fun noteTx(now: Long) {
     txWindow.addLast(now)

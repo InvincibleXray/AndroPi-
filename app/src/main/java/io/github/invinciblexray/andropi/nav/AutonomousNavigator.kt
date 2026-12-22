@@ -69,6 +69,7 @@ class AutonomousNavigator(
     /** A button was held through an E-stop: it must be released before it may drive again. */
     @Volatile
     private var heldThroughEstop = false
+    private var heldUntilMs = 0L
 
     // Rover's own E-stop latch, as far as this connection has told us (null = not told yet).
     @Volatile
@@ -91,7 +92,9 @@ class AutonomousNavigator(
     /**
      * Submits a new local navigation goal, validating it against world bounds and occupancy.
      */
-    fun setGoal(goal: LocalGoal, worldModel: NavigationWorldModel): GoalValidationResult {
+    fun setGoal(
+        goal: LocalGoal, worldModel: NavigationWorldModel, nowMs: Long = System.currentTimeMillis(),
+    ): GoalValidationResult {
         val validation = GoalValidator.validate(goal, worldModel)
         if (!validation.isValid) {
             return validation
@@ -99,6 +102,8 @@ class AutonomousNavigator(
 
         _activeGoal.value = goal
         resetStallWindow()
+        // A manual stop from before must not hold the rover for ever. A button held right now goes on.
+        if (manualSlot?.let { it.expiresAtMs == null || nowMs > it.expiresAtMs } == true) manualSlot = null
         // Plan initial path (full path first, known-free frontier subgoal as fallback)
         val outcome = planWithFrontierFallback(worldModel, goal)
         val plannedPath = outcome.path
@@ -244,8 +249,17 @@ class AutonomousNavigator(
 
     /** A command from before or during a stop must never drive the rover after it. */
     private fun dropManualCommand() {
-        if (manualSlot?.expiresAtMs != null) heldThroughEstop = true
+        manualSlot?.let { slot -> slot.expiresAtMs?.let { holdThroughEstop(slot.command, it) } }
         manualSlot = null
+    }
+
+    /**
+     * A button held during an E-stop has to be let go first. The app tells when that happens. The
+     * backend may not, so there a gap longer than [REMOTE_HOLD_MS] counts as letting go.
+     */
+    private fun holdThroughEstop(command: MotionCommand, untilMs: Long) {
+        heldThroughEstop = true
+        heldUntilMs = if (command.source == REMOTE_MANUAL) untilMs else Long.MAX_VALUE
     }
 
     /** Drops the old teleoperation slot when leaving Manual mode. */
@@ -262,10 +276,11 @@ class AutonomousNavigator(
         if (!isMotion) {
             heldThroughEstop = false
         } else if (manualEmergencyStop || stateMachine.currentState == NavigationState.ESTOP) {
-            if (holdMs != null) heldThroughEstop = true
+            if (holdMs != null) holdThroughEstop(command, nowMs + holdMs)
             return
         } else if (holdMs != null && heldThroughEstop) {
-            return
+            if (nowMs <= heldUntilMs) return holdThroughEstop(command, nowMs + holdMs)
+            heldThroughEstop = false
         }
         manualSlot = command?.let { ManualSlot(it, if (isMotion && holdMs != null) nowMs + holdMs else null) }
     }
@@ -599,6 +614,10 @@ class AutonomousNavigator(
         const val GOAL_BLOCKED = "Goal blocked: something stands on it or too close to it. Choose another goal"
         const val WAY_BLOCKED = "Goal blocked: obstacles close every way to it. Choose another goal"
         const val SEEN_NO_WAY = "$WAITING_FOR_PERCEPTION: looked around and saw no free way to the goal. Choose another goal"
+
+        /** A motion command from the backend drives this long unless it is sent again. */
+        const val REMOTE_HOLD_MS = 1_000L
+        const val REMOTE_MANUAL = "REMOTE_MANUAL"
 
         const val ROVER_LATCH_REASON = "Rover E-STOP is on. Press Clear to release it"
 
