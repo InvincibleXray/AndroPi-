@@ -3,6 +3,9 @@ export const CONDITION_IDS = Object.freeze(['blur', 'shake', 'plainFloor', 'dark
 
 const TAU = 2 * Math.PI;
 
+/** Little, medium and strong shaking are all possible: allowed factors for `shakeAt`. */
+export const SHAKE_LIMITS = Object.freeze([0.25, 3]);
+
 /** [amplitude in degrees (metres for height), frequency in Hz, phase] at full shaking. */
 const PITCH = [[0.55, 7.3, 0], [0.35, 11.9, 1.1]];
 const ROLL = [[0.4, 6.1, 0.4], [0.25, 13.3, 2.0]];
@@ -13,10 +16,10 @@ const rate = (waves, t) => waves.reduce((s, [a, f, p]) => s + a * TAU * f * Math
 
 /**
  * How a phone on a small rover without springs rocks while it drives over tiles: not at all when it
- * stands, fully from 0.2 m/s or 1.5 rad/s on. Pitch is positive looking down, roll positive to the right.
+ * stands, fully from 0.2 m/s or 1.5 rad/s on, times `strength`. How much a real one rocks is not known. Pitch is positive looking down, roll positive to the right.
  */
-export function shakeAt(tMs, v, w) {
-  const s = Math.min(1, Math.abs(v) / 0.2 + Math.abs(w) / 1.5);
+export function shakeAt(tMs, v, w, strength = 1) {
+  const s = strength * Math.min(1, Math.abs(v) / 0.2 + Math.abs(w) / 1.5);
   const t = tMs / 1000;
   return {
     pitchDeg: s * sum(PITCH, t),

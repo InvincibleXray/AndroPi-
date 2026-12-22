@@ -170,6 +170,8 @@ export function createCameraLink({ getRun, getGyro, isBlocked, onConnect, onDisc
       gyro_yaw_deg: snap.pose.theta * RAD_TO_DEG,
       pitch_deg: snap.cam?.pitchDeg ?? 0,
       roll_deg: snap.cam?.rollDeg ?? 0,
+      pitch_rate_dps: snap.cam?.pitchRateDps ?? 0,
+      roll_rate_dps: snap.cam?.rollRateDps ?? 0,
       fwd_accel_mps2: snap.fwdAccel,
       lat_accel_mps2: snap.v * snap.w,
     };

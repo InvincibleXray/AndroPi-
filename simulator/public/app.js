@@ -58,6 +58,7 @@ const els = {
   conditionList: document.getElementById('condition-list'),
   mountHeight: document.getElementById('mount-height'),
   mountTilt: document.getElementById('mount-tilt'),
+  shakeStrength: document.getElementById('shake-strength'),
   sensorList: document.getElementById('sensor-list'),
   cmdList: document.getElementById('cmd-list'),
 };
@@ -117,6 +118,10 @@ for (const input of [els.mountHeight, els.mountTilt]) {
     sendAction({ action: 'mount', heightM: els.mountHeight.valueAsNumber / 100, pitchDeg: els.mountTilt.valueAsNumber }, 'Camera position');
   });
 }
+
+els.shakeStrength.addEventListener('change', () => {
+  sendAction({ action: 'shakeStrength', value: Number(els.shakeStrength.value) }, 'Shaking strength');
+});
 
 // Build static sensor rows once so focus stays intact during 20 Hz updates
 const sensorRows = new Map();
@@ -409,6 +414,7 @@ function renderSnapshot(snap) {
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
 
+  if (snap.shakeStrength && document.activeElement !== els.shakeStrength) els.shakeStrength.value = String(snap.shakeStrength);
   if (snap.mount) {
     if (document.activeElement !== els.mountHeight) els.mountHeight.value = Math.round(snap.mount.heightM * 100);
     if (document.activeElement !== els.mountTilt) els.mountTilt.value = snap.mount.pitchDeg;

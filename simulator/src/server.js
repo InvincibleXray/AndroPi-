@@ -255,6 +255,11 @@ export async function startServer({
         recordSnapshot();
         return done;
       }
+      case 'shakeStrength': {
+        const done = simulator.setShakeStrength(body.value);
+        recordSnapshot();
+        return done;
+      }
       case 'mount': {
         const done = simulator.setMount(body.heightM, body.pitchDeg);
         recordSnapshot();

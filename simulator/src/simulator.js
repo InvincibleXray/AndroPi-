@@ -1,6 +1,6 @@
 import { buildBelief, parseBelief } from './belief.js';
 import { CAM_HEIGHT_M, MOUNT_LIMITS, MOUNT_PITCH_DEG } from './cameraLink.js';
-import { CONDITION_IDS, Person, shakeAt, STILL } from './conditions.js';
+import { CONDITION_IDS, Person, SHAKE_LIMITS, shakeAt, STILL } from './conditions.js';
 import { FirmwareSim } from './firmware.js';
 import { hitsObstacle, RoverPhysics, ROBOT } from './physics.js';
 import { createWorld } from './world.js';
@@ -46,6 +46,7 @@ export class Simulator {
     this._faults = { us_front: false, tof_front: false, enc: false, imu_ext: false };
     this._conditions = Object.fromEntries(CONDITION_IDS.map((id) => [id, false]));
     this._mount = { heightM: CAM_HEIGHT_M, pitchDeg: MOUNT_PITCH_DEG };
+    this._shakeStrength = 1;
     this._person = null;
     this._commands = [];
     this._cmdBuffer = '';
@@ -281,6 +282,13 @@ export class Simulator {
     return true;
   }
 
+  /** How much the condition "shake" rocks the phone; 1 = about one degree at most. */
+  setShakeStrength(strength) {
+    if (!Number.isFinite(strength) || strength < SHAKE_LIMITS[0] || strength > SHAKE_LIMITS[1]) return false;
+    this._shakeStrength = strength;
+    return true;
+  }
+
   dropBox() {
     const s = DROPPED_BOX_SIZE;
     const half = s / 2;
@@ -363,7 +371,8 @@ export class Simulator {
       link: { ...this._link },
       faults: { ...this._faults },
       conditions: { ...this._conditions },
-      cam: this._conditions.shake ? shakeAt(Math.trunc(this.now), this.physics.v, this.physics.w) : STILL,
+      cam: this._conditions.shake ? shakeAt(Math.trunc(this.now), this.physics.v, this.physics.w, this._shakeStrength) : STILL,
+      shakeStrength: this._shakeStrength,
       mount: { ...this._mount },
       personWalking: Boolean(this._person?.walking),
       commands: this._commands.map((c) => ({ ...c })),

@@ -41,17 +41,19 @@ Uske baad browser me ye kholiye: `http://localhost:8090`
 - **Autonomous**: app mein **Start** dabayein, phir Drive > **Autonomous** aur goal chunein. PC page par solid robot = sach, orange = app ka andaza; **App's view** mein galti cm mein dikhti hai. Goal kisi cheez se kam se kam ~25 cm door chunein. Aakhri naap: `reports/SMOOTH_DRIVE_2026-12-20.md`.
 - **Hard conditions**: saaf kamra asli kamre se aasaan hai. Page par ye ON karke dekhein (ek ya kai saath; Reset ke baad bhi ON rehte hain):
   - **Motion blur**: chalte aur mudte waqt tasveer dhundhli.
-  - **Shaking camera**: chalte waqt phone ~1° tak hilta hai; jhukaav phone ko bhi bataya jaata hai.
+  - **Shaking camera**: chalte waqt phone ~1° tak hilta aur 1.5 mm uchhalta hai. Jhukaav phone ko bataya jaata hai, uchhalna nahi. **Shaking strength** se halka (0.5x), medium ya tez (2x) chunein.
   - **Plain floor**: ek rang ka farsh, bina tile ke.
   - **Dark room**: kam roshni, daanedaar tasveer; dhundhlapan bhi dugna.
   - **Walking person**: raaste ke aar-paar chalta hai aur rover ke saamne ruk jaata hai. Takkar sirf rover ki galti se ho sakti hai.
+  - **BO motors**: saste gear motor. Ek pahiya 10% tez, kam power par motor shuru hi nahi hoti, speed kam (~0.6 m/s). App mein **Settings > Autonomous min PWM** ko ~75 rakhein, warna Autonomous mein rover hilega hi nahi.
+- **Camera height / Tilt down**: phone kitna ooncha (8–50 cm) aur kitna neeche jhuka (−10° se 30°) hai. App ko ye khud pata chal jaata hai; asli robot par app ki Settings mein bharna hota hai.
 - **Break (sensor)**: `us_front`, `tof_front`, `enc`, ya `imu_ext` ka fault toggle karke dekhein.
 
 ## Kya sabit NAHI hota
-- Asli motors, wheel slip, battery drop, aur asli camera yahan simulate nahi hote.
+- Asli motors (BO motor ka model bhi vendor ke numbers + andaaza hai), wheel slip, battery drop, aur asli camera yahan simulate nahi hote.
 - Simulator me sab pass hona hardware validation **nahi** hai.
 - Simulator mode mein Manual drive ke liye app phone ka camera aur jhukaav nahi dekhti (phone robot par nahi hota), isliye real rover par camera wali rok Manual mein test nahi hoti. Autonomous mein saari camera checks chalti hain, simulator ke camera par.
-- Hard conditions andaaze se banaye hain, asli phone se naapkar nahi. Gyro hamesha bilkul saaf hai; asli phone mein drift hota hai. YOLO yahan test nahi hota.
+- Hard conditions andaaze se banaye hain, asli phone se naapkar nahi. Gyro hamesha bilkul saaf hai aur tasveer ke samay se bilkul milta hai; asli phone mein drift aur kuch ms ka farak hota hai. YOLO yahan test nahi hota.
 
 ## Common problems
 - **Connected dikhta hai par rover nahi chalta**: app ki Drive screen par "Rover is held" mein wajah likhi hoti hai. E-STOP laga ho to **Clear E-STOP** dabayein.

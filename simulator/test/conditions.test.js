@@ -48,6 +48,15 @@ test('the phone rocks only while the rover moves, by about a degree at most', ()
   assert.ok(Math.abs((b.pitchDeg - a.pitchDeg) / 0.001 - a.pitchRateDps) < 2);
 });
 
+test('shaking has a strength', () => {
+  assert.ok(Math.abs(shakeAt(1000, 0.3, 0, 2).pitchDeg - 2 * shakeAt(1000, 0.3, 0).pitchDeg) < 1e-9);
+  const s = new Simulator();
+  assert.equal(s.snapshot().shakeStrength, 1);
+  assert.equal(s.setShakeStrength(2), true);
+  for (const bad of [0, 9, NaN, '1', undefined]) assert.equal(s.setShakeStrength(bad), false);
+  assert.equal(s.snapshot().shakeStrength, 2);
+});
+
 test('BO motors: no slow start, one wheel faster, slower than ideal ones', () => {
   const drive = (dutyL, dutyR, seconds, p = new RoverPhysics(createWorld())) => {
     p.boMotors = true;
