@@ -16,6 +16,7 @@ import io.github.invinciblexray.andropi.fusion.VisualFreeSpaceEvidence
 import io.github.invinciblexray.andropi.localization.GroundPlaneOdometry
 import io.github.invinciblexray.andropi.perception.DistanceEstimator
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * Production-ready lightweight Camera + IMU Visual-Inertial Geometric Vision Pipeline.
@@ -59,11 +60,12 @@ class GeometricVisionPipeline(
     private var previousFrame: CameraFrame? = null
     private var previousSmall: SmallImage? = null
     private var lastYawRate = 0f
+    private var rockingUntilNs = 0L
     private var previousPoints: List<FeaturePoint> = emptyList()
 
-    /** Turn between two picture times (rad, left positive) from all gyro samples, null = unknown. */
+    /** Turn of the camera between two picture times from all gyro samples, null = unknown. */
     @Volatile
-    var gyroTurnProvider: ((fromNs: Long, toNs: Long) -> Double?)? = null
+    var gyroTurnProvider: ((fromNs: Long, toNs: Long) -> CameraTurn?)? = null
 
     /** Callback for detailed geometric and visual-inertial diagnostics. */
     var onGeometricResult: ((GeometricVisionResult) -> Unit)? = null
@@ -194,15 +196,22 @@ class GeometricVisionPipeline(
         val stepSec = ((frame.timestampNs - prev.timestampNs) / 1e9f).coerceIn(0f, 0.5f)
         val focal = geoNow?.focalPxX(frame.width) ?: 550f
         // Exact turn between the two pictures; without it the mean of two rate readings has to do.
-        val gyroTurnRad = if (freshGyro) gyroTurnProvider?.invoke(prev.timestampNs, frame.timestampNs)?.toFloat() else null
-        val yawFlow = YawFlow(gyroTurnRad ?: ((yawRateNow + lastYawRate) / 2f * stepSec), focal, frame.width / 2f, frame.height / 2f)
+        val gyroTurn = if (freshGyro) gyroTurnProvider?.invoke(prev.timestampNs, frame.timestampNs) else null
+        val gyroFlow = TurnFlow(
+            yawRad = gyroTurn?.yawRad?.toFloat() ?: ((yawRateNow + lastYawRate) / 2f * stepSec),
+            f = focal, cx = frame.width / 2f, cy = frame.height / 2f,
+            pitchRad = gyroTurn?.pitchRad?.toFloat() ?: 0f, rollRad = gyroTurn?.rollRad?.toFloat() ?: 0f,
+        )
+        // Taking the turn out of the flow leaves both pictures as seen in the direction of the first one.
+        val imuAtPrevious = if (gyroTurn == null) imuReading
+            else imuReading?.copy(pitchDeg = imuReading.pitchDeg - Math.toDegrees(gyroTurn.pitchRad).toFloat())
         lastYawRate = yawRateNow
         val smallPrev = previousSmall ?: SmallImage.of(prev)
         val smallNow = SmallImage.of(frame)
         previousSmall = smallNow
         val rawVectors = if (tracker is LucasKanadeOpticalFlow && smallPrev != null && smallNow != null) {
             tracker.trackFrom(prev, frame, currentPointsToTrack) { p ->
-                SmallImage.coarse(smallPrev, smallNow, p.x, p.y, yawFlow.dx(p.x), yawFlow.dy(p.x, p.y))
+                SmallImage.coarse(smallPrev, smallNow, p.x, p.y, gyroFlow.dx(p.x, p.y), gyroFlow.dy(p.x, p.y))
             }
         } else tracker.track(prev, frame, currentPointsToTrack)
 
@@ -212,7 +221,17 @@ class GeometricVisionPipeline(
 
         // Step 3: RANSAC geometric flow consensus filtering
         val horizonY = frame.height / 2f - (geoNow?.let { it.focalPxY(frame.height) * kotlin.math.tan(Math.toRadians(it.mountPitchDeg.toDouble())).toFloat() } ?: 0f)
-        val ransacResult = if (freshGyro) EgoFlowFilter.filter(validVectors, yawFlow, frame.width / 2f, horizonY)
+        // The floor itself tells what the gyro cannot, but only a phone that rocks is asked for it.
+        if (gyroTurn != null && max(abs(gyroTurn.pitchRad), abs(gyroTurn.rollRad)) > ROCKING_RAD) rockingUntilNs = frame.timestampNs + ROCKING_HOLD_NS
+        val shake = if (geoNow == null || !geoNow.isCalibrated || gyroTurn == null || frame.timestampNs > rockingUntilNs) null else FloorShake.fit(
+            validVectors, gyroFlow, Math.toRadians(DistanceEstimator.effectiveCameraPitchDeg(geoNow.mountPitchDeg, imuAtPrevious).toDouble()).toFloat(),
+            geoNow.heightM, geoNow.focalPxY(frame.height),
+        )
+        val turnFlow = if (shake == null) gyroFlow else TurnFlow(
+            gyroFlow.yawRad + shake.yawRad, focal, gyroFlow.cx, gyroFlow.cy, gyroFlow.pitchRad + shake.pitchRad, gyroFlow.rollRad + shake.rollRad,
+        )
+        val shakenFoe = shake?.foe()
+        val ransacResult = if (freshGyro) EgoFlowFilter.filter(validVectors, turnFlow, shakenFoe?.first ?: (frame.width / 2f), shakenFoe?.second ?: horizonY)
             else ransacFilter.filter(validVectors)
         val inlierVectors = ransacResult.inliers
 
@@ -245,8 +264,10 @@ class GeometricVisionPipeline(
             imageHeight = frame.height,
         )
         val motionVectors = if (!freshGyro) compensatedFlow.compensatedVectors else inlierVectors.map { v ->
-            v.copy(currX = v.currX - yawFlow.dx(v.prevX), currY = v.currY - yawFlow.dy(v.prevX, v.prevY))
+            v.copy(currX = v.currX - turnFlow.dx(v.prevX, v.prevY), currY = v.currY - turnFlow.dy(v.prevX, v.prevY))
         }
+
+        val floorVectors = if (shake == null) motionVectors else motionVectors.map(shake::level)
 
         // Step 6: Camera / IMU Consistency check
         val consistency = consistencyChecker.check(
@@ -262,7 +283,8 @@ class GeometricVisionPipeline(
         val rawFoe = foeEstimator.estimate(motionVectors, frame.width, frame.height)
         val foeDampingFactor = compensatedFlow.confidenceMultiplier *
             (if (consistency.state == VisualImuConsistency.CONFLICTING) 0.5f else 1.0f)
-        val foe = rawFoe.copy(confidence = (rawFoe.confidence * foeDampingFactor).coerceIn(0.0f, 1.0f))
+        val foe = (if (shakenFoe == null) rawFoe else rawFoe.copy(x = shakenFoe.first, y = shakenFoe.second))
+            .copy(confidence = (rawFoe.confidence * foeDampingFactor).coerceIn(0.0f, 1.0f))
 
         // Step 9: Estimate Visual-Inertial Motion State
         val motionEstimate = motionEstimator.estimate(
@@ -300,12 +322,12 @@ class GeometricVisionPipeline(
                 geometryTrust.trustLevel == GeometryTrustLevel.UNTRUSTED
             ) return@run null
             val odometry = GroundPlaneOdometry.estimate(
-                vectors = motionVectors,
+                vectors = floorVectors,
                 geometry = geometry,
                 // Same pitch rule as DistanceEstimator: with an un-levelled IMU the IMU pitch is
                 // absolute and already contains the mount tilt (avoid double counting).
                 imuPitchDeg = if (isFreshImu) {
-                    DistanceEstimator.effectiveCameraPitchDeg(geometry.mountPitchDeg, imuReading) - geometry.mountPitchDeg
+                    DistanceEstimator.effectiveCameraPitchDeg(geometry.mountPitchDeg, imuAtPrevious) - geometry.mountPitchDeg
                 } else null,
                 imageWidth = frame.width,
                 imageHeight = frame.height,
@@ -477,15 +499,15 @@ class GeometricVisionPipeline(
         val localPose = localizer?.update(
             ransacResult = ransacResult,
             foe = foe,
-            compensatedFlow = compensatedFlow.copy(compensatedVectors = motionVectors),
-            gyroTurnRad = gyroTurnRad,
+            compensatedFlow = compensatedFlow.copy(compensatedVectors = floorVectors),
+            gyroTurnRad = gyroTurn?.headingRad(DistanceEstimator.effectiveCameraPitchDeg(cameraGeometry?.mountPitchDeg ?: 0f, imuReading))?.toFloat(),
             motionState = motionEstimate.motionState,
             geometryTrust = geometryTrust.trustLevel,
             imageWidth = frame.width,
             imageHeight = frame.height,
             dtSec = dtSec,
             timestampNs = frame.timestampNs,
-            imuReading = if (isFreshImu) imuReading else null,
+            imuReading = if (isFreshImu) imuAtPrevious else null,
             isFreshImu = isFreshImu,
             frame = frame,
             keyframes = spatialMapper?.spatialMap?.storedKeyframes ?: emptyList(),
@@ -601,6 +623,7 @@ class GeometricVisionPipeline(
         previousFrame = null
         previousSmall = null
         lastYawRate = 0f
+        rockingUntilNs = 0L
         previousPoints = emptyList()
         lastMeasuredForwardSpeedMps = null
         motionEstimator.reset()
@@ -667,6 +690,9 @@ class GeometricVisionPipeline(
 
     private companion object {
         const val PHONE_UPRIGHT = "The phone is upright. Mount it sideways (landscape)."
+        /** A rocking phone turns more than this (0.1 degrees) between two pictures. */
+        const val ROCKING_RAD = 0.0017
+        const val ROCKING_HOLD_NS = 500_000_000L
         const val FLOOR_TOLERANCE = 0.8
         const val MIN_OBSTACLE_HEIGHT_M = 0.03
         const val MAX_OBSTACLE_HEIGHT_M = 0.60

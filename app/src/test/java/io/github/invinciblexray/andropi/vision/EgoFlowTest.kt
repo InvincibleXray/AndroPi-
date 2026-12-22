@@ -15,7 +15,7 @@ class EgoFlowTest {
     private val w = 640
     private val h = 480
     private val f = 474f
-    private fun yawFlow(yawDeg: Float) = YawFlow(Math.toRadians(yawDeg.toDouble()).toFloat(), f, w / 2f, h / 2f)
+    private fun yawFlow(yawDeg: Float) = TurnFlow(Math.toRadians(yawDeg.toDouble()).toFloat(), f, w / 2f, h / 2f)
 
     /** Picture motion of points at many distances while driving [forwardM] and turning left [yawDeg]. */
     private fun scene(forwardM: Float, yawDeg: Float): List<FlowVector> {
@@ -25,7 +25,7 @@ class EgoFlowTest {
             val y = 60f + (i / 8) * 85f
             val distance = 0.6f + (i % 5) * 0.9f
             val k = forwardM / distance
-            FlowVector(x, y, x + (x - w / 2f) * k + yaw.dx(x), y + (y - h / 2f) * k + yaw.dy(x, y), confidence = 0.9f)
+            FlowVector(x, y, x + (x - w / 2f) * k + yaw.dx(x, y), y + (y - h / 2f) * k + yaw.dy(x, y), confidence = 0.9f)
         }
     }
 
@@ -53,6 +53,29 @@ class EgoFlowTest {
         }
         buffer.flip()
         return CameraFrame(sequenceNumber = 1, timestampNs = 1, width = w, height = h, yBuffer = buffer)
+    }
+
+    @Test
+    fun aRockingPhone_isTakenOutOfThePictureMotion() {
+        // Exact: turn the direction of a point, about the axes of the camera, and look where it lands.
+        val turn = CameraTurn(yawRad = 0.012, pitchRad = -0.015, rollRad = 0.02)
+        val flow = TurnFlow(turn.yawRad.toFloat(), f, w / 2f, h / 2f, turn.pitchRad.toFloat(), turn.rollRad.toFloat())
+        for (x in listOf(80f, 320f, 560f)) for (y in listOf(60f, 240f, 420f)) {
+            // right, down, ahead
+            val p = doubleArrayOf((x - w / 2.0) / f, (y - h / 2.0) / f, 1.0)
+            // Camera left = scene right; camera down = scene up; camera leans right = scene leans left.
+            val a = doubleArrayOf(p[0] + turn.yawRad * p[2] + turn.rollRad * p[1], p[1] - turn.pitchRad * p[2] - turn.rollRad * p[0], p[2] - turn.yawRad * p[0] + turn.pitchRad * p[1])
+            assertEquals(w / 2.0 + f * a[0] / a[2] - x, flow.dx(x, y).toDouble(), 0.35)
+            assertEquals(h / 2.0 + f * a[1] / a[2] - y, flow.dy(x, y).toDouble(), 0.35)
+        }
+    }
+
+    @Test
+    fun headingOfATiltedCamera_isTheTurnOnTheFloor() {
+        val floorTurn = 0.1
+        val tilt = Math.toRadians(20.0)
+        val seen = CameraTurn(floorTurn * cos(tilt), 0.0, -floorTurn * sin(tilt))
+        assertEquals(floorTurn, seen.headingRad(20f), 1e-9)
     }
 
     @Test

@@ -8,6 +8,7 @@ import io.github.invinciblexray.andropi.localization.VisualInertialLocalizer
 import io.github.invinciblexray.andropi.mapping.LocalSpatialMapper
 import io.github.invinciblexray.andropi.vision.GeometricVisionPipeline
 import io.github.invinciblexray.andropi.vision.GeometricVisionResult
+import io.github.invinciblexray.andropi.vision.CameraTurn
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -66,7 +67,7 @@ class FlightRecorderTest {
             var result: GeometricVisionResult? = null
             val lens = CameraGeometry(0.20f, 0f, 56.1f, 43.6f, isCalibrated = true)
             pipeline.cameraGeometryProvider = { tap.camera(lens) }
-            pipeline.gyroTurnProvider = { from, to -> tap.turn(from, to, (to - from) * 1e-9 * 0.02) }
+            pipeline.gyroTurnProvider = { from, to -> tap.turn(from, to, CameraTurn((to - from) * 1e-9 * 0.02, 0.001, -0.002)) }
             pipeline.commandedMotionProvider = { tap.command(CommandedMotion(0.2f, 0f, false, System.currentTimeMillis() - 40)) }
             pipeline.onGeometricResult = { result = it }
             assertTrue(rec.start("test", "pc", simulated = false))
@@ -79,7 +80,7 @@ class FlightRecorderTest {
                 tap.begin()
                 pipeline.processFrame(frame, imu)
                 tap.end(frame, jpegIsSource = false, imu, result, localizer.localPoseFlow.value, pipeline.lastMeasuredForwardSpeedMps)
-                Thread.sleep(15)
+                Thread.sleep(40) // a busy PC needs the time to pack the picture
             }
             rec.stop()
             assertTrue(rec.awaitSaved())

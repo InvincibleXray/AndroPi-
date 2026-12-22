@@ -5,6 +5,8 @@ package io.github.invinciblexray.andropi.sensors
  * known exactly, also when pictures are skipped or the turn rate changes between them. One rate
  * reading per picture is not enough for that: a short turn between two pictures would be lost.
  *
+ * Written for the heading; the rocking about the other two axes is added up the same way.
+ *
  * Times are sensor times (elapsedRealtimeNanos base). Thread-safe.
  */
 class GyroYawTrack {

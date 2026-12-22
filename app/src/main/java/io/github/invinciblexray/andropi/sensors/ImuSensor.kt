@@ -84,12 +84,17 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
 
   /** Every gyro sample goes in here, on its own thread, so that a busy screen loses none. */
   private val yawTrack = GyroYawTrack()
+  private val pitchTrack = GyroYawTrack()
+  private val rollTrack = GyroYawTrack()
   private var gyroThread: android.os.HandlerThread? = null
   private val gyroListener = object : SensorEventListener {
     override fun onSensorChanged(event: SensorEvent) {
       val g = floatArrayOf(event.values[0], event.values[1], event.values[2])
       gyro = g
-      yawTrack.add(event.timestamp, bodyRates(g).first.toDouble())
+      val (yaw, pitch, roll) = bodyRates(g)
+      yawTrack.add(event.timestamp, yaw.toDouble())
+      pitchTrack.add(event.timestamp, pitch.toDouble())
+      rollTrack.add(event.timestamp, roll.toDouble())
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -102,6 +107,14 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
 
   /** Turn of the rover between two camera pictures (rad, left positive), or null when unknown. */
   fun turnBetween(fromNs: Long, toNs: Long): Double? = yawTrack.turnBetween(fromNs, toNs)
+
+  /** Turn of the camera between two pictures about all three axes: it also rocks with the rover. */
+  fun cameraTurnBetween(fromNs: Long, toNs: Long): io.github.invinciblexray.andropi.vision.CameraTurn? {
+    val yaw = yawTrack.turnBetween(fromNs, toNs) ?: return null
+    return io.github.invinciblexray.andropi.vision.CameraTurn(
+      yaw, pitchTrack.turnBetween(fromNs, toNs) ?: 0.0, rollTrack.turnBetween(fromNs, toNs) ?: 0.0,
+    )
+  }
 
   /** Turn of the rover from a camera picture until now (rad, left positive), or null when unknown. */
   fun turnSince(fromNs: Long): Double? = yawTrack.turnSince(fromNs, android.os.SystemClock.elapsedRealtimeNanos())
@@ -152,6 +165,25 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
     rollOffsetDeg = rollDeg
   }
 
+  private val pitchFilter = TiltFilter()
+  private val rollFilter = TiltFilter()
+  private var lastTiltNs = 0L
+  @Volatile private var tilt = 0f to 0f
+
+  /** Pitch and roll without the shaking of the motors, see [TiltFilter]. */
+  private fun updateTilt(timestampNs: Long) {
+    val (pitch, roll) = computeOrientationAngles()
+    // Only for the landscape mount are the gyro axes known to belong to these two angles.
+    val turn = if (abs(rawAx) > 5.0f && lastTiltNs > 0L) cameraTurnBetween(lastTiltNs, timestampNs) else null
+    lastTiltNs = timestampNs
+    val newPitch = pitchFilter.update(timestampNs, pitch, turn?.let { Math.toDegrees(it.pitchRad).toFloat() })
+    // Turning on the spot with the camera looking down also turns about its line of sight; that is no roll.
+    val newRoll = rollFilter.update(timestampNs, roll, turn?.let {
+      Math.toDegrees(it.rollRad + it.yawRad * kotlin.math.tan(Math.toRadians(newPitch.toDouble()))).toFloat()
+    })
+    tilt = newPitch to newRoll
+  }
+
   private fun computeOrientationAngles(): Pair<Float, Float> {
     // Physical gravity detection: on a phone, gravity acts along the short edge (X)
     // ONLY when the device is mounted or held in landscape orientation.
@@ -186,7 +218,7 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
    */
   override fun calibrateLevel(): Pair<Float, Float>? {
     if (!haveAccelSample) return null
-    val (rawPitch, rawRoll) = computeOrientationAngles()
+    val (rawPitch, rawRoll) = tilt
     pitchOffsetDeg = rawPitch
     rollOffsetDeg = rawRoll
     publish()
@@ -215,6 +247,11 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
     gyroThread?.quitSafely()
     gyroThread = null
     yawTrack.clear()
+    pitchTrack.clear()
+    rollTrack.clear()
+    pitchFilter.clear()
+    rollFilter.clear()
+    lastTiltNs = 0L
     phoneTurn.clear()
     haveAccelSample = false
     gravityLpPrimed = false
@@ -257,6 +294,7 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
         phoneTurn.add(rawAx, rawAy, e.timestamp)
         accelValues = floatArrayOf(rawAx, rawAy, rawAz)
         haveAccelSample = true
+        updateTilt(e.timestamp)
         if (linearAccel == null) {
           // alpha ≈ 0.8 — standard gravity low-pass from the SensorEvent documentation.
           if (!gravityLpPrimed) {
@@ -343,7 +381,7 @@ class ImuSensor(private val context: Context) : SensorEventListener, ImuProvider
 
   private fun publish() {
     if (!haveAccelSample) return
-    val (rawPitch, rawRoll) = computeOrientationAngles()
+    val (rawPitch, rawRoll) = tilt
     val pitch = Units.applyOffset(rawPitch, pitchOffsetDeg)
     val roll = Units.applyOffset(rawRoll, rollOffsetDeg)
 

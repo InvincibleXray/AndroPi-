@@ -31,7 +31,7 @@ class FlightReplay {
         var result: GeometricVisionResult? = null
         pipeline.cameraGeometryProvider = { now?.camera?.toGeometry() }
         pipeline.commandedMotionProvider = { now?.command?.toMotion(System.currentTimeMillis()) }
-        pipeline.gyroTurnProvider = { from, to -> now?.turns?.firstOrNull { it.fromNs == from && it.toNs == to }?.rad }
+        pipeline.gyroTurnProvider = { from, to -> now?.turns?.firstOrNull { it.fromNs == from && it.toNs == to }?.toTurn() }
         pipeline.onGeometricResult = { result = it }
         FlightFormat.read(input) { entry, jpeg ->
             when (entry.type) {

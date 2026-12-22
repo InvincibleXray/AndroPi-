@@ -10,6 +10,7 @@ import io.github.invinciblexray.andropi.core.model.PhoneSensorState
 import io.github.invinciblexray.andropi.core.model.SensorStatus
 import io.github.invinciblexray.andropi.sensors.VisibilityEstimator
 import io.github.invinciblexray.andropi.sensors.VisibilityResult
+import io.github.invinciblexray.andropi.vision.CameraTurn
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -140,6 +141,24 @@ class SimCamera(
         to.second - from.second
     }
 
+    // How the rover rocked at those pictures: (timestampNs, pitch down, roll right) in degrees.
+    private val rocking = ArrayDeque<Triple<Long, Float, Float>>()
+
+    /** What a phone's gyro says about the camera between two pictures, or null. */
+    fun cameraTurnBetween(fromNs: Long, toNs: Long): CameraTurn? {
+        val yaw = turnBetween(fromNs, toNs) ?: return null
+        val (from, to) = synchronized(headings) {
+            (rocking.firstOrNull { it.first == fromNs } ?: return null) to (rocking.firstOrNull { it.first == toNs } ?: return null)
+        }
+        // A camera that looks down also leans over a little when the rover turns.
+        val tilt = Math.toRadians((geometry?.mountPitchDeg ?: 0f).toDouble())
+        return CameraTurn(
+            yawRad = yaw * kotlin.math.cos(tilt),
+            pitchRad = Math.toRadians((to.second - from.second).toDouble()),
+            rollRad = Math.toRadians((to.third - from.third).toDouble()) - yaw * kotlin.math.sin(tilt),
+        )
+    }
+
     @Volatile private var lastGyro: SimGyro? = null
     @Volatile private var lastGyroAtNs = 0L
 
@@ -184,7 +203,7 @@ class SimCamera(
             onRestart()
             originTMs = frame.tMs
             recentTMs.clear()
-            synchronized(headings) { headings.clear() }
+            synchronized(headings) { headings.clear(); rocking.clear() }
             lastVisibilityTMs = 0L
             run = frame.run
         }
@@ -207,8 +226,8 @@ class SimCamera(
             // the tilt of the mount is not in it.
             pitchOffsetDeg = frame.mountPitchDeg,
             rollDeg = frame.rollDeg,
-            gyroX = 0f,
-            gyroY = 0f,
+            gyroX = Math.toRadians(frame.pitchRateDps.toDouble()).toFloat(),
+            gyroY = Math.toRadians(frame.rollRateDps.toDouble()).toFloat(),
             gyroZ = Math.toRadians(frame.yawRateDps.toDouble()).toFloat(),
             yawRateDps = frame.yawRateDps,
             timestamp = now,
@@ -218,6 +237,8 @@ class SimCamera(
             synchronized(headings) {
                 headings.addLast(timestampNs to Math.toRadians(deg))
                 while (headings.size > 4) headings.removeFirst()
+                rocking.addLast(Triple(timestampNs, frame.pitchDeg, frame.rollDeg))
+                while (rocking.size > 4) rocking.removeFirst()
             }
         }
         var visibility = _state.value.visibility

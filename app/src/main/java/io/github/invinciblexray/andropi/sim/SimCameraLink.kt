@@ -45,6 +45,9 @@ class SimFrame(
     val lateralAccelMps2: Float,
     /** Every gyro sample added up since the start of this run, left positive; null from an older simulator. */
     val gyroYawDeg: Double?,
+    /** Rocking of the phone; 0 from an older simulator. */
+    val pitchRateDps: Float,
+    val rollRateDps: Float,
     val jpeg: ByteArray,
 )
 
@@ -98,6 +101,8 @@ internal object SimFrameCodec {
             cameraHeightM = number("cam_height_m"), mountPitchDeg = number("mount_pitch_deg"),
             yawRateDps = number("yaw_rate_dps"), pitchDeg = number("pitch_deg"), rollDeg = number("roll_deg"),
             forwardAccelMps2 = number("fwd_accel_mps2"), lateralAccelMps2 = number("lat_accel_mps2"),
+            pitchRateDps = value("pitch_rate_dps")?.floatOrNull?.takeIf { it.isFinite() } ?: 0f,
+            rollRateDps = value("roll_rate_dps")?.floatOrNull?.takeIf { it.isFinite() } ?: 0f,
             gyroYawDeg = value("gyro_yaw_deg")?.doubleOrNull?.takeIf { it.isFinite() },
             jpeg = jpeg,
         )

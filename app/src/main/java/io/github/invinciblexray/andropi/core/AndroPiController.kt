@@ -432,7 +432,7 @@ class AndroPiController(private val appContext: Context) {
       flightTap.camera(if (visionSimulated) simCamera.geometry else currentCameraGeometry())
     }
     geometricVisionPipeline.gyroTurnProvider = { from, to ->
-      flightTap.turn(from, to, if (visionSimulated) simCamera.turnBetween(from, to) else imu.turnBetween(from, to))
+      flightTap.turn(from, to, if (visionSimulated) simCamera.cameraTurnBetween(from, to) else imu.cameraTurnBetween(from, to))
     }
     geometricVisionPipeline.commandedMotionProvider = { flightTap.command(commandSender.lastSentMotion) }
 

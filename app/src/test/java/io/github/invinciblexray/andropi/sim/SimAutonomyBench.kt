@@ -1,6 +1,7 @@
 package io.github.invinciblexray.andropi.sim
 
 import io.github.invinciblexray.andropi.control.safety.SafetyController
+import io.github.invinciblexray.andropi.core.ImuReading
 import io.github.invinciblexray.andropi.core.model.MotionCommand
 import io.github.invinciblexray.andropi.esp32.transport.WifiTransport
 import io.github.invinciblexray.andropi.localization.VisualInertialLocalizer
@@ -14,6 +15,7 @@ import io.github.invinciblexray.andropi.nav.transport.RoverCommandSender
 import io.github.invinciblexray.andropi.robot.transport.RoverTransportManager
 import io.github.invinciblexray.andropi.robot.transport.TransportType
 import io.github.invinciblexray.andropi.transport.FakeMediumTransport
+import io.github.invinciblexray.andropi.vision.CameraTurn
 import io.github.invinciblexray.andropi.vision.GeometricVisionPipeline
 import io.github.invinciblexray.andropi.vision.GeometricVisionResult
 import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
@@ -72,10 +74,24 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
     val pipeline = GeometricVisionPipeline(localizer = localizer, spatialMapper = mapper)
     @Volatile var geo: GeometricVisionResult? = null
     @Volatile private var geoAtMs = 0L
+    /** A real phone does not know exactly when a picture was taken: the gyro is read this much too late. */
+    @Volatile var gyroLateMs = 0.0
+    private val rates = object : LinkedHashMap<Long, ImuReading>() {
+        override fun removeEldestEntry(eldest: Map.Entry<Long, ImuReading>) = size > 8
+    }
+
+    private fun gyroTurn(fromNs: Long, toNs: Long): CameraTurn? {
+        val turn = camera.cameraTurnBetween(fromNs, toNs) ?: return null
+        val a = rates[fromNs] ?: return turn
+        val b = rates[toNs] ?: return turn
+        fun late(rate: (ImuReading) -> Float?) = ((rate(b) ?: 0f) - (rate(a) ?: 0f)) * gyroLateMs / 1000
+        return CameraTurn(turn.yawRad + late { it.gyroZ }, turn.pitchRad + late { it.gyroX }, turn.rollRad + late { it.gyroY })
+    }
+
     val camera: SimCamera = SimCamera(
         scope = scope,
         decoder = desktopLuma,
-        onFrame = { f, i -> pipeline.processFrame(f, i) },
+        onFrame = { f, i -> rates[f.timestampNs] = i; pipeline.processFrame(f, i) },
         onRestart = {
             navigator.clearGoal(); pipeline.reset(); localizer.resetOrigin(); mapper.clear(); geo = null; geoAtMs = 0L
         },
@@ -85,6 +101,7 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
     init {
         pipeline.cameraGeometryProvider = { camera.geometry }
         pipeline.commandedMotionProvider = { sender.lastSentMotion }
+        pipeline.gyroTurnProvider = ::gyroTurn
         pipeline.onGeometricResult = { geo = it; geoAtMs = System.currentTimeMillis() }
     }
 
@@ -171,7 +188,7 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
 /**
  * Run with ANDROPI_SIM_BENCH=<output file>, the simulator and its page open. Measures, judges nothing.
  * A scenario can name hard conditions of the simulator first: "blur+shake/box", also where the phone
- * sits: "h12+t15/goal" is 12 cm high and tilted 15 degrees down; "p75" sets the app's min PWM. ANDROPI_SIM_CAMERA_ONLY=1
+ * sits: "h12+t15/goal" is 12 cm high and tilted 15 degrees down; "p75" sets the app's min PWM, "s50" half the shaking, "g10" a gyro 10 ms late. ANDROPI_SIM_CAMERA_ONLY=1
  * breaks the ultrasonic sensor for the whole run.
  */
 class SimAutonomyBench {
@@ -201,6 +218,8 @@ class SimAutonomyBench {
                 fun number(key: Char) = wanted.firstNotNullOfOrNull { Regex("$key(-?\\d+)").matchEntire(it)?.groupValues?.get(1)?.toDouble() }
                 rig.sender.driveMinPwm = number('p')?.toInt() ?: RoverCommandSender.NO_DRIVE_MIN_PWM
                 rig.action("""{"action":"mount","heightM":${(number('h') ?: 20.0) / 100},"pitchDeg":${number('t') ?: 0.0}}""")
+                rig.action("""{"action":"shakeStrength","value":${(number('s') ?: 100.0) / 100}}""")
+                rig.gyroLateMs = number('g') ?: 0.0
                 rig.reset()
                 for (id in CONDITIONS) if (id in wanted) rig.action("""{"action":"condition","id":"$id","value":true}""")
                 repeat(5) { rig.tick() }
@@ -224,6 +243,7 @@ class SimAutonomyBench {
             }
             for (id in CONDITIONS) rig.action("""{"action":"condition","id":"$id","value":false}""")
             rig.action("""{"action":"mount","heightM":0.2,"pitchDeg":0}""")
+            rig.action("""{"action":"shakeStrength","value":1}""")
             rig.action("""{"action":"fault","id":"us_front","value":false}""")
         } finally {
             File(file).writeText(out.toString())

@@ -5,6 +5,7 @@ import io.github.invinciblexray.andropi.core.model.CameraFrame
 import io.github.invinciblexray.andropi.core.model.CameraGeometry
 import io.github.invinciblexray.andropi.core.model.CommandedMotion
 import io.github.invinciblexray.andropi.localization.LocalPose
+import io.github.invinciblexray.andropi.vision.CameraTurn
 import io.github.invinciblexray.andropi.vision.GeometricVisionResult
 
 /**
@@ -22,7 +23,8 @@ class FlightTap(private val recorder: FlightRecorder, private val nowMs: () -> L
         command = null
     }
 
-    fun turn(fromNs: Long, toNs: Long, rad: Double?): Double? = rad.also { turns.add(FlightTurn(fromNs, toNs, it)) }
+    fun turn(fromNs: Long, toNs: Long, turn: CameraTurn?): CameraTurn? =
+        turn.also { turns.add(FlightTurn(fromNs, toNs, it?.yawRad, it?.pitchRad ?: 0.0, it?.rollRad ?: 0.0)) }
 
     fun camera(geometry: CameraGeometry?): CameraGeometry? = geometry.also { camera = it }
 

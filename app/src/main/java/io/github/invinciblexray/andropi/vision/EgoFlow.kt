@@ -7,10 +7,30 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Image motion caused by the camera turning left by [yawRad] (pinhole, exact to first order). */
-internal class YawFlow(val yawRad: Float, val f: Float, val cx: Float, val cy: Float) {
-    fun dx(x: Float): Float { val u = (x - cx) / f; return f * yawRad * (1f + u * u) }
-    fun dy(x: Float, y: Float): Float = yawRad * (x - cx) * (y - cy) / f
+/**
+ * How the camera turned between two pictures, about its own axes: to the left, looking further down,
+ * and leaning to the right (rad).
+ */
+data class CameraTurn(val yawRad: Double, val pitchRad: Double = 0.0, val rollRad: Double = 0.0) {
+    /** Turn of the rover on the floor, to the left, for a camera that looks [pitchDeg] down. */
+    fun headingRad(pitchDeg: Float): Double {
+        val p = Math.toRadians(pitchDeg.toDouble())
+        return yawRad * kotlin.math.cos(p) - rollRad * kotlin.math.sin(p)
+    }
+}
+
+/** Image motion caused by the camera turning (pinhole, exact to first order). Signs as in [CameraTurn]. */
+internal class TurnFlow(
+    val yawRad: Float, val f: Float, val cx: Float, val cy: Float, val pitchRad: Float = 0f, val rollRad: Float = 0f,
+) {
+    fun dx(x: Float, y: Float): Float {
+        val u = (x - cx) / f; val v = (y - cy) / f
+        return f * (yawRad * (1f + u * u) - pitchRad * u * v + rollRad * v)
+    }
+    fun dy(x: Float, y: Float): Float {
+        val u = (x - cx) / f; val v = (y - cy) / f
+        return f * (yawRad * u * v - pitchRad * (1f + v * v) - rollRad * u)
+    }
 }
 
 /**
@@ -21,13 +41,13 @@ internal class YawFlow(val yawRad: Float, val f: Float, val cx: Float, val cy: F
 internal object EgoFlowFilter {
     private const val STATIC_PX = 0.8f
 
-    fun filter(vectors: List<FlowVector>, yaw: YawFlow, foePriorX: Float, foePriorY: Float): RansacResult {
+    fun filter(vectors: List<FlowVector>, turn: TurnFlow, foePriorX: Float, foePriorY: Float): RansacResult {
         val n = vectors.size
         if (n < 6) {
             return RansacResult(vectors, 0, mean(vectors) { it.dx }, mean(vectors) { it.dy }, if (n > 0) 1f else 0f, 0)
         }
-        val rx = FloatArray(n) { vectors[it].dx - yaw.dx(vectors[it].prevX) }
-        val ry = FloatArray(n) { vectors[it].dy - yaw.dy(vectors[it].prevX, vectors[it].prevY) }
+        val rx = FloatArray(n) { vectors[it].dx - turn.dx(vectors[it].prevX, vectors[it].prevY) }
+        val ry = FloatArray(n) { vectors[it].dy - turn.dy(vectors[it].prevX, vectors[it].prevY) }
         var bestX = foePriorX; var bestY = foePriorY; var bestSign = 1; var best = -1
         fun consider(x: Float, y: Float) {
             for (sign in intArrayOf(1, -1)) {

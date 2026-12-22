@@ -3,6 +3,7 @@ package io.github.invinciblexray.andropi.flight
 import io.github.invinciblexray.andropi.core.ImuReading
 import io.github.invinciblexray.andropi.core.model.CameraGeometry
 import io.github.invinciblexray.andropi.core.model.CommandedMotion
+import io.github.invinciblexray.andropi.vision.CameraTurn
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
@@ -28,7 +29,14 @@ data class FlightFrame(
 )
 
 @Serializable
-data class FlightTurn(val fromNs: Long, val toNs: Long, val rad: Double?)
+data class FlightTurn(
+    val fromNs: Long, val toNs: Long,
+    /** Turn to the left; null = the gyro did not know. */
+    val rad: Double?,
+    val pitchRad: Double = 0.0, val rollRad: Double = 0.0,
+) {
+    fun toTurn(): CameraTurn? = rad?.let { CameraTurn(it, pitchRad, rollRad) }
+}
 
 @Serializable
 data class FlightImu(

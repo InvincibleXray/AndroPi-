@@ -31,7 +31,7 @@ class TurnedPhoneTest {
         val results = ArrayList<GeometricVisionResult>()
         val pipeline = GeometricVisionPipeline()
         pipeline.cameraGeometryProvider = { CameraGeometry(heightM = 0.20f, mountPitchDeg = 0f, hfovDeg = 56.1f, vfovDeg = 43.6f, isCalibrated = true) }
-        pipeline.gyroTurnProvider = { _, _ -> 0.0 }
+        pipeline.gyroTurnProvider = { _, _ -> CameraTurn(0.0) }
         pipeline.onGeometricResult = { results.add(it) }
         for (i in 0 until steps) {
             val picture = floorPicture(i * 0.02f)
