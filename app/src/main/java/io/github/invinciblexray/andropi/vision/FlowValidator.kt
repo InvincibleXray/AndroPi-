@@ -1,6 +1,6 @@
 package io.github.invinciblexray.andropi.vision
 
-import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * Validates optical flow vectors and rejects outliers, extreme jumps, and noise.
@@ -18,10 +18,12 @@ class FlowValidator(
         val meanDisplacement: Float,
     )
 
+    /** [turn]: motion the turning of the camera causes at a point (dx, dy), known from the gyro; a jump is what goes beyond it. */
     fun validate(
         vectors: List<FlowVector>,
         imageWidth: Int,
-        imageHeight: Int
+        imageHeight: Int,
+        turn: ((x: Float, y: Float) -> Pair<Float, Float>)? = null,
     ): ValidationResult {
         if (vectors.isEmpty()) {
             return ValidationResult(emptyList(), 0, 0, 0.0f)
@@ -44,12 +46,11 @@ class FlowValidator(
                 continue
             }
 
-            val dx = abs(vec.dx)
-            val dy = abs(vec.dy)
             val len = vec.length
 
             // Max jump rejection
-            if (dx > maxJumpPx || dy > maxJumpPx || len > maxJumpPx) {
+            val (turnX, turnY) = turn?.invoke(vec.prevX, vec.prevY) ?: Pair(0f, 0f)
+            if (hypot(vec.dx - turnX, vec.dy - turnY) > maxJumpPx) {
                 rejected++
                 continue
             }

@@ -35,6 +35,26 @@ class EgoFlowTest {
         assertTrue("kept ${res.inliers.size} of 40", res.inliers.size >= 38)
     }
 
+    /** Turning on the spot, a picture is up to 10 degrees further than the one before: 80 px and more. */
+    @Test
+    fun aFastTurn_losesNoPoints_andLeavesNoMotion() {
+        val yaw = Math.toRadians(9.0)
+        val turn = yawFlow(9f)
+        val vectors = (0 until 40).map { i ->
+            val x = 60f + (i % 8) * 60f
+            val y = 60f + (i / 8) * 85f
+            val a = kotlin.math.atan2((x - w / 2f).toDouble(), f.toDouble()) + yaw
+            val far = kotlin.math.sqrt(((x - w / 2f) * (x - w / 2f) + f * f).toDouble())
+            FlowVector(x, y, w / 2f + (f * kotlin.math.tan(a)).toFloat(), h / 2f + ((y - h / 2f) * f / (far * cos(a))).toFloat(), confidence = 0.9f)
+        }.filter { it.currX < w - 10 }
+        for (v in vectors) assertEquals(0f, hypot(v.dx - turn.dx(v.prevX, v.prevY), v.dy - turn.dy(v.prevX, v.prevY)), 0.05f)
+        assertEquals("a jump without the gyro", 0, FlowValidator().validate(vectors, w, h).validVectors.size)
+        val valid = FlowValidator().validate(vectors, w, h, { x, y -> Pair(turn.dx(x, y), turn.dy(x, y)) }).validVectors
+        assertEquals(vectors.size, EgoFlowFilter.filter(valid, turn, w / 2f, h / 2f).inliers.size)
+        assertEquals("a real jump stays one", 0, FlowValidator().validate(vectors.map { it.copy(currY = it.currY + 60f) }.filter { it.currY < h - 10 }, w, h,
+            { x, y -> Pair(turn.dx(x, y), turn.dy(x, y)) }).validVectors.size)
+    }
+
     @Test
     fun dropsPointsThatMoveOnTheirOwn() {
         val moving = (0 until 8).map { FlowVector(100f + it * 50f, 300f, 100f + it * 50f, 280f, confidence = 0.9f) }

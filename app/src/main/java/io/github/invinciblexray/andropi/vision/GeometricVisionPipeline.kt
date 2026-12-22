@@ -221,7 +221,7 @@ class GeometricVisionPipeline(
         } else tracker.track(prev, frame, currentPointsToTrack)
 
         // Step 2: Validate flow vectors and filter noise/bounds/IQR outliers
-        val validation = validator.validate(rawVectors, frame.width, frame.height)
+        val validation = validator.validate(rawVectors, frame.width, frame.height, if (freshGyro) { x, y -> Pair(gyroFlow.dx(x, y), gyroFlow.dy(x, y)) } else null)
         val validVectors = validation.validVectors
 
         // Step 3: RANSAC geometric flow consensus filtering

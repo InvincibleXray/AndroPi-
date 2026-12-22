@@ -19,17 +19,28 @@ data class CameraTurn(val yawRad: Double, val pitchRad: Double = 0.0, val rollRa
     }
 }
 
-/** Image motion caused by the camera turning (pinhole, exact to first order). Signs as in [CameraTurn]. */
+/** Image motion caused by the camera turning (pinhole, exact). Signs as in [CameraTurn]. */
 internal class TurnFlow(
     val yawRad: Float, val f: Float, val cx: Float, val cy: Float, val pitchRad: Float = 0f, val rollRad: Float = 0f,
 ) {
+    /** Rotation matrix, by rows: at 8 degrees between two pictures the first order alone is 6 px off at the side. */
+    private val r = FloatArray(9).also { m ->
+        val a = pitchRad.toDouble(); val b = yawRad.toDouble(); val c = -rollRad.toDouble()
+        val angle = sqrt(a * a + b * b + c * c)
+        val s = if (angle < 1e-6) 1.0 else kotlin.math.sin(angle) / angle
+        val k = if (angle < 1e-6) 0.5 else (1 - kotlin.math.cos(angle)) / (angle * angle)
+        m[0] = (1 - k * (b * b + c * c)).toFloat(); m[1] = (k * a * b - s * c).toFloat(); m[2] = (k * a * c + s * b).toFloat()
+        m[3] = (k * a * b + s * c).toFloat(); m[4] = (1 - k * (a * a + c * c)).toFloat(); m[5] = (k * b * c - s * a).toFloat()
+        m[6] = (k * a * c - s * b).toFloat(); m[7] = (k * b * c + s * a).toFloat(); m[8] = (1 - k * (a * a + b * b)).toFloat()
+    }
+
     fun dx(x: Float, y: Float): Float {
         val u = (x - cx) / f; val v = (y - cy) / f
-        return f * (yawRad * (1f + u * u) - pitchRad * u * v + rollRad * v)
+        return f * ((r[0] * u + r[1] * v + r[2]) / (r[6] * u + r[7] * v + r[8]) - u)
     }
     fun dy(x: Float, y: Float): Float {
         val u = (x - cx) / f; val v = (y - cy) / f
-        return f * (yawRad * u * v - pitchRad * (1f + v * v) - rollRad * u)
+        return f * ((r[3] * u + r[4] * v + r[5]) / (r[6] * u + r[7] * v + r[8]) - v)
     }
 }
 
