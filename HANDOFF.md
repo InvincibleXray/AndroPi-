@@ -134,6 +134,13 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Blockers / questions: ...
 ```
 
+### 2026-12-23 (a) - raat ka kaam, adhoora (usage limit)
+
+- **Test kamre:** simulator mein 11 kamre (`2a915aa`), bench mein `room-<id>`.
+- **Baareek naksha:** cell 25 cm se 10 cm; jagah wahan khaali jahan farsh sach mein dikha. Har kamra ek baar, sirf camera: pehle 6/11 pahuncha, ab 9/11, takkar 0. Atakta hai: `chairs`, `pillars`. Sirf ek-ek run hai, hilne (`shake`) ke saath aur phone par speed abhi nahi naapi. App ke 642 unit test pass.
+- **Agla kaam:** behtar raasta chunna (DWA). Pata chala: 0.12 m/s par firmware dono pahiyon ko PWM 45 tak utha deta hai, isliye halka mod seedha chalta hai.
+- **Baaki:** ghoomte waqt jhoothi rukawat, YOLO cheezein naksha mein, follow-me, ghar lautna, Rust (NDK aur rustup sirf download hue, install nahi), Redmi par test, APK.
+
 ### 2026-12-22 (d) — Claude Code
 - User ka vichaar: **Cactus Mirage** (22 MB, Apache 2.0) kabhi-kabhi chale (nayi jagah, raasta band, button), har frame par nahi. Salah di: YOLO ke **saath**, uski jagah nahi. YOLO safety gate ko chalata hai aur lagataar chahiye; Mirage meter mein doori nahi deta, isliye kisi cell ko FREE nahi bana sakta aur motor/safety ka faisla nahi karega.
 - **Naapa (wasm 4.2.2, Redmi ka Chrome):** model load 1–1.5 s, phir ek photo 2.5–7.5 s (3 sample photo, `max_tokens` 120–200). PC par wasm 3–7 s. Native Android speed **nahi naapi** (NDK chahiye). Unke page par: 74 ms (Galaxy S26 NPU), 107 ms (CPU). Detection ka score ya YOLO se tulna unke padhe hue pages par nahi mili.
