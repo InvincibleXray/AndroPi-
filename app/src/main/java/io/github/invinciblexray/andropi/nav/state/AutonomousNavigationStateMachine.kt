@@ -55,7 +55,14 @@ class AutonomousNavigationStateMachine {
         nowMs: Long = System.currentTimeMillis(),
     ): Boolean {
         val current = _snapshot.value.state
-        if (current == to) return true
+        if (current == to) {
+            // Still the same state, but maybe for another reason by now: the operator has to see that one.
+            // An E-stop or a fault keeps naming what caused it.
+            if (to != NavigationState.ESTOP && to != NavigationState.FAULT && _snapshot.value.reason != reason) {
+                _snapshot.value = _snapshot.value.copy(reason = reason)
+            }
+            return true
+        }
 
         // Invariant: ESTOP can only transition to IDLE or INITIALIZING via explicit reset
         if (current == NavigationState.ESTOP && to != NavigationState.IDLE && to != NavigationState.INITIALIZING) {

@@ -217,6 +217,25 @@ class OdometryStallAndFrontierTest {
         assertFalse(AutonomousNavigator(commandSender = sender).setGoal(goal, wm).isValid)
     }
 
+    @Test
+    fun obstacleOnTheGoalOrAroundIt_isSaidClearly() = runBlocking {
+        markFree(0..23, 0..23)
+        val base = System.currentTimeMillis()
+        val navigator = AutonomousNavigator(commandSender = sender)
+        navigator.setGoal(LocalGoal(targetX = 1.75f, targetY = 0.0f), world(base))
+        map.cells[19][12].state = MapCellState.OCCUPIED
+        var last = navigator.tickAt(base)
+        for (k in 1..5) last = navigator.tickAt(base + k * 100L)
+        assertEquals(0f, last.command.linearVelocityMps, 0f)
+        assertTrue(navigator.stateMachine.snapshot.value.reason, navigator.stateMachine.snapshot.value.reason.contains(AutonomousNavigator.GOAL_BLOCKED))
+
+        map.cells[19][12].state = MapCellState.FREE
+        for (y in 0..23) map.cells[16][y].state = MapCellState.OCCUPIED // a wall across the whole map
+        for (k in 6..10) last = navigator.tickAt(base + k * 100L)
+        assertEquals(0f, last.command.linearVelocityMps, 0f)
+        assertTrue(navigator.stateMachine.snapshot.value.reason, navigator.stateMachine.snapshot.value.reason.contains(AutonomousNavigator.WAY_BLOCKED))
+    }
+
     // ------------------------------------------------------------------ looking around
 
     @Test

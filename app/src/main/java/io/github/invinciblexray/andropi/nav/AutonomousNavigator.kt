@@ -108,6 +108,7 @@ class AutonomousNavigator(
                 stateMachine.transition(
                     NavigationState.STOPPING,
                     if (outcome.reason?.startsWith(WAITING_FOR_PERCEPTION) == true) outcome.reason
+                    else if (outcome.reason == GOAL_BLOCKED || outcome.reason == WAY_BLOCKED) outcome.reason!!
                     else "Initial planning failed: ${outcome.reason}",
                 )
             plannedPath.isPartial ->
@@ -133,8 +134,14 @@ class AutonomousNavigator(
         return when (val partial = planner.planFrontierSubgoal(worldModel, goal)) {
             is PlanningResult.Success -> PlanOutcome(partial.path, null)
             is PlanningResult.Failure -> {
-                val waiting = partial.reason.startsWith(WAITING_FOR_PERCEPTION)
-                PlanOutcome(null, if (waiting) partial.reason else "$fullReason; ${partial.reason}")
+                PlanOutcome(
+                    null,
+                    when (partial.reason) {
+                        AStarGridPlanner.GOAL_ON_OBSTACLE, AStarGridPlanner.GOAL_NEAR_OBSTACLE -> GOAL_BLOCKED
+                        AStarGridPlanner.GOAL_WALLED_OFF -> WAY_BLOCKED
+                        else -> if (partial.reason.startsWith(WAITING_FOR_PERCEPTION)) partial.reason else "$fullReason; ${partial.reason}"
+                    },
+                )
             }
         }
     }
@@ -146,6 +153,7 @@ class AutonomousNavigator(
     private var lookX = 0f
     private var lookY = 0f
     private var lookGoal: LocalGoal? = null
+    private val lookedEverywhere: Boolean get() = lookIndex >= LOOK_OFFSETS_DEG.size
 
     /**
      * The camera sees only ahead. When no known-free cell leads on, wait a moment, then turn on the
@@ -162,7 +170,7 @@ class AutonomousNavigator(
             lookTurning = false
             lookWaitStartMs = null
         }
-        if (lookIndex >= LOOK_OFFSETS_DEG.size) return null
+        if (lookedEverywhere) return null
         val since = lookWaitStartMs ?: nowMs.also { lookWaitStartMs = it }
         val goalBearingDeg = Math.toDegrees(kotlin.math.atan2((goal.targetY - pose.yM).toDouble(), (goal.targetX - pose.xM).toDouble()))
         val errorDeg = Math.IEEEremainder(goalBearingDeg + LOOK_OFFSETS_DEG[lookIndex] - pose.yawDeg, 360.0)
@@ -398,7 +406,12 @@ class AutonomousNavigator(
                     val look = if (isWaiting) lookAround(worldModel, currentGoal, nowMs) else null
                     stateMachine.transition(
                         NavigationState.STOPPING,
-                        if (look != null) LOOKING_AROUND else if (isWaiting) reason else "NO_PATH: $reason",
+                        when {
+                            look != null -> LOOKING_AROUND
+                            isWaiting && lookedEverywhere -> SEEN_NO_WAY
+                            isWaiting || reason == GOAL_BLOCKED || reason == WAY_BLOCKED -> reason
+                            else -> "NO_PATH: $reason"
+                        },
                         nowMs,
                     )
                     autonomousProposed = look
@@ -410,6 +423,7 @@ class AutonomousNavigator(
                     stateMachine.transition(
                         NavigationState.STOPPING,
                         if (look != null) LOOKING_AROUND
+                        else if (lookedEverywhere) SEEN_NO_WAY
                         else "$WAITING_FOR_PERCEPTION: at nearest known-free cell, goal still behind unknown space",
                         nowMs,
                     )
@@ -446,7 +460,10 @@ class AutonomousNavigator(
                             if (replan.path != null) {
                                 stateMachine.transition(NavigationState.NAVIGATING, "Replanned around obstacle", nowMs)
                             } else {
-                                stateMachine.transition(NavigationState.STOPPING, "Replan failed: ${replan.reason}", nowMs)
+                                val blocked = replan.reason == GOAL_BLOCKED || replan.reason == WAY_BLOCKED
+                                stateMachine.transition(
+                                    NavigationState.STOPPING, if (blocked) replan.reason!! else "Replan failed: ${replan.reason}", nowMs,
+                                )
                                 effectiveSpeedLimit = 0.0f
                             }
                         }
@@ -578,6 +595,10 @@ class AutonomousNavigator(
     companion object {
         const val ODOMETRY_STALLED = "ODOMETRY_STALLED"
         const val WAITING_FOR_PERCEPTION = "WAITING_FOR_PERCEPTION"
+
+        const val GOAL_BLOCKED = "Goal blocked: something stands on it or too close to it. Choose another goal"
+        const val WAY_BLOCKED = "Goal blocked: obstacles close every way to it. Choose another goal"
+        const val SEEN_NO_WAY = "$WAITING_FOR_PERCEPTION: looked around and saw no free way to the goal. Choose another goal"
 
         const val ROVER_LATCH_REASON = "Rover E-STOP is on. Press Clear to release it"
 

@@ -112,7 +112,7 @@ class AStarGridPlanner(
         // Validate goal cell isn't blocked
         if (inflatedBlocked[goalGx][goalGy]) {
             return PlanningResult.Failure(
-                "Goal is inside an obstacle or safety-inflated footprint buffer",
+                GOAL_NEAR_OBSTACLE,
                 planningTimeMs = System.currentTimeMillis() - startTime,
             )
         }
@@ -183,19 +183,19 @@ class AStarGridPlanner(
             return PlanningResult.Failure("Goal ($goalGx, $goalGy) outside map bounds")
         }
         if (map.cells[goalGx][goalGy].state == MapCellState.OCCUPIED) {
-            return PlanningResult.Failure("Goal lies within an occupied obstacle cell")
+            return PlanningResult.Failure(GOAL_ON_OBSTACLE)
         }
 
         // 2. Obstacle-only classification grid (analysis only, never driven).
         val obstacleOnly = buildInflatedCollisionGrid(worldModel, uncertainIsBlocked = false)
         if (obstacleOnly[goalGx][goalGy]) {
-            return PlanningResult.Failure("Goal is inside an obstacle or safety-inflated footprint buffer")
+            return PlanningResult.Failure(GOAL_NEAR_OBSTACLE)
         }
         // Way still to go from every cell, around the known obstacles. Going around one starts
         // sideways, which the straight distance to the goal would count as no progress.
         val wayToGo = distancesTo(goalGx, goalGy, obstacleOnly, startGx, startGy)
         if (wayToGo[startGy * w + startGx] == Double.MAX_VALUE) {
-            return PlanningResult.Failure("Goal is walled off by obstacles (not only by unknown space)")
+            return PlanningResult.Failure(GOAL_WALLED_OFF)
         }
 
         // 3. BFS over strictly known-free, footprint-safe cells.
@@ -449,13 +449,16 @@ class AStarGridPlanner(
         return true
     }
 
-    private companion object {
+    companion object {
+        const val GOAL_ON_OBSTACLE = "Goal lies within an occupied obstacle cell"
+        const val GOAL_NEAR_OBSTACLE = "Goal is inside an obstacle or safety-inflated footprint buffer"
+        const val GOAL_WALLED_OFF = "Goal is walled off by obstacles (not only by unknown space)"
         // 8-connected neighbor offsets (first 4 axial, last 4 diagonal)
         /** A half turn counts like four cells (1 m) of driving: about what it takes in time. */
-        const val HALF_TURN_COST_CELLS = 4.0
-        val NEIGHBOR_DX = intArrayOf(0, 0, 1, -1, 1, 1, -1, -1)
-        val NEIGHBOR_DY = intArrayOf(1, -1, 0, 0, 1, -1, 1, -1)
-        val MOVE_COSTS = floatArrayOf(1.0f, 1.0f, 1.0f, 1.0f, 1.4142f, 1.4142f, 1.4142f, 1.4142f)
+        private const val HALF_TURN_COST_CELLS = 4.0
+        private val NEIGHBOR_DX = intArrayOf(0, 0, 1, -1, 1, 1, -1, -1)
+        private val NEIGHBOR_DY = intArrayOf(1, -1, 0, 0, 1, -1, 1, -1)
+        private val MOVE_COSTS = floatArrayOf(1.0f, 1.0f, 1.0f, 1.0f, 1.4142f, 1.4142f, 1.4142f, 1.4142f)
     }
 
     private fun heuristic(x1: Int, y1: Int, x2: Int, y2: Int): Float {
