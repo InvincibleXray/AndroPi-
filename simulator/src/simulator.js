@@ -3,7 +3,7 @@ import { CAM_HEIGHT_M, MOUNT_LIMITS, MOUNT_PITCH_DEG, CAM_AHEAD_M } from './came
 import { CONDITION_IDS, Person, SHAKE_LIMITS, shakeAt, STILL } from './conditions.js';
 import { FirmwareSim } from './firmware.js';
 import { hitsObstacle, RoverPhysics, ROBOT } from './physics.js';
-import { createWorld } from './world.js';
+import { createWorld, ROOMS } from './world.js';
 
 const TICK_MS = 5;
 const DEFAULT_ENABLED_SENSORS = ['us_front', 'imu_ext'];
@@ -38,7 +38,8 @@ export class Simulator {
   constructor({ enabledSensors = DEFAULT_ENABLED_SENSORS } = {}) {
     this.now = 0;
     this._accumMs = 0;
-    this._world = createWorld();
+    this._room = 'living';
+    this._world = createWorld(this._room);
     this.physics = new RoverPhysics(this._world);
     this.firmware = new FirmwareSim({ now: 0, enabledSensors });
     this._link = { connected: false, remote: null, blocked: false };
@@ -238,8 +239,16 @@ export class Simulator {
     }
   }
 
+  /** Another room; the rover starts anew in it. */
+  setRoom(room) {
+    if (!Object.hasOwn(ROOMS, room)) return false;
+    this._room = room;
+    this.reset();
+    return true;
+  }
+
   reset() {
-    this._world = createWorld();
+    this._world = createWorld(this._room);
     this.physics.world = this._world;
     if (this._person) this._addPerson();
     this.physics.reset();
@@ -360,6 +369,8 @@ export class Simulator {
       world: {
         width: this._world.width,
         depth: this._world.depth,
+        room: this._world.room,
+        goal: { ...this._world.goal },
         start: { ...this._world.start },
         obstacles: this._world.obstacles.map((o) => ({ ...o })),
       },

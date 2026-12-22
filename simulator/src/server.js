@@ -232,6 +232,11 @@ export async function startServer({
         simulator.reset();
         recordSnapshot();
         return true;
+      case 'room': {
+        const done = typeof body.id === 'string' && simulator.setRoom(body.id);
+        recordSnapshot();
+        return done;
+      }
       case 'dropBox':
         return simulator.dropBox() || 'No free space ahead';
       case 'clearBoxes':

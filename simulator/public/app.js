@@ -27,6 +27,7 @@ const els = {
   hudView: document.getElementById('hud-view'),
   actionError: document.getElementById('action-error'),
   viewButtons: Array.from(document.querySelectorAll('.view-btn')),
+  room: document.getElementById('room'),
   btnReset: document.getElementById('btn-reset'),
   btnWifi: document.getElementById('btn-wifi'),
   btnDropBox: document.getElementById('btn-drop-box'),
@@ -225,6 +226,11 @@ for (const btn of els.viewButtons) {
   btn.addEventListener('click', () => selectView(btn.dataset.view));
 }
 
+// Same ids as ROOMS in src/world.js
+for (const [id, label] of [['living', 'Living room'], ['open', 'Open floor'], ['door', 'Door'], ['corridor', 'Corridor'], ['gap', 'Narrow gap'], ['chairs', 'Chairs'],
+  ['twoboxes', 'Two boxes'], ['corner', 'Around a corner'], ['pillars', 'Pillars'], ['clutter', 'Clutter'], ['pocket', 'Dead end']]) els.room.add(new Option(label, id));
+els.room.addEventListener('change', () => sendAction({ action: 'room', id: els.room.value }, 'Room'));
+
 els.btnReset.addEventListener('click', () => {
   sendAction({ action: 'reset' }, 'Reset');
 });
@@ -416,6 +422,7 @@ function renderSnapshot(snap) {
   }
 
   if (snap.shakeStrength && document.activeElement !== els.shakeStrength) els.shakeStrength.value = String(snap.shakeStrength);
+  if (snap.world?.room && document.activeElement !== els.room) els.room.value = snap.world.room;
   if (snap.mount) {
     if (document.activeElement !== els.mountHeight) els.mountHeight.value = Math.round(snap.mount.heightM * 100);
     if (document.activeElement !== els.mountTilt) els.mountTilt.value = snap.mount.pitchDeg;

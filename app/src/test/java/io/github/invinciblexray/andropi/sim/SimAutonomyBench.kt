@@ -230,7 +230,7 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
  * Run with ANDROPI_SIM_BENCH=<output file>, the simulator and its page open. Measures, judges nothing.
  * A scenario can name hard conditions of the simulator first: "blur+shake/box", also where the phone
  * sits: "h12+t15/goal" is 12 cm high and tilted 15 degrees down, "a11" 11 cm ahead of the wheels; "p75" sets the app's min PWM, "s50" half the shaking, "g10" a gyro 10 ms late. ANDROPI_SIM_CAMERA_ONLY=1
- * breaks the ultrasonic sensor for the whole run.
+ * breaks the ultrasonic sensor for the whole run. "room-door" drives to the goal of that room of the simulator.
  */
 class SimAutonomyBench {
     private companion object {
@@ -263,6 +263,8 @@ class SimAutonomyBench {
                 rig.action("""{"action":"mount","heightM":${(number('h') ?: 20.0) / 100},"pitchDeg":${number('t') ?: 0.0},"aheadM":${(number('a') ?: 2.0) / 100}}""")
                 rig.action("""{"action":"shakeStrength","value":${(number('s') ?: 100.0) / 100}}""")
                 rig.gyroLateMs = number('g') ?: 0.0
+                val room = scenario.substringAfter('/').substringAfter("room-", "living")
+                rig.action("""{"action":"room","id":"$room"}""")
                 rig.reset()
                 for (id in CONDITIONS) if (id in wanted) rig.action("""{"action":"condition","id":"$id","value":true}""")
                 repeat(5) { rig.tick() }
@@ -283,6 +285,13 @@ class SimAutonomyBench {
                     "estop" -> stopTest(rig) { rig.navigator.triggerEmergencyStop() }
                     "nocamera" -> stopTest(rig) { rig.camera.configure(null) }
                     "nowifi" -> stopTest(rig) { rig.action("""{"action":"linkBlocked","value":true}""") }
+                    "room-$room" -> {
+                        val t = rig.truth()
+                        val goal = t.json["world"]!!.jsonObject["goal"]!!.jsonObject
+                        val dx = goal["x"]!!.jsonPrimitive.double - t.x
+                        val dy = goal["y"]!!.jsonPrimitive.double - t.y
+                        goal(rig, (dx * cos(t.theta) + dy * sin(t.theta)).toFloat(), (-dx * sin(t.theta) + dy * cos(t.theta)).toFloat(), limit = 600)
+                    }
                     else -> error("unknown scenario $name")
                 }
                 if (rig.recorder.isRecording) File("${rig.recorder.state.value.file}.world.json").writeText(rig.truth().json["world"].toString())
@@ -293,6 +302,7 @@ class SimAutonomyBench {
                 rig.calibration.onDriveEnd(rig.learned)?.let { rig.learned = it; say("LEARNED $it") }
             }
             for (id in CONDITIONS) rig.action("""{"action":"condition","id":"$id","value":false}""")
+            rig.action("""{"action":"room","id":"living"}""")
             rig.action("""{"action":"mount","heightM":0.2,"pitchDeg":0,"aheadM":0.02}""")
             rig.action("""{"action":"shakeStrength","value":1}""")
             rig.action("""{"action":"fault","id":"us_front","value":false}""")
@@ -481,7 +491,7 @@ class SimAutonomyBench {
         else hypot(maxOf(abs(t.x - d("x")) - d("w") / 2, 0.0), maxOf(abs(t.y - d("y")) - d("d") / 2, 0.0))
     } - ROVER_RADIUS_M
 
-    private suspend fun goal(rig: SimRig, x: Float, y: Float, dropBoxAfterM: Double? = null) {
+    private suspend fun goal(rig: SimRig, x: Float, y: Float, dropBoxAfterM: Double? = null, limit: Int = 450) {
         val start = rig.truth()
         val origin = rig.localizer.localPoseFlow.value
         val result = rig.navigator.setGoal(LocalGoal(origin.xM + x, origin.yM + y), rig.world())
@@ -490,6 +500,8 @@ class SimAutonomyBench {
         var i = 0
         var hits = 0
         var stops = 0
+        var standing = 0
+        var slow = 0
         var moving = false
         var nearest = Double.MAX_VALUE
         var dropped = dropBoxAfterM == null
@@ -499,7 +511,7 @@ class SimAutonomyBench {
         var besideStops = 0
         var before = start
         var appBefore = origin
-        while (rig.navigator.activeGoal.value != null && i < 450) {
+        while (rig.navigator.activeGoal.value != null && i < limit) {
             rig.tick(); i++
             val now = rig.truth()
             val app = rig.localizer.localPoseFlow.value
@@ -512,6 +524,7 @@ class SimAutonomyBench {
             val moves = abs(now.json["v"]!!.jsonPrimitive.double) > 0.02 || abs(now.json["w"]!!.jsonPrimitive.double) > 0.1
             if (moving && !moves) stops++
             moving = moves
+            if (!moves) standing++ else if (abs(now.json["v"]!!.jsonPrimitive.double) < 0.15) slow++
             if (!dropped && hypot(now.x - start.x, now.y - start.y) > dropBoxAfterM!!) {
                 dropped = true
                 rig.action("""{"action":"dropBox"}""")
@@ -534,7 +547,7 @@ class SimAutonomyBench {
         val miss = hypot(end.x - (start.x + x * c - y * s), end.y - (start.y + x * s + y * c))
         say(
             "RESULT $ended in ${f(seconds)} s, ${f(miss)} m from the goal, " +
-                "nearest thing ${f(nearest)} m, ${if (hits > 0) "HIT ($hits ticks)" else "no hit"}, $stops stops",
+                "nearest thing ${f(nearest)} m, ${if (hits > 0) "HIT ($hits ticks)" else "no hit"}, $stops stops, stood ${standing * 100 / maxOf(i, 1)} %, slow ${slow * 100 / maxOf(i, 1)} %",
         )
     }
 
