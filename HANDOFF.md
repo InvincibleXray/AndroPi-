@@ -136,10 +136,12 @@ Logs: F7 ke baad app se export karke agent ko do.
 
 ### 2026-12-22 (d) — Claude Code
 - User ka vichaar: **Cactus Mirage** (22 MB, Apache 2.0) kabhi-kabhi chale (nayi jagah, raasta band, button), har frame par nahi. Salah di: YOLO ke **saath**, uski jagah nahi. YOLO safety gate ko chalata hai aur lagataar chahiye; Mirage meter mein doori nahi deta, isliye kisi cell ko FREE nahi bana sakta aur motor/safety ka faisla nahi karega.
-- **Speed aur accuracy abhi nahi naapi.** Unke page par: 74 ms (Galaxy S26 NPU), 107 ms (CPU). Detection ka score ya YOLO se tulna unke padhe hue pages par nahi mili.
+- **Naapa (wasm 4.2.2, Redmi ka Chrome):** model load 1–1.5 s, phir ek photo 2.5–7.5 s (3 sample photo, `max_tokens` 120–200). PC par wasm 3–7 s. Native Android speed **nahi naapi** (NDK chahiye). Unke page par: 74 ms (Galaxy S26 NPU), 107 ms (CPU). Detection ka score ya YOLO se tulna unke padhe hue pages par nahi mili.
 - User ki haan se `mirage.cact` (21.6 MB) aur Android program `cactus` 4.2.2 download kiye (checksum theek; scratchpad mein, repo mein nahi). Program photo **nahi** leta, sirf text/awaaz. Photo ke liye `cactus_describe` hai: `libcactus.a` + NDK, ya wasm (`cactus.js` + `cactus.wasm`, ~1.5 MB).
-- App ka code nahi badla.
-- **Next:** wasm se naap (user ki haan chahiye), saath mein robot ki oonchai se li gayi asli photo.
+- Quality, sirf 3 photo: phool aur insaan (portrait) sahi; mandir wali photo par "templetororor..." likhta raha, `max_tokens` ke bina PC par 42 s atka. Isliye **`max_tokens` zaroori**. Seema chhoti ho to objects khaali laut sakte hain. Form wale sawaal (kamra/bahar/seedhi) 3 me se 0 sahi (2 mein koi jawab nahi, portrait ko "stairs" kaha).
+- **YOLO se tulna nahi hui:** robot ki oonchai ki asli photo nahi thi.
+- App ka code nahi badla. Test files scratchpad mein, repo mein nahi.
+- **Next:** user ~20 cm oonchai se 8–10 ghar ki photo de; tab app ke YOLO se tulna, phir faisla.
 
 ### 2026-12-22 (c) — Claude Code
 - User: pehle kamiyan theek karo (dabbe ki jagah → khud naap sudhaarna → kamre ka naksha → AI depth agar zaroori lage). Rust conversion **baad mein, sirf user ke kehne par**. Sab local commit, **push nahi**.
