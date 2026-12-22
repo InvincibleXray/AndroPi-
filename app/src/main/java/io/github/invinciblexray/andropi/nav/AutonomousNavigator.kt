@@ -79,10 +79,12 @@ class AutonomousNavigator(
 
     val pendingManualCommand: MotionCommand? get() = manualSlot?.command
 
-    // N1 odometry stall guard: window during which AUTONOMOUS forward motion was sent
-    // continuously. Reset whenever the pose advances >= STALL_MIN_PROGRESS_M or the sent
-    // command is not autonomous-forward (manual teleop never feeds this window).
-    private var stallWindowStartMs: Long? = null
+    // N1 odometry stall guard: how long AUTONOMOUS forward motion was sent since the pose last
+    // advanced by STALL_MIN_PROGRESS_M. Stops in between do not count, but they do not start it
+    // again either: driving in short steps without measuring them is driving blind too.
+    // Manual teleop never feeds it.
+    private var stallForwardMs = 0L
+    private var lastForwardSentMs: Long? = null
     private var stallWindowStartX = 0.0f
     private var stallWindowStartY = 0.0f
 
@@ -202,7 +204,8 @@ class AutonomousNavigator(
     }
 
     private fun resetStallWindow() {
-        stallWindowStartMs = null
+        stallForwardMs = 0L
+        lastForwardSentMs = null
     }
 
     fun clearGoal() {
@@ -533,25 +536,32 @@ class AutonomousNavigator(
             _activeGoal.value != null &&
             !verdict.safeCommand.emergencyStop &&
             verdict.safeCommand.linearVelocityMps > STALL_MIN_FORWARD_MPS
-        updateStallWindow(autonomousForwardSent, worldModel, nowMs)
+        updateStallWindow(autonomousForwardSent, manualSelected, worldModel, nowMs)
 
         return arbitrated
     }
 
-    private fun updateStallWindow(autonomousForwardSent: Boolean, worldModel: NavigationWorldModel, nowMs: Long) {
-        if (!autonomousForwardSent) {
+    private fun updateStallWindow(
+        autonomousForwardSent: Boolean, manualSelected: Boolean, worldModel: NavigationWorldModel, nowMs: Long,
+    ) {
+        if (manualSelected || _activeGoal.value == null) {
             resetStallWindow()
             return
         }
-        val start = stallWindowStartMs
+        stallForwardMs += sinceForwardSentMs(nowMs)
         val moved = hypot(worldModel.pose.xM - stallWindowStartX, worldModel.pose.yM - stallWindowStartY)
-        if (start == null || moved >= STALL_MIN_PROGRESS_M || nowMs < start) {
-            // (Re)start the window at the current pose: progress was measured (or first tick).
-            stallWindowStartMs = nowMs
+        if (stallForwardMs == 0L || moved >= STALL_MIN_PROGRESS_M) {
+            // (Re)start the window at the current pose: progress was measured (or nothing sent yet).
+            stallForwardMs = 0L
             stallWindowStartX = worldModel.pose.xM
             stallWindowStartY = worldModel.pose.yM
         }
+        lastForwardSentMs = if (autonomousForwardSent) nowMs else null
     }
+
+    /** How long the last forward command has been running; one command never counts for long. */
+    private fun sinceForwardSentMs(nowMs: Long): Long =
+        lastForwardSentMs?.let { (nowMs - it).coerceIn(0L, STALL_MAX_STEP_MS) } ?: 0L
 
     private fun isAtPartialPathEnd(path: PlannedPath?, worldModel: NavigationWorldModel): Boolean {
         if (path == null || !path.isPartial) return false
@@ -560,8 +570,7 @@ class AutonomousNavigator(
     }
 
     private fun isOdometryStalled(worldModel: NavigationWorldModel, nowMs: Long): Boolean {
-        val start = stallWindowStartMs ?: return false
-        if (nowMs - start <= STALL_WINDOW_MS) return false
+        if (stallForwardMs + sinceForwardSentMs(nowMs) <= STALL_WINDOW_MS) return false
         val moved = hypot(worldModel.pose.xM - stallWindowStartX, worldModel.pose.yM - stallWindowStartY)
         return moved < STALL_MIN_PROGRESS_M
     }
@@ -577,8 +586,10 @@ class AutonomousNavigator(
 
         /** N1: forward (> this) autonomous command counts toward the stall window. */
         const val STALL_MIN_FORWARD_MPS = 0.05f
-        /** N1: continuous forward command duration after which a frozen pose means "stalled". */
+        /** N1: time of forward driving (stops not counted) after which a frozen pose means "stalled". */
         const val STALL_WINDOW_MS = 2_500L
+        /** The rover stops by itself when commands stay away longer than this. */
+        const val STALL_MAX_STEP_MS = 500L
         /** N1: pose displacement that counts as real progress (resets the window). */
         const val STALL_MIN_PROGRESS_M = 0.05f
 

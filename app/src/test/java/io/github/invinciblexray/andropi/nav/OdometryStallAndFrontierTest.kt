@@ -1,6 +1,7 @@
 package io.github.invinciblexray.andropi.nav
 
 import io.github.invinciblexray.andropi.core.model.MotionCommand
+import io.github.invinciblexray.andropi.core.model.SafetyLevel
 import io.github.invinciblexray.andropi.core.model.SafetyState
 import io.github.invinciblexray.andropi.esp32.transport.MockTransport
 import io.github.invinciblexray.andropi.localization.LocalPose
@@ -87,6 +88,28 @@ class OdometryStallAndFrontierTest {
         assertEquals(0.0f, last!!.command.linearVelocityMps, 0.0f)
         assertEquals(0.0f, last.command.angularVelocityRadS, 0.0f)
         assertTrue("Last wire command must be a stop", sender.lastSentMotion?.isStopCommand == true)
+    }
+
+    @Test
+    fun drivingInShortStepsWithFrozenPose_isDrivingBlindToo() = runBlocking {
+        markFree(10..22, 10..14)
+        val navigator = AutonomousNavigator(commandSender = sender)
+        val base = System.currentTimeMillis()
+        assertTrue(navigator.setGoal(LocalGoal(targetX = 2.0f, targetY = 0.0f), world(base)).isValid)
+        var forwardTicks = 0
+        for (k in 0..99) { // 0.5 s forward, 0.5 s held by the safety layer, and so on
+            val now = base + k * 100L
+            val hold = k % 10 >= 5
+            val out = navigator.tick(
+                worldModel = world(now),
+                safetyState = if (hold) safety(now).copy(level = SafetyLevel.CAUTION, speedLimitMps = 0f) else safety(now),
+                isTransportConnected = true, nowMs = now,
+            )
+            if (navigator.activeGoal.value == null) break
+            if (out.command.linearVelocityMps > 0.05f) forwardTicks++
+        }
+        assertEquals(NavigationState.LOCALIZATION_LOST, navigator.stateMachine.currentState)
+        assertTrue("Tripped after $forwardTicks forward ticks", forwardTicks in 24..28)
     }
 
     @Test
