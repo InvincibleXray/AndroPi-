@@ -227,5 +227,34 @@ class CommandArbitrationAndSafetyTest {
         assertEquals(SafetyGateAction.SLOW, verdict.action)
         assertEquals(0.20f, verdict.safeCommand.linearVelocityMps, 0.001f)
     }
-}
 
+    // --- REMEMBERED OBSTACLES BESIDE THE ROVER ---
+    private fun vetBeside(obstacle: Pair<Float, Float>, v: Float, w: Float, source: String = "AUTONOMOUS_NAV"): MotionCommand {
+        emptyMap.obstaclePoints = listOf(obstacle)
+        val proposed = MotionCommand(linearVelocityMps = v, angularVelocityRadS = w, source = source)
+        return safetyGate.vetCommand(proposed, createWorldModel(), SafetyState.NOMINAL, isTransportConnected = true).safeCommand
+    }
+
+    @Test
+    fun aCurveTowardsSomethingBeside_turnsOnTheSpotInstead() {
+        val safe = vetBeside(0.10f to 0.23f, v = 0.18f, w = 0.8f)
+        assertEquals(0f, safe.linearVelocityMps, 0f)
+        assertEquals(0.8f, safe.angularVelocityRadS, 0f)
+    }
+
+    @Test
+    fun drivingAwayFromSomethingBeside_staysPossible() {
+        assertEquals(0.18f, vetBeside(-0.05f to 0.20f, v = 0.18f, w = 0f).linearVelocityMps, 0f)
+    }
+
+    @Test
+    fun passingWithRoom_staysPossible() {
+        assertEquals(0.18f, vetBeside(0.10f to 0.35f, v = 0.18f, w = 0f).linearVelocityMps, 0f)
+    }
+
+    @Test
+    fun manualDrivingAndReversing_areNotTouchedByTheSideCheck() {
+        assertEquals(0.18f, vetBeside(0.10f to 0.20f, v = 0.18f, w = 0.8f, source = "OPERATOR_MANUAL").linearVelocityMps, 0f)
+        assertEquals(-0.18f, vetBeside(0.10f to 0.20f, v = -0.18f, w = 0f).linearVelocityMps, 0f)
+    }
+}

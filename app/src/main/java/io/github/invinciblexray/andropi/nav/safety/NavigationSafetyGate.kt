@@ -8,6 +8,9 @@ import io.github.invinciblexray.andropi.localization.TrackingQuality
 import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
 import io.github.invinciblexray.andropi.nav.model.WorldObject
 import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 enum class SafetyGateAction {
     ALLOW,
@@ -215,6 +218,16 @@ class NavigationSafetyGate(
             }
         }
 
+        // 7b. Remembered obstacles beside the rover: a curve must not bring its side closer to one.
+        //     Turning on the spot and driving away stay possible. The operator decides in Manual.
+        if (safeLinear > 0f && !proposed.source.contains("MANUAL", ignoreCase = true) &&
+            wouldTouch(safeLinear, proposed.angularVelocityRadS, worldModel)
+        ) {
+            safeLinear = 0f
+            action = SafetyGateAction.STOP
+            gateReasons.add(TOO_CLOSE_BESIDE)
+        }
+
         // 8. Nominal clear / clamped result
         return SafetyGateVerdict(
             safeCommand = proposed.copy(
@@ -225,6 +238,34 @@ class NavigationSafetyGate(
             reasons = gateReasons,
             timestampMs = nowMs,
         )
+    }
+
+    /** True when the next moments of this motion bring the rover nearer than its half width to a remembered obstacle. */
+    private fun wouldTouch(v: Float, w: Float, worldModel: NavigationWorldModel): Boolean {
+        val keepM = (worldModel.roverWidthM.takeIf { it.isFinite() && it > 0f } ?: 0.35f) / 2f + BESIDE_MARGIN_M
+        val pose = worldModel.pose
+        val near = worldModel.spatialMap.obstaclePoints.filter { (x, y) -> hypot(x - pose.xM, y - pose.yM) < keepM + v * LOOK_AHEAD_S }
+        if (near.isEmpty()) return false
+        val yaw = Math.toRadians(pose.yawDeg.toDouble())
+        for (step in 1..LOOK_AHEAD_STEPS) {
+            val t = LOOK_AHEAD_S * step / LOOK_AHEAD_STEPS
+            val heading = yaw + w * t / 2 // middle of the arc
+            val x = pose.xM + v * t * cos(heading)
+            val y = pose.yM + v * t * sin(heading)
+            for ((ox, oy) in near) {
+                val then = hypot(ox - x, oy - y)
+                if (then < keepM && then < hypot(ox - pose.xM, oy - pose.yM) - 0.002) return true
+            }
+        }
+        return false
+    }
+
+    companion object {
+        const val TOO_CLOSE_BESIDE = "Too close to something beside the rover"
+        /** Things were remembered 5 to 10 cm further off than they stood. With 14 cm the rover got stuck beside them. */
+        private const val BESIDE_MARGIN_M = 0.08f
+        private const val LOOK_AHEAD_S = 0.6f
+        private const val LOOK_AHEAD_STEPS = 4
     }
 
     /** Result of the semantic corridor check for a forward command. */
