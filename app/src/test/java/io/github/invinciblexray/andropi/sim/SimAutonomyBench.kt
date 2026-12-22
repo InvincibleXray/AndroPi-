@@ -9,6 +9,7 @@ import io.github.invinciblexray.andropi.nav.AutonomousNavigator
 import io.github.invinciblexray.andropi.nav.model.LocalGoal
 import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
 import io.github.invinciblexray.andropi.nav.safety.RoverSafetyInputs
+import io.github.invinciblexray.andropi.nav.state.NavigationState
 import io.github.invinciblexray.andropi.nav.transport.RoverCommandSender
 import io.github.invinciblexray.andropi.robot.transport.RoverTransportManager
 import io.github.invinciblexray.andropi.robot.transport.TransportType
@@ -37,6 +38,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertTrue
@@ -166,8 +168,17 @@ internal class SimRig(private val host: String, private val scope: CoroutineScop
     }
 }
 
-/** Run with ANDROPI_SIM_BENCH=<output file>, the simulator and its page open. Measures, judges nothing. */
+/**
+ * Run with ANDROPI_SIM_BENCH=<output file>, the simulator and its page open. Measures, judges nothing.
+ * A scenario can name hard conditions of the simulator first: "blur+shake/box". ANDROPI_SIM_CAMERA_ONLY=1
+ * breaks the ultrasonic sensor for the whole run.
+ */
 class SimAutonomyBench {
+    private companion object {
+        val CONDITIONS = listOf("blur", "shake", "plainFloor", "dark", "person")
+        const val ROVER_RADIUS_M = 0.14
+    }
+
     private val out = StringBuilder()
     private fun say(s: String) { out.appendLine(s); println(s) }
     private fun f(v: Number) = String.format(Locale.US, "%.2f", v.toDouble())
@@ -177,13 +188,20 @@ class SimAutonomyBench {
         val file = System.getenv("ANDROPI_SIM_BENCH").orEmpty()
         assumeTrue("ANDROPI_SIM_BENCH not set", file.isNotEmpty())
         val scenarios = System.getenv("ANDROPI_SIM_SCENARIOS").orEmpty().ifEmpty { "still,forward,turn,goal,box" }.split(",")
+        val cameraOnly = System.getenv("ANDROPI_SIM_CAMERA_ONLY") == "1"
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val rig = SimRig("127.0.0.1", scope)
         try {
             rig.connect()
-            for (name in scenarios) {
+            rig.action("""{"action":"fault","id":"us_front","value":$cameraOnly}""")
+            for (scenario in scenarios) {
+                val wanted = scenario.substringBefore('/', "").split("+")
+                for (id in CONDITIONS) rig.action("""{"action":"condition","id":"$id","value":false}""")
                 rig.reset()
-                say("=== $name")
+                for (id in CONDITIONS) if (id in wanted) rig.action("""{"action":"condition","id":"$id","value":true}""")
+                repeat(5) { rig.tick() }
+                say("=== $scenario")
+                val name = scenario.substringAfter('/')
                 when (name) {
                     "still" -> drive(rig, 40, 0f, 0f)
                     "forward" -> drive(rig, 35, 0.25f, 0f)
@@ -193,12 +211,15 @@ class SimAutonomyBench {
                     "goalnear" -> goal(rig, 0.5f, 0f)
                     "goalside" -> goal(rig, 1.2f, 0.8f)
                     "box" -> { rig.action("""{"action":"dropBox"}"""); repeat(10) { rig.tick() }; goal(rig, 2.0f, 0f) }
+                    "boxlate" -> goal(rig, 2.0f, 0f, dropBoxAfterM = 0.3)
                     "estop" -> stopTest(rig) { rig.navigator.triggerEmergencyStop() }
                     "nocamera" -> stopTest(rig) { rig.camera.configure(null) }
                     "nowifi" -> stopTest(rig) { rig.action("""{"action":"linkBlocked","value":true}""") }
                     else -> error("unknown scenario $name")
                 }
             }
+            for (id in CONDITIONS) rig.action("""{"action":"condition","id":"$id","value":false}""")
+            rig.action("""{"action":"fault","id":"us_front","value":false}""")
         } finally {
             File(file).writeText(out.toString())
             rig.camera.configure(null)
@@ -238,20 +259,74 @@ class SimAutonomyBench {
         summary(rig, start, origin.xM, origin.yM, origin.yawDeg)
     }
 
-    private suspend fun goal(rig: SimRig, x: Float, y: Float) {
+    /** What the app believes stands around it (ahead/left of the rover, metres), and where it wants to go. */
+    private fun why(rig: SimRig): String {
+        val world = rig.world()
+        val p = world.pose
+        val a = Math.toRadians(p.yawDeg.toDouble())
+        fun body(x: Float, y: Float): Pair<Double, Double> {
+            val dx = x - p.xM; val dy = y - p.yM
+            return dx * cos(a) + dy * sin(a) to -dx * sin(a) + dy * cos(a)
+        }
+        fun show(points: List<Pair<Double, Double>>) = points.joinToString(" ") { "(${f(it.first)},${f(it.second)})" }
+        val near = world.spatialMap.obstaclePoints.map { body(it.first, it.second) }.filter { hypot(it.first, it.second) < 1.0 }
+        val path = rig.navigator.activePath.value
+        val free = rig.geo?.freeSpace
+        return "corridor=${world.recommendedCorridor} center=${free?.center} | remembered ${show(near)} | " +
+            "path partial=${path?.isPartial} ${show(path?.waypoints.orEmpty().map { body(it.xM, it.yM) })}"
+    }
+
+    /** Free space in metres between the rover (a circle, like the simulator's) and the nearest thing. */
+    private fun gap(t: SimRig.Truth): Double = t.json["world"]!!.jsonObject["obstacles"]!!.jsonArray.minOf { e ->
+        val o = e.jsonObject
+        fun d(k: String) = o[k]!!.jsonPrimitive.double
+        if ("r" in o) hypot(t.x - d("x"), t.y - d("y")) - d("r")
+        else hypot(maxOf(abs(t.x - d("x")) - d("w") / 2, 0.0), maxOf(abs(t.y - d("y")) - d("d") / 2, 0.0))
+    } - ROVER_RADIUS_M
+
+    private suspend fun goal(rig: SimRig, x: Float, y: Float, dropBoxAfterM: Double? = null) {
         val start = rig.truth()
         val origin = rig.localizer.localPoseFlow.value
         val result = rig.navigator.setGoal(LocalGoal(origin.xM + x, origin.yM + y), rig.world())
         say("goal ($x, $y): accepted=${result.isValid} ${result.reason.orEmpty()}")
         if (!result.isValid) return
         var i = 0
-        while (rig.navigator.activeGoal.value != null && i < 260) {
+        var hits = 0
+        var stops = 0
+        var moving = false
+        var nearest = Double.MAX_VALUE
+        var dropped = dropBoxAfterM == null
+        val t0 = System.currentTimeMillis()
+        while (rig.navigator.activeGoal.value != null && i < 300) {
             rig.tick(); i++
+            val now = rig.truth()
+            if (now.collided) hits++
+            nearest = minOf(nearest, gap(now))
+            val moves = abs(now.json["v"]!!.jsonPrimitive.double) > 0.02 || abs(now.json["w"]!!.jsonPrimitive.double) > 0.1
+            if (moving && !moves) stops++
+            moving = moves
+            if (!dropped && hypot(now.x - start.x, now.y - start.y) > dropBoxAfterM!!) {
+                dropped = true
+                rig.action("""{"action":"dropBox"}""")
+            }
             if (i % 10 == 0) say(line(rig, start, i))
         }
+        val seconds = (System.currentTimeMillis() - t0) / 1000.0
+        // A goal also ends without arriving: E-stop, lost link, no measured progress.
+        val nav = rig.navigator.stateMachine.snapshot.value
+        val ended = if (nav.state == NavigationState.GOAL_REACHED) "arrived" else "NOT arrived (${nav.state}: ${nav.reason.take(90)})"
+        if (nav.state != NavigationState.GOAL_REACHED) say("why: ${why(rig)}")
+        rig.navigator.clearGoal()
         repeat(8) { rig.tick() }
         say("end ${line(rig, start, i + 8)}")
         summary(rig, start, origin.xM, origin.yM, origin.yawDeg)
+        val end = rig.truth()
+        val c = cos(start.theta); val s = sin(start.theta)
+        val miss = hypot(end.x - (start.x + x * c - y * s), end.y - (start.y + x * s + y * c))
+        say(
+            "RESULT $ended in ${f(seconds)} s, ${f(miss)} m from the goal, " +
+                "nearest thing ${f(nearest)} m, ${if (hits > 0) "HIT ($hits ticks)" else "no hit"}, $stops stops",
+        )
     }
 
     /** Starts a goal, waits until the rover really moves, then breaks something and measures the stop. */
