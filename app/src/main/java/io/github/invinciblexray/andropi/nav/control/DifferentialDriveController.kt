@@ -1,8 +1,10 @@
 package io.github.invinciblexray.andropi.nav.control
 
+import io.github.invinciblexray.andropi.core.model.RoverSize
 import io.github.invinciblexray.andropi.core.model.MotionCommand
 import io.github.invinciblexray.andropi.localization.LocalPose
 import io.github.invinciblexray.andropi.mapping.ObstacleMemory
+import io.github.invinciblexray.andropi.vision.SectorClearancePolicy
 import io.github.invinciblexray.andropi.nav.model.LocalGoal
 import io.github.invinciblexray.andropi.nav.planner.PlannedPath
 import io.github.invinciblexray.andropi.nav.planner.Waypoint
@@ -115,18 +117,14 @@ class DifferentialDriveController(
      * rover's width there, the nearest direction beside it that is open. Null when there is nothing
      * to turn to. Never moves ahead. [obstacles] are measured positions (x, y) in the map frame.
      */
-    fun turnTowards(path: PlannedPath, pose: LocalPose, nowMs: Long, obstacles: List<Pair<Float, Float>> = emptyList()): MotionCommand? {
+    fun turnTowards(
+        path: PlannedPath, pose: LocalPose, nowMs: Long, obstacles: List<Pair<Float, Float>> = emptyList(), halfWidthM: Float = RoverSize().halfWidthM,
+    ): MotionCommand? {
         if (path.isEmpty) return null
         val target = selectLookaheadWaypoint(path.waypoints, pose)
         val yaw = Math.toRadians(pose.yawDeg.toDouble()).toFloat()
         val bearing = atan2(target.yM - pose.yM, target.xM - pose.xM)
-        fun isOpen(direction: Float) = obstacles.none { (x, y) ->
-            val dx = x - pose.xM
-            val dy = y - pose.yM
-            val ahead = dx * cos(direction) + dy * sin(direction)
-            val left = -dx * sin(direction) + dy * cos(direction)
-            ahead > 0f && ahead < LOOK_AHEAD_M && Math.abs(left) <= ObstacleMemory.HALF_WIDTH_M
-        }
+        fun isOpen(direction: Float) = isOpen(pose, direction, obstacles, LOOK_AHEAD_M, halfWidthM)
         val offset = OPEN_OFFSETS_RAD.firstOrNull { isOpen(bearing + it) } ?: return null
         val error = normalizeAngleRad(bearing + offset - yaw)
         if (Math.abs(error) < if (isOpen(yaw)) MIN_TURN_RAD else MIN_TURN_ASIDE_RAD) return null
@@ -137,13 +135,22 @@ class DifferentialDriveController(
         )
     }
 
+    /** True when nothing of [obstacles] stands in the rover's width up to [aheadM] in the map direction [direction] (radians). */
+    fun isOpen(pose: LocalPose, direction: Float, obstacles: List<Pair<Float, Float>>, aheadM: Float, halfWidthM: Float = RoverSize().halfWidthM): Boolean = obstacles.none { (x, y) ->
+        val dx = x - pose.xM
+        val dy = y - pose.yM
+        val ahead = dx * cos(direction) + dy * sin(direction)
+        val left = -dx * sin(direction) + dy * cos(direction)
+        ahead > 0f && ahead < aheadM && Math.abs(left) <= halfWidthM
+    }
+
     private companion object {
         /** A smaller turn on the spot would overshoot: the firmware turns with a fixed strong power. */
         const val MIN_TURN_RAD = 0.30f
         /** Beside an obstacle a few degrees decide whether the rover fits past it. */
         const val MIN_TURN_ASIDE_RAD = 0.09f
-        /** The free room the vision asks for ahead (0.50 m from the camera), from the rover's middle. */
-        const val LOOK_AHEAD_M = 0.50f + ObstacleMemory.CAMERA_AHEAD_M
+        /** The free room the vision asks for ahead, from the rover's middle. */
+        const val LOOK_AHEAD_M = SectorClearancePolicy.MIN_ROOM_M + ObstacleMemory.FRONT_AHEAD_M
         /** Directions to try, nearest to the path first, up to 60 degrees to either side. */
         val OPEN_OFFSETS_RAD = listOf(0f) + (1..6).flatMap { k -> Math.toRadians(k * 10.0).toFloat().let { listOf(it, -it) } }
         /**

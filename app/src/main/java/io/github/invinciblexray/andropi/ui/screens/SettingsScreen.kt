@@ -492,8 +492,11 @@ private fun BenchmarkCard(viewModel: AndroPiViewModel, status: io.github.invinci
 private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSettings) {
     var heightText by remember(settings.cameraHeightM) { mutableStateOf(fmt(settings.cameraHeightM, 3)) }
     var pitchText by remember(settings.cameraMountPitchDeg) { mutableStateOf(fmt(settings.cameraMountPitchDeg, 1)) }
+    var aheadText by remember(settings.cameraAheadM) { mutableStateOf(fmt(settings.cameraAheadM, 3)) }
     var hfovText by remember(settings.cameraHfovOverrideDeg) { mutableStateOf(fmt(settings.cameraHfovOverrideDeg, 1)) }
     var vfovText by remember(settings.cameraVfovOverrideDeg) { mutableStateOf(fmt(settings.cameraVfovOverrideDeg, 1)) }
+    var widthText by remember(settings.roverSize) { mutableStateOf(fmt(settings.roverSize.widthM, 2)) }
+    var lengthText by remember(settings.roverSize) { mutableStateOf(fmt(settings.roverSize.lengthM, 2)) }
     var trackText by remember(settings.trackWidthM) { mutableStateOf(fmt(settings.trackWidthM, 3)) }
     var pivotText by remember(settings.pivotMinPwm) { mutableStateOf(settings.pivotMinPwm.toString()) }
     var driveText by remember(settings.driveMinPwm) { mutableStateOf(settings.driveMinPwm.toString()) }
@@ -539,6 +542,16 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
                 colors = appTextFieldColors(),
             )
         }
+        OutlinedTextField(
+            value = aheadText,
+            onValueChange = { aheadText = it },
+            label = { Text("Lens ahead of the wheels (m)") },
+            supportingText = { Text("From the middle between the driven wheels forward to the lens, minus if behind. A wrong value puts obstacles that much off") },
+            singleLine = true,
+            keyboardOptions = decimal,
+            modifier = Modifier.fillMaxWidth(),
+            colors = appTextFieldColors(),
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceM)) {
             OutlinedTextField(
                 value = hfovText,
@@ -562,7 +575,7 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
             )
         }
         Text(
-            "In use: height ${fmt(effective.heightM, 3)} m · tilt ${fmt(effective.mountPitchDeg, 1)}° · " +
+            "In use: height ${fmt(effective.heightM, 3)} m · tilt ${fmt(effective.mountPitchDeg, 1)}° · ahead ${fmt(effective.aheadM, 3)} m · " +
                 "HFOV ${fmt(effective.hfovDeg, 1)}° · VFOV ${fmt(effective.vfovDeg, 1)}°. " +
                 "Tilt is added to IMU pitch only after \"Calibrate level\" (Sensors).",
             style = MaterialTheme.typography.bodySmall,
@@ -571,6 +584,28 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
     }
 
     AppCard(title = "Rover") {
+        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceM)) {
+            OutlinedTextField(
+                value = widthText,
+                onValueChange = { widthText = it },
+                label = { Text("Rover width (m)") },
+                supportingText = { Text("Widest point, wheels and phone included") },
+                singleLine = true,
+                keyboardOptions = decimal,
+                modifier = Modifier.weight(1f),
+                colors = appTextFieldColors(),
+            )
+            OutlinedTextField(
+                value = lengthText,
+                onValueChange = { lengthText = it },
+                label = { Text("Rover length (m)") },
+                supportingText = { Text("Never less than measured: it keeps its distance by this") },
+                singleLine = true,
+                keyboardOptions = decimal,
+                modifier = Modifier.weight(1f),
+                colors = appTextFieldColors(),
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceM)) {
             OutlinedTextField(
                 value = trackText,
@@ -626,8 +661,11 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
                 viewModel.saveRoverGeometry(
                     cameraHeightM = h,
                     cameraMountPitchDeg = pitchText.toFloatInput() ?: settings.cameraMountPitchDeg,
+                    cameraAheadM = aheadText.toFloatInput() ?: settings.cameraAheadM,
                     hfovOverrideDeg = hfovText.toFloatInput() ?: settings.cameraHfovOverrideDeg,
                     vfovOverrideDeg = vfovText.toFloatInput() ?: settings.cameraVfovOverrideDeg,
+                    roverWidthM = widthText.toFloatInput() ?: settings.roverSize.widthM,
+                    roverLengthM = lengthText.toFloatInput() ?: settings.roverSize.lengthM,
                     trackWidthM = trackText.toFloatInput() ?: settings.trackWidthM,
                     pivotMinPwm = pivotText.trim().toIntOrNull() ?: settings.pivotMinPwm,
                     driveMinPwm = driveText.trim().toIntOrNull() ?: settings.driveMinPwm,

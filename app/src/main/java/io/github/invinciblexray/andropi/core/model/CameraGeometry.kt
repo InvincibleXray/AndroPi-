@@ -24,6 +24,10 @@ data class CameraGeometry(
     val vfovDeg: Float,
     /** True once the operator has entered/confirmed the mount height. */
     val isCalibrated: Boolean,
+    /** Lens ahead of the point the rover turns around, metres. Without it, everything seen stands that much off in the map. */
+    val aheadM: Float = DEFAULT_AHEAD_M,
+    /** Added to every tilt, wherever it comes from: what the floor said while driving (TiltLearner). */
+    val tiltTrimDeg: Float = 0f,
 ) {
     /** Focal length in pixels along x for an image of [imageWidth] pixels. */
     fun focalPxX(imageWidth: Int): Float =
@@ -34,6 +38,9 @@ data class CameraGeometry(
         (imageHeight / 2f) / tan(Math.toRadians(vfovDeg / 2.0)).toFloat()
 
     companion object {
+        /** At the front edge of the rover. */
+        const val DEFAULT_AHEAD_M = 0.11f
+
         /** Conservative placeholder used until the operator calibrates. Marked uncalibrated. */
         val UNCALIBRATED_DEFAULT = CameraGeometry(
             heightM = 0.20f,

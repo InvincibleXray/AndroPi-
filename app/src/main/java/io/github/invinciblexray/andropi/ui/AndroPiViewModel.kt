@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.ui
 
+import io.github.invinciblexray.andropi.core.model.RoverSize
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -431,9 +432,12 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
   fun saveRoverGeometry(
     cameraHeightM: Float,
     cameraMountPitchDeg: Float,
+    cameraAheadM: Float,
     hfovOverrideDeg: Float,
     vfovOverrideDeg: Float,
     trackWidthM: Float,
+    roverWidthM: Float,
+    roverLengthM: Float,
     pivotMinPwm: Int,
     driveMinPwm: Int,
     profile: io.github.invinciblexray.andropi.core.config.PerformanceProfile,
@@ -444,9 +448,13 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
           cameraHeightM = NodeSettings.sanitizeCameraHeightM(cameraHeightM),
           cameraHeightCalibrated = true,
           cameraMountPitchDeg = NodeSettings.sanitizeMountPitchDeg(cameraMountPitchDeg),
+          cameraAheadM = NodeSettings.sanitizeCameraAheadM(cameraAheadM),
           cameraHfovOverrideDeg = NodeSettings.sanitizeFovOverrideDeg(hfovOverrideDeg),
           cameraVfovOverrideDeg = NodeSettings.sanitizeFovOverrideDeg(vfovOverrideDeg),
           trackWidthM = NodeSettings.sanitizeTrackWidthM(trackWidthM),
+          roverSize = RoverSize(
+            RoverSize.sanitize(roverWidthM, RoverSize.DEFAULT_WIDTH_M), RoverSize.sanitize(roverLengthM, RoverSize.DEFAULT_LENGTH_M),
+          ),
           pivotMinPwm = NodeSettings.sanitizePivotMinPwm(pivotMinPwm),
           driveMinPwm = NodeSettings.sanitizeDriveMinPwm(driveMinPwm),
           performanceProfile = profile,

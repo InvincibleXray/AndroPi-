@@ -1,5 +1,5 @@
 import { buildBelief, parseBelief } from './belief.js';
-import { CAM_HEIGHT_M, MOUNT_LIMITS, MOUNT_PITCH_DEG } from './cameraLink.js';
+import { CAM_HEIGHT_M, MOUNT_LIMITS, MOUNT_PITCH_DEG, CAM_AHEAD_M } from './cameraLink.js';
 import { CONDITION_IDS, Person, SHAKE_LIMITS, shakeAt, STILL } from './conditions.js';
 import { FirmwareSim } from './firmware.js';
 import { hitsObstacle, RoverPhysics, ROBOT } from './physics.js';
@@ -45,7 +45,7 @@ export class Simulator {
     this._app = { connected: false, remote: null };
     this._faults = { us_front: false, tof_front: false, enc: false, imu_ext: false };
     this._conditions = Object.fromEntries(CONDITION_IDS.map((id) => [id, false]));
-    this._mount = { heightM: CAM_HEIGHT_M, pitchDeg: MOUNT_PITCH_DEG };
+    this._mount = { heightM: CAM_HEIGHT_M, pitchDeg: MOUNT_PITCH_DEG, aheadM: CAM_AHEAD_M };
     this._shakeStrength = 1;
     this._person = null;
     this._commands = [];
@@ -275,10 +275,10 @@ export class Simulator {
   }
 
   /** Where the phone sits on the rover. The app is told, as if its settings were right. */
-  setMount(heightM, pitchDeg) {
+  setMount(heightM, pitchDeg, aheadM = this._mount.aheadM) {
     const inside = (v, [lo, hi]) => Number.isFinite(v) && v >= lo && v <= hi;
-    if (!inside(heightM, MOUNT_LIMITS.heightM) || !inside(pitchDeg, MOUNT_LIMITS.pitchDeg)) return false;
-    this._mount = { heightM, pitchDeg };
+    if (!inside(heightM, MOUNT_LIMITS.heightM) || !inside(pitchDeg, MOUNT_LIMITS.pitchDeg) || !inside(aheadM, MOUNT_LIMITS.aheadM)) return false;
+    this._mount = { heightM, pitchDeg, aheadM };
     return true;
   }
 

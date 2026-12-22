@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.mapping
 
+import io.github.invinciblexray.andropi.core.model.RoverSize
 import io.github.invinciblexray.andropi.localization.Landmark
 import io.github.invinciblexray.andropi.localization.LocalPose
 import kotlin.math.hypot
@@ -47,22 +48,38 @@ class LocalSpatialMap(
     var obstaclePoints: List<Pair<Float, Float>> = emptyList()
 
     /**
+     * Not seen because one of [obstaclePoints] is in front. The rover must not brush against it, but no
+     * way is refused for it: ways lead over places seen free only, and these are not.
+     */
+    var hiddenPoints: List<Pair<Float, Float>> = emptyList()
+
+    /** Everything the rover must not touch. */
+    val solidPoints: List<Pair<Float, Float>> get() = obstaclePoints + hiddenPoints
+
+    /** Where something stood in an earlier run. Ways lead around it as long as there is another one. */
+    var earlierPoints: List<Pair<Float, Float>> = emptyList()
+
+    /** How far the middle of the rover keeps from [obstaclePoints], see [RoverSize.clearanceM]. */
+    var clearanceM = RoverSize().clearanceM
+
+    /**
      * Cells the middle of the rover must stay out of because of obstacles. An occupied cell keeps
      * [inflationCells] cells around it clear. Where the obstacle was measured to the decimetre the
      * distance counts from there: a quarter-metre cell on each side would close a gap that the
-     * rover fits through.
+     * rover fits through. [withEarlier]: also where something stood in an earlier run.
      */
-    fun obstacleMask(inflationCells: Int): Array<BooleanArray> {
+    fun obstacleMask(inflationCells: Int, withEarlier: Boolean = false): Array<BooleanArray> {
         val mask = Array(gridWidth) { BooleanArray(gridHeight) }
         val measured = Array(gridWidth) { BooleanArray(gridHeight) }
-        val reach = kotlin.math.ceil(POINT_CLEARANCE_M / resolutionM).toInt() + 1
-        for ((x, y) in obstaclePoints) {
+        val reach = kotlin.math.ceil(clearanceM / resolutionM).toInt() + 1
+        for ((i, point) in (if (withEarlier) obstaclePoints + earlierPoints else obstaclePoints).withIndex()) {
+            val (x, y) = point
             val px = Math.round(x / resolutionM) + gridWidth / 2
             val py = Math.round(y / resolutionM) + gridHeight / 2
             for (gx in px - reach..px + reach) for (gy in py - reach..py + reach) {
                 if (gx !in 0 until gridWidth || gy !in 0 until gridHeight) continue
-                if (gx == px && gy == py) measured[gx][gy] = true
-                if (kotlin.math.hypot(cells[gx][gy].mapXM - x, cells[gx][gy].mapYM - y) <= POINT_CLEARANCE_M) mask[gx][gy] = true
+                if (gx == px && gy == py && i < obstaclePoints.size) measured[gx][gy] = true
+                if (kotlin.math.hypot(cells[gx][gy].mapXM - x, cells[gx][gy].mapYM - y) <= clearanceM) mask[gx][gy] = true
             }
         }
         for (gx in 0 until gridWidth) for (gy in 0 until gridHeight) {
@@ -249,6 +266,9 @@ class LocalSpatialMap(
             }
         }
         copy.obstaclePoints = obstaclePoints
+        copy.earlierPoints = earlierPoints
+        copy.hiddenPoints = hiddenPoints
+        copy.clearanceM = clearanceM
         copy.keyframes.addAll(keyframes)
         copy.nextKeyframeId = nextKeyframeId
         copy.lastDecayTimeMs = lastDecayTimeMs
@@ -264,14 +284,12 @@ class LocalSpatialMap(
             }
         }
         obstaclePoints = emptyList()
+        earlierPoints = emptyList()
+        hiddenPoints = emptyList()
         keyframes.clear()
         nextKeyframeId = 1
         lastDecayTimeMs = 0L
     }
 
-    companion object {
-        /** Half the length of the rover (0.225 m), 0.05 m for the 10 cm points, and room for cutting corners of the path. */
-        const val POINT_CLEARANCE_M = 0.34f
-    }
 }
 

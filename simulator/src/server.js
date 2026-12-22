@@ -261,7 +261,7 @@ export async function startServer({
         return done;
       }
       case 'mount': {
-        const done = simulator.setMount(body.heightM, body.pitchDeg);
+        const done = simulator.setMount(body.heightM, body.pitchDeg, body.aheadM);
         recordSnapshot();
         return done;
       }

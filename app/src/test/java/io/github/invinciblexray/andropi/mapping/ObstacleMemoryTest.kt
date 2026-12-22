@@ -41,10 +41,39 @@ class ObstacleMemoryTest {
     @Test
     fun `floor seen behind it removes it, floor seen only up to it does not`() {
         seeBox()
-        memory.floorSeen(start, 0f, 0.45f)
+        fun floorAt(ahead: Float) = List(9) { ObstaclePoint(ahead, (-0.16f + it * 0.04f) * ahead / 0.45f) }
+        repeat(5) { memory.floorSeen(start, floorAt(0.45f)) }
         assertNotNull(memory.nearestAheadM(start, 0f, 1_000L))
-        memory.floorSeen(start, 0f, 0.8f)
+        repeat(5) { memory.floorSeen(start, floorAt(0.8f)) }
         assertNull(memory.nearestAheadM(start, 0f, 1_000L))
+    }
+
+    @Test
+    fun `floor seen beside a box does not take its edge away`() {
+        seeBox() // from -0.08 to 0.08 m
+        repeat(20) { memory.floorSeen(start, List(6) { ObstaclePoint(1.0f, 0.28f + it * 0.05f) }) } // passes the box 0.126 m or more to the left
+        val left = memory.positions(start, 1_000L).maxOf { it.second }
+        assertEquals("the left edge stands where it was measured", 0.06f, left, 0.03f)
+    }
+
+    @Test
+    fun `a place is where it was measured, not the middle of its cell`() {
+        repeat(4) { memory.add(List(4) { ObstaclePoint(aheadM = 0.40f, leftM = 0.19f) }, start, it * 60L) }
+        val (x, y) = memory.positions(start, 1_000L).single()
+        assertEquals(0.51f, x, 0.005f) // the camera sits 0.11 m ahead of the middle
+        assertEquals(0.19f, y, 0.005f)
+    }
+
+    @Test
+    fun `where the lens sits moves what it saw, not what the range sensor at the front measured`() {
+        for (lens in listOf(0.02f, 0.30f)) {
+            val seen = ObstacleMemory().apply { cameraAheadM = lens }
+            repeat(4) { seen.add(List(4) { ObstaclePoint(aheadM = 0.40f, leftM = 0f) }, start, it * 60L) }
+            assertEquals("room in front of the rover", lens + 0.40f - 0.11f, seen.nearestAheadM(start, 0f, 1_000L)!!, 0.005f)
+            val measured = ObstacleMemory().apply { cameraAheadM = lens }
+            repeat(6) { measured.addRange(0.15f, start, it * 100L) }
+            assertEquals(0.15f, measured.nearestAheadM(start, 0f, 1_000L)!!, 0.005f)
+        }
     }
 
     @Test
@@ -66,5 +95,18 @@ class ObstacleMemoryTest {
         assertNull(memory.nearestAheadM(pose, 0f, 2_000L))
         repeat(3) { memory.addRange(0.47f, pose, 2_000L + it * 100L) }
         assertEquals(0.47f, memory.nearestAheadM(pose, 0f, 2_300L)!!, 0.06f)
+    }
+
+    @Test
+    fun `what a thing hides counts as solid until floor is seen there`() {
+        val memory = ObstacleMemory().apply { cameraAheadM = 0f }
+        repeat(4) { memory.add(listOf(ObstaclePoint(0.55f, 0f), ObstaclePoint(0.55f, 0f)), start, 0L) }
+        fun known() = (memory.positions(start, 0L) + memory.hiddenPositions(start, 0L)).map { it.first }.sorted()
+        assertEquals(listOf(0.55f, 0.65f, 0.75f), known().map { Math.round(it * 100) / 100f })
+        assertEquals("only the front was measured", 1, memory.positions(start, 0L).size)
+        // From the side the camera looks behind it.
+        val beside = start.copy(xM = 0.70f, yM = -0.5f, yawDeg = 90f)
+        memory.floorSeen(beside, List(3) { ObstaclePoint(0.8f, -0.05f) })
+        assertEquals(listOf(0.55f, 0.65f), known().map { Math.round(it * 100) / 100f })
     }
 }

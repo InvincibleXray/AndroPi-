@@ -242,9 +242,10 @@ class NavigationSafetyGate(
 
     /** True when the next moments of this motion bring the rover nearer than its half width to a remembered obstacle. */
     private fun wouldTouch(v: Float, w: Float, worldModel: NavigationWorldModel): Boolean {
-        val keepM = (worldModel.roverWidthM.takeIf { it.isFinite() && it > 0f } ?: 0.35f) / 2f + BESIDE_MARGIN_M
+        // The same width as for the way ahead: with more, the rover would face an open way and not be allowed to take it.
+        val keepM = worldModel.roverSize.halfWidthM
         val pose = worldModel.pose
-        val near = worldModel.spatialMap.obstaclePoints.filter { (x, y) -> hypot(x - pose.xM, y - pose.yM) < keepM + v * LOOK_AHEAD_S }
+        val near = worldModel.spatialMap.solidPoints.filter { (x, y) -> hypot(x - pose.xM, y - pose.yM) < keepM + v * LOOK_AHEAD_S }
         if (near.isEmpty()) return false
         val yaw = Math.toRadians(pose.yawDeg.toDouble())
         for (step in 1..LOOK_AHEAD_STEPS) {
@@ -262,8 +263,6 @@ class NavigationSafetyGate(
 
     companion object {
         const val TOO_CLOSE_BESIDE = "Too close to something beside the rover"
-        /** Things were remembered 5 to 10 cm further off than they stood. With 14 cm the rover got stuck beside them. */
-        private const val BESIDE_MARGIN_M = 0.08f
         private const val LOOK_AHEAD_S = 0.6f
         private const val LOOK_AHEAD_STEPS = 4
     }
@@ -300,7 +299,7 @@ class NavigationSafetyGate(
         var stop = false
         var limit: Float? = null
         val reasons = mutableListOf<String>()
-        val roverHalfWidth = (worldModel.roverWidthM.takeIf { it.isFinite() && it > 0f } ?: 0.35f) / 2f
+        val roverHalfWidth = worldModel.roverSize.widthM / 2f
 
         for (obj in worldModel.semanticObjects) {
             val ageMs = (nowMs - obj.timestampMs).coerceAtLeast(0L) // future stamp => treat as fresh

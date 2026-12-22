@@ -9,7 +9,7 @@ const CAM_VFOV_DEG = THREE.MathUtils.radToDeg(
 );
 const CAM_NEAR = 0.02;
 const CAM_FAR = 60;
-const CAM_FORWARD_OFFSET = 0.02;
+const CAM_AHEAD_M = 0.02;
 const CAM_HEIGHT_M = 0.20;
 const JPEG_QUALITY = 0.85;
 // Hard conditions
@@ -164,7 +164,7 @@ export function createEyeCamera(scene, { canvasHost, statusEl } = {}) {
   );
 
   /** Where the phone sits; the tilt is positive looking down. */
-  let mount = { heightM: CAM_HEIGHT_M, pitchDeg: 0 };
+  let mount = { heightM: CAM_HEIGHT_M, pitchDeg: 0, aheadM: CAM_AHEAD_M };
 
   /** Draws what the camera sees in this snapshot; returns the canvas that holds the picture. */
   function renderSnapshot(snap) {
@@ -197,8 +197,8 @@ export function createEyeCamera(scene, { canvasHost, statusEl } = {}) {
   function renderPose(pose, cam) {
     const cos = Math.cos(pose.theta);
     const sin = Math.sin(pose.theta);
-    const px = pose.x + cos * CAM_FORWARD_OFFSET;
-    const pz = -pose.y - sin * CAM_FORWARD_OFFSET;
+    const px = pose.x + cos * mount.aheadM;
+    const pz = -pose.y - sin * mount.aheadM;
 
     // Horizontal optical axis unless the phone is mounted tilted or the rover shakes
     const height = mount.heightM + (cam?.upM || 0);

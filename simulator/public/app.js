@@ -58,6 +58,7 @@ const els = {
   conditionList: document.getElementById('condition-list'),
   mountHeight: document.getElementById('mount-height'),
   mountTilt: document.getElementById('mount-tilt'),
+  mountAhead: document.getElementById('mount-ahead'),
   shakeStrength: document.getElementById('shake-strength'),
   sensorList: document.getElementById('sensor-list'),
   cmdList: document.getElementById('cmd-list'),
@@ -112,10 +113,10 @@ allOff.addEventListener('click', () => {
 els.conditionList.appendChild(allOff);
 
 // Where the phone sits on the rover
-for (const input of [els.mountHeight, els.mountTilt]) {
+for (const input of [els.mountHeight, els.mountTilt, els.mountAhead]) {
   input.addEventListener('change', () => {
-    if (!els.mountHeight.checkValidity() || !els.mountTilt.checkValidity()) return;
-    sendAction({ action: 'mount', heightM: els.mountHeight.valueAsNumber / 100, pitchDeg: els.mountTilt.valueAsNumber }, 'Camera position');
+    if (!els.mountHeight.checkValidity() || !els.mountTilt.checkValidity() || !els.mountAhead.checkValidity()) return;
+    sendAction({ action: 'mount', heightM: els.mountHeight.valueAsNumber / 100, pitchDeg: els.mountTilt.valueAsNumber, aheadM: els.mountAhead.valueAsNumber / 100 }, 'Camera position');
   });
 }
 
@@ -418,6 +419,7 @@ function renderSnapshot(snap) {
   if (snap.mount) {
     if (document.activeElement !== els.mountHeight) els.mountHeight.value = Math.round(snap.mount.heightM * 100);
     if (document.activeElement !== els.mountTilt) els.mountTilt.value = snap.mount.pitchDeg;
+    if (document.activeElement !== els.mountAhead) els.mountAhead.value = Math.round(snap.mount.aheadM * 100);
   }
 
   // Link status

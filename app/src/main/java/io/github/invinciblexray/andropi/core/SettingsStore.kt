@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.core
 
+import io.github.invinciblexray.andropi.core.model.RoverSize
 import android.app.ActivityManager
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -70,12 +71,16 @@ data class NodeSettings(
    * uncalibrated, because the raw IMU pitch then already measures the absolute tilt.
    */
   val cameraMountPitchDeg: Float = 0f,
+  /** Lens ahead of the middle between the wheels (metres, negative = behind it). */
+  val cameraAheadM: Float = CameraGeometry.DEFAULT_AHEAD_M,
   /** Horizontal FOV override in degrees; 0 = auto (Camera2 focal length / sensor size). */
   val cameraHfovOverrideDeg: Float = 0f,
   /** Vertical FOV override in degrees; 0 = auto (derived from HFOV and frame aspect). */
   val cameraVfovOverrideDeg: Float = 0f,
   /** Wheel track width (centre to centre, metres). 0.20 = current firmware `ROVER_TRACK_WIDTH_M`. */
   val trackWidthM: Float = DEFAULT_TRACK_WIDTH_M,
+  /** Outline from above with wheels and phone (m). */
+  val roverSize: RoverSize = RoverSize(),
   /** Minimum PWM the firmware uses for in-place pivots (ground needs more than the 45 deadband). */
   val pivotMinPwm: Int = DEFAULT_PIVOT_MIN_PWM,
   /** Duty from which the motors really start, used for autonomous driving only. 45 = off (firmware deadband). */
@@ -138,6 +143,7 @@ data class NodeSettings(
       hfovDeg = hfov,
       vfovDeg = vfov,
       isCalibrated = cameraHeightCalibrated,
+      aheadM = sanitizeCameraAheadM(cameraAheadM),
     )
   }
 
@@ -151,6 +157,8 @@ data class NodeSettings(
     const val MIN_CAMERA_HEIGHT_M = 0.03f
     const val MAX_CAMERA_HEIGHT_M = 2.0f
     const val MAX_MOUNT_PITCH_DEG = 60f
+    const val MIN_CAMERA_AHEAD_M = -0.20f
+    const val MAX_CAMERA_AHEAD_M = 0.40f
     const val MIN_TRACK_WIDTH_M = 0.08f // = firmware CONFIG clamp
     const val MAX_TRACK_WIDTH_M = 0.60f // = firmware CONFIG clamp
     const val MIN_PIVOT_PWM = 45 // firmware deadband / CONFIG clamp
@@ -172,6 +180,9 @@ data class NodeSettings(
 
     fun sanitizeMountPitchDeg(v: Float): Float =
       if (v.isFinite()) v.coerceIn(-MAX_MOUNT_PITCH_DEG, MAX_MOUNT_PITCH_DEG) else 0f
+
+    fun sanitizeCameraAheadM(v: Float): Float =
+      if (v.isFinite()) v.coerceIn(MIN_CAMERA_AHEAD_M, MAX_CAMERA_AHEAD_M) else CameraGeometry.DEFAULT_AHEAD_M
 
     fun sanitizeTrackWidthM(v: Float): Float =
       if (v.isFinite()) v.coerceIn(MIN_TRACK_WIDTH_M, MAX_TRACK_WIDTH_M) else DEFAULT_TRACK_WIDTH_M
@@ -267,8 +278,13 @@ class SettingsStore(private val context: Context) {
       cameraHeightM = NodeSettings.sanitizeCameraHeightM(p[KEY_CAMERA_HEIGHT_M] ?: NodeSettings.DEFAULT_CAMERA_HEIGHT_M),
       cameraHeightCalibrated = p[KEY_CAMERA_HEIGHT_CALIBRATED] ?: false,
       cameraMountPitchDeg = NodeSettings.sanitizeMountPitchDeg(p[KEY_CAMERA_MOUNT_PITCH] ?: 0f),
+      cameraAheadM = NodeSettings.sanitizeCameraAheadM(p[KEY_CAMERA_AHEAD_M] ?: CameraGeometry.DEFAULT_AHEAD_M),
       cameraHfovOverrideDeg = NodeSettings.sanitizeFovOverrideDeg(p[KEY_CAMERA_HFOV_OVERRIDE] ?: 0f),
       cameraVfovOverrideDeg = NodeSettings.sanitizeFovOverrideDeg(p[KEY_CAMERA_VFOV_OVERRIDE] ?: 0f),
+      roverSize = RoverSize(
+        RoverSize.sanitize(p[KEY_ROVER_WIDTH_M] ?: RoverSize.DEFAULT_WIDTH_M, RoverSize.DEFAULT_WIDTH_M),
+        RoverSize.sanitize(p[KEY_ROVER_LENGTH_M] ?: RoverSize.DEFAULT_LENGTH_M, RoverSize.DEFAULT_LENGTH_M),
+      ),
       trackWidthM = NodeSettings.sanitizeTrackWidthM(p[KEY_TRACK_WIDTH_M] ?: NodeSettings.DEFAULT_TRACK_WIDTH_M),
       pivotMinPwm = NodeSettings.sanitizePivotMinPwm(p[KEY_PIVOT_MIN_PWM] ?: NodeSettings.DEFAULT_PIVOT_MIN_PWM),
       driveMinPwm = NodeSettings.sanitizeDriveMinPwm(p[KEY_DRIVE_MIN_PWM] ?: NodeSettings.MIN_DRIVE_PWM),
@@ -314,8 +330,11 @@ class SettingsStore(private val context: Context) {
       p[KEY_CAMERA_HEIGHT_M] = NodeSettings.sanitizeCameraHeightM(next.cameraHeightM)
       p[KEY_CAMERA_HEIGHT_CALIBRATED] = next.cameraHeightCalibrated
       p[KEY_CAMERA_MOUNT_PITCH] = NodeSettings.sanitizeMountPitchDeg(next.cameraMountPitchDeg)
+      p[KEY_CAMERA_AHEAD_M] = NodeSettings.sanitizeCameraAheadM(next.cameraAheadM)
       p[KEY_CAMERA_HFOV_OVERRIDE] = NodeSettings.sanitizeFovOverrideDeg(next.cameraHfovOverrideDeg)
       p[KEY_CAMERA_VFOV_OVERRIDE] = NodeSettings.sanitizeFovOverrideDeg(next.cameraVfovOverrideDeg)
+      p[KEY_ROVER_WIDTH_M] = RoverSize.sanitize(next.roverSize.widthM, RoverSize.DEFAULT_WIDTH_M)
+      p[KEY_ROVER_LENGTH_M] = RoverSize.sanitize(next.roverSize.lengthM, RoverSize.DEFAULT_LENGTH_M)
       p[KEY_TRACK_WIDTH_M] = NodeSettings.sanitizeTrackWidthM(next.trackWidthM)
       p[KEY_PIVOT_MIN_PWM] = NodeSettings.sanitizePivotMinPwm(next.pivotMinPwm)
       p[KEY_DRIVE_MIN_PWM] = NodeSettings.sanitizeDriveMinPwm(next.driveMinPwm)
@@ -351,6 +370,7 @@ class SettingsStore(private val context: Context) {
     val KEY_CAMERA_HEIGHT_M = floatPreferencesKey("camera_height_m")
     val KEY_CAMERA_HEIGHT_CALIBRATED = booleanPreferencesKey("camera_height_calibrated")
     val KEY_CAMERA_MOUNT_PITCH = floatPreferencesKey("camera_mount_pitch_deg")
+    val KEY_CAMERA_AHEAD_M = floatPreferencesKey("camera_ahead_m")
     val KEY_CAMERA_HFOV_OVERRIDE = floatPreferencesKey("camera_hfov_override_deg")
     val KEY_CAMERA_VFOV_OVERRIDE = floatPreferencesKey("camera_vfov_override_deg")
     val KEY_TRACK_WIDTH_M = floatPreferencesKey("track_width_m")

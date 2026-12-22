@@ -101,6 +101,9 @@ class LocalSpatialMapper(
 
         // Remembered obstacles do not fade, so that the planner keeps leading around them.
         spatialMap.obstaclePoints = obstacles.positions(roverPose, nowMs)
+        spatialMap.hiddenPoints = obstacles.hiddenPositions(roverPose, nowMs)
+        spatialMap.earlierPoints = obstacles.earlierPositions()
+        spatialMap.clearanceM = obstacles.roverSize.clearanceM
         for ((x, y) in spatialMap.obstaclePoints) {
             val (gx, gy) = transformer.mapToGrid(io.github.invinciblexray.andropi.fusion.Point2D(x, y)) ?: continue
             spatialMap.updateCell(gx, gy, MapCellState.OCCUPIED, confidence = 0.9f, timestampMs = nowMs)

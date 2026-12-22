@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.sim
 
+import io.github.invinciblexray.andropi.core.model.RoverSize
 import io.github.invinciblexray.andropi.core.Availability
 import io.github.invinciblexray.andropi.core.CameraRunState
 import io.github.invinciblexray.andropi.core.CameraState
@@ -97,6 +98,10 @@ class SimCamera(
 
     /** Exact lens and mount of the simulated camera; null until the first picture. */
     @Volatile var geometry: CameraGeometry? = null
+        private set
+
+    /** Outline of the simulated rover. */
+    @Volatile var roverSize = RoverSize()
         private set
 
     /** Simulation time at which the app's map origin (0, 0, 0°) was set. */
@@ -208,12 +213,16 @@ class SimCamera(
             run = frame.run
         }
         lastTMs = frame.tMs
+        roverSize = RoverSize(
+            RoverSize.sanitize(frame.roverWidthM, RoverSize.DEFAULT_WIDTH_M), RoverSize.sanitize(frame.roverLengthM, RoverSize.DEFAULT_LENGTH_M),
+        )
         geometry = CameraGeometry(
             heightM = frame.cameraHeightM,
             mountPitchDeg = frame.mountPitchDeg,
             hfovDeg = frame.hfovDeg,
             vfovDeg = frame.vfovDeg,
             isCalibrated = true,
+            aheadM = frame.cameraAheadM,
         )
 
         val now = System.currentTimeMillis()

@@ -107,9 +107,7 @@ class VisualInertialLocalizer(
             cameraGeometry = cameraGeometry,
             // Pitch correction relative to the mount tilt, same rule as DistanceEstimator
             // (un-levelled IMU pitch is absolute and already contains the mount tilt).
-            imuPitchDeg = if (hasFreshImu && cameraGeometry != null) {
-                DistanceEstimator.effectiveCameraPitchDeg(cameraGeometry.mountPitchDeg, imuReading) - cameraGeometry.mountPitchDeg
-            } else null,
+            imuPitchDeg = cameraGeometry?.let { DistanceEstimator.cameraPitchDeg(it, imuReading.takeIf { hasFreshImu }) - it.mountPitchDeg },
             isRotationCompensated = hasFreshImu,
         )
 

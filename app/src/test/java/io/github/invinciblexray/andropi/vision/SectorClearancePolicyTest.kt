@@ -178,6 +178,16 @@ class SectorClearancePolicyTest {
     }
 
     @Test
+    fun lensBehindTheFront_leavesLessRoom_neverMore() {
+        val clear = SectorClearanceDecision(confidence = 0.8f, clearanceM = 0.9f, featureCount = 12)
+        assertEquals(0.81f, SectorClearancePolicy.countedFrom(clear, 0.11f, 0.02f).clearanceM, 1e-4f)
+        for (lens in listOf(0.11f, 0.30f)) assertEquals(clear, SectorClearancePolicy.countedFrom(clear, 0.11f, lens))
+        // Nearer than the grid starts, a hazard would not be marked.
+        assertEquals(0.2f, SectorClearancePolicy.countedFrom(clear.copy(clearanceM = 0.25f), 0.11f, 0.02f).clearanceM, 1e-4f)
+        assertEquals("nothing claimed stays nothing", 0f, SectorClearancePolicy.countedFrom(clear.copy(clearanceM = 0f), 0.11f, 0.02f).clearanceM, 0f)
+    }
+
+    @Test
     fun standingInFrontOfSomethingSeenBefore_claimsNoFreeSpace() {
         val standing = SectorClearancePolicy.decide(
             sectorTtc = noHazardTtc(), sectorInlierCount = 30, isStationaryBootstrap = true, stationaryConfidence = 0.9f,

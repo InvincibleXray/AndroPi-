@@ -490,7 +490,7 @@ class AndroPiController(private val appContext: Context) {
       // F3: geometry from settings (no hardcoded 0.95 m / 68° / 52°). The tracker forwards
       // imuPitchDeg to DistanceEstimator as the TOTAL camera pitch (mount + IMU).
       val geometry = currentCameraGeometry()
-      val cameraPitchDeg = DistanceEstimator.effectiveCameraPitchDeg(geometry.mountPitchDeg, imuReading)
+      val cameraPitchDeg = DistanceEstimator.cameraPitchDeg(geometry, imuReading)
       val tracks = tracker.update(
         detections = result.detectedObjects,
         cameraHfovDeg = geometry.hfovDeg,
@@ -555,6 +555,7 @@ class AndroPiController(private val appContext: Context) {
       }
       pictureResult = null
       flightTap.begin()
+      spatialMapper.obstacles.roverSize = roverSize(simulated)
       geometricVisionPipeline.processFrame(frame, imu)
       runCatching {
         flightTap.end(frame, simulated, imu, pictureResult, localizer.localPoseFlow.value, geometricVisionPipeline.lastMeasuredForwardSpeedMps)
@@ -763,7 +764,7 @@ class AndroPiController(private val appContext: Context) {
       "camera_mount_pitch_deg" to s.cameraMountPitchDeg.toString(),
       "camera_fov_override_deg" to "h=${s.cameraHfovOverrideDeg} v=${s.cameraVfovOverrideDeg} (0 = auto)",
       "camera_hfov_auto_deg" to (autoHfovDeg?.toString() ?: "unavailable"),
-      "camera_geometry_effective" to "h=${g.heightM} m pitch=${g.mountPitchDeg}° hfov=${"%.1f".format(g.hfovDeg)}° vfov=${"%.1f".format(g.vfovDeg)}°",
+      "camera_geometry_effective" to "h=${g.heightM} m pitch=${g.mountPitchDeg}° ahead=${g.aheadM} m hfov=${"%.1f".format(g.hfovDeg)}° vfov=${"%.1f".format(g.vfovDeg)}°",
       "track_width_m" to s.trackWidthM.toString(),
       "pivot_min_pwm" to s.pivotMinPwm.toString(),
       "drive_min_pwm" to s.driveMinPwm.toString(),
@@ -1300,6 +1301,7 @@ class AndroPiController(private val appContext: Context) {
           recommendedCorridor = geo?.recommendedCorridor ?: io.github.invinciblexray.andropi.vision.RecommendedCorridor.CENTER,
           ttcResult = geo?.ttcResult,
           visualConfidence = geo?.motionConfidence ?: 0f,
+          roverSize = spatialMapper.obstacles.roverSize, // as the map was made with
           // Age of the PERCEPTION evidence, not of this tick: if the camera / vision pipeline
           // stalls, the safety gate's staleness check must trip (0 = no result yet = stale).
           timestampMs = when {

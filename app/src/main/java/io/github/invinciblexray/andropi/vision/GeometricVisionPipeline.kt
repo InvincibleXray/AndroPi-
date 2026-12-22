@@ -225,11 +225,13 @@ class GeometricVisionPipeline(
         val validVectors = validation.validVectors
 
         // Step 3: RANSAC geometric flow consensus filtering
-        val horizonY = frame.height / 2f - (geoNow?.let { it.focalPxY(frame.height) * kotlin.math.tan(Math.toRadians(it.mountPitchDeg.toDouble())).toFloat() } ?: 0f)
+        // Where the camera looks must be the same for every step below.
+        val pitchNowDeg = geoNow?.let { DistanceEstimator.cameraPitchDeg(it, imuAtPrevious) } ?: 0f
+        val horizonY = frame.height / 2f - (geoNow?.let { it.focalPxY(frame.height) * kotlin.math.tan(Math.toRadians(pitchNowDeg.toDouble())).toFloat() } ?: 0f)
         // The floor itself tells what the gyro cannot, but only a phone that rocks is asked for it.
         if (gyroTurn != null && max(abs(gyroTurn.pitchRad), abs(gyroTurn.rollRad)) > ROCKING_RAD) rockingUntilNs = frame.timestampNs + ROCKING_HOLD_NS
         val shake = if (geoNow == null || !geoNow.isCalibrated || gyroTurn == null || frame.timestampNs > rockingUntilNs) null else FloorShake.fit(
-            validVectors, gyroFlow, Math.toRadians(DistanceEstimator.effectiveCameraPitchDeg(geoNow.mountPitchDeg, imuAtPrevious).toDouble()).toFloat(),
+            validVectors, gyroFlow, Math.toRadians(pitchNowDeg.toDouble()).toFloat(),
             geoNow.heightM, geoNow.focalPxY(frame.height),
         )
         val turnFlow = if (shake == null) gyroFlow else TurnFlow(
@@ -333,9 +335,7 @@ class GeometricVisionPipeline(
                 geometry = geometry,
                 // Same pitch rule as DistanceEstimator: with an un-levelled IMU the IMU pitch is
                 // absolute and already contains the mount tilt (avoid double counting).
-                imuPitchDeg = if (isFreshImu) {
-                    DistanceEstimator.effectiveCameraPitchDeg(geometry.mountPitchDeg, imuAtPrevious) - geometry.mountPitchDeg
-                } else null,
+                imuPitchDeg = DistanceEstimator.cameraPitchDeg(geometry, imuAtPrevious.takeIf { isFreshImu }) - geometry.mountPitchDeg,
                 imageWidth = frame.width,
                 imageHeight = frame.height,
                 dtSec = dt,
@@ -347,7 +347,7 @@ class GeometricVisionPipeline(
         lastMeasuredForwardSpeedMps = measuredForwardSpeedMps
 
         // Step 8: Estimate Regional TTC on rotation-compensated vectors
-        val floor = splitFloor(motionVectors, cameraGeometry, measuredForwardSpeedMps, measuredDtSec, foe.x, foe.y, frame.width, frame.height, minMovePx, grainy)
+        val floor = splitFloor(motionVectors, cameraGeometry, pitchNowDeg, measuredForwardSpeedMps, measuredDtSec, foe.x, foe.y, frame.width, frame.height, minMovePx, grainy)
         val rawTtc = ttcEstimator.estimate(
             vectors = if (grainy) floor.aboveFloor.filter { it.length >= minMovePx } else floor.aboveFloor,
             strayPoints = if (grainy) 2 else 0,
@@ -421,8 +421,11 @@ class GeometricVisionPipeline(
         )
         // Standing still measures no distance: what was seen before stays in the way.
         val memory = spatialMapper?.obstacles
+        if (cameraGeometry != null) memory?.cameraAheadM = cameraGeometry.aheadM
         val poseBefore = localizer?.localPoseFlow?.value
-        fun remembered(decision: SectorClearanceDecision, sector: CorridorSector): SectorClearanceDecision {
+        fun remembered(fromLens: SectorClearanceDecision, sector: CorridorSector): SectorClearanceDecision {
+            // The map counts from the middle of the rover.
+            val decision = if (isStationaryBootstrap || cameraGeometry == null) fromLens else SectorClearancePolicy.countedFrom(fromLens, 0f, cameraGeometry.aheadM)
             if (memory == null || poseBefore == null) return decision
             val nearestM = memory.nearestAheadM(poseBefore, MapCoordinateTransformer.azimuthDeg(sector), startTimeMs)
             return SectorClearancePolicy.withMemory(decision, nearestM)
@@ -475,10 +478,17 @@ class GeometricVisionPipeline(
             hazardRangeMeasured = measuredForwardSpeedMps != null,
         )
 
+        // Driving needs the room in front of the rover, not in front of the lens. While standing nothing
+        // was measured: the creep zone is an allowance, not a distance from the lens.
+        fun roomAhead(ev: VisualFreeSpaceEvidence, fromLens: SectorClearanceDecision): VisualFreeSpaceEvidence {
+            if (isStationaryBootstrap || cameraGeometry == null) return ev
+            val room = SectorClearancePolicy.countedFrom(fromLens, ObstacleMemory.FRONT_AHEAD_M, cameraGeometry.aheadM)
+            return ev.copy(clearanceDistanceM = minOf(ev.clearanceDistanceM, room.clearanceM))
+        }
         val fusedFreeSpace = freeSpaceEstimator.estimateFromVision(
-            left = evLeft,
-            center = evCenter,
-            right = evRight,
+            left = roomAhead(evLeft, leftNow),
+            center = roomAhead(evCenter, centerNow),
+            right = roomAhead(evRight, rightNow),
             motionState = motionEstimate.motionState,
             cameraPitchDeg = imuReading?.pitchDeg ?: 0.0f,
         )
@@ -525,9 +535,7 @@ class GeometricVisionPipeline(
         )
 
         if (localPose != null && memory != null && measuredForwardSpeedMps != null && abs(yawRateNow) <= MAX_MEMORY_TURN_RAD_S) {
-            floor.left?.let { memory.floorSeen(localPose, MapCoordinateTransformer.azimuthDeg(CorridorSector.LEFT), it) }
-            floor.center?.let { memory.floorSeen(localPose, 0f, it) }
-            floor.right?.let { memory.floorSeen(localPose, MapCoordinateTransformer.azimuthDeg(CorridorSector.RIGHT), it) }
+            memory.floorSeen(localPose, floor.floorPoints)
             memory.add(floor.obstacles, localPose, startTimeMs)
         }
 
@@ -643,6 +651,8 @@ class GeometricVisionPipeline(
         val aboveFloor: List<FlowVector>, val left: Float?, val center: Float?, val right: Float?,
         /** Measured places of the points above the floor. */
         val obstacles: List<ObstaclePoint> = emptyList(),
+        /** Places where the floor itself was seen. */
+        val floorPoints: List<ObstaclePoint> = emptyList(),
     )
 
     /**
@@ -654,7 +664,7 @@ class GeometricVisionPipeline(
      * up to their distance. The third farthest one counts, with the tolerance of the test taken off.
      */
     private fun splitFloor(
-        vectors: List<FlowVector>, geometry: io.github.invinciblexray.andropi.core.model.CameraGeometry?,
+        vectors: List<FlowVector>, geometry: io.github.invinciblexray.andropi.core.model.CameraGeometry?, pitchDeg: Float,
         speedMps: Float?, dtSec: Float?, foeX: Float, foeY: Float, width: Int, height: Int, minMovePx: Float, grainy: Boolean,
     ): FloorSplit {
         if (geometry == null || speedMps == null || dtSec == null || speedMps < SectorClearancePolicy.MIN_MEASURED_SPEED_MPS) {
@@ -664,8 +674,9 @@ class GeometricVisionPipeline(
         val fx = geometry.focalPxX(width)
         val obstacles = ArrayList<ObstaclePoint>()
         val floorRanges = Array(3) { ArrayList<Float>() }
+        val floorPoints = ArrayList<ObstaclePoint>()
         val above = vectors.filter { v ->
-            val decl = Math.toRadians(geometry.mountPitchDeg.toDouble()) + kotlin.math.atan(((v.prevY - height / 2f) / fy).toDouble())
+            val decl = Math.toRadians(pitchDeg.toDouble()) + kotlin.math.atan(((v.prevY - height / 2f) / fy).toDouble())
             val rx = v.prevX - foeX; val ry = v.prevY - foeY
             val r = kotlin.math.hypot(rx, ry)
             if (r < 8f) return@filter true
@@ -686,7 +697,9 @@ class GeometricVisionPipeline(
             // A move of less than half a pixel is too small to tell the floor from a box.
             if (!isAbove && rangeM <= floorM / FLOOR_TOLERANCE && rDot >= minMovePx) {
                 val sector = if (v.prevX < width * 0.33f) 0 else if (v.prevX > width * 0.67f) 2 else 1
-                floorRanges[sector].add((FLOOR_TOLERANCE * floorM).toFloat())
+                val surelyM = (FLOOR_TOLERANCE * floorM).toFloat()
+                floorRanges[sector].add(surelyM)
+                floorPoints.add(ObstaclePoint(surelyM, -(v.prevX - width / 2f) / fx * surelyM))
             }
             isAbove
         }
@@ -695,7 +708,7 @@ class GeometricVisionPipeline(
         val all = floorRanges.flatMap { it }.sorted()
         if (all.size < 5 || all[all.size - 2] < MIN_FLOOR_SPAN * all[1]) return FloorSplit(above, null, null, null, obstacles)
         fun emptyUpTo(ranges: List<Float>) = ranges.sortedDescending().getOrNull(2)
-        return FloorSplit(above, emptyUpTo(floorRanges[0]), emptyUpTo(floorRanges[1]), emptyUpTo(floorRanges[2]), obstacles)
+        return FloorSplit(above, emptyUpTo(floorRanges[0]), emptyUpTo(floorRanges[1]), emptyUpTo(floorRanges[2]), obstacles, floorPoints)
     }
 
     private companion object {
@@ -783,8 +796,24 @@ object SectorClearancePolicy {
         return minOf(legacy, measured)
     }
 
-    /** Something remembered nearer than this leaves no room to creep. */
+    /**
+     * Room in front of the rover below which it does not even creep. With 0.40 m it went so near to a
+     * box that it got stuck beside it more often (3 of 6 simulated drives arrived, 5 of 6 with 0.50 m).
+     */
     const val MIN_ROOM_M = 0.50f
+
+    /** The nearest place the grid knows; anything nearer would not be marked at all. */
+    private const val GRID_START_M = 0.2f
+
+    /**
+     * The same distance counted from a point [fromM] ahead of the middle of the rover. A lens behind that
+     * point sees further than there is room; one ahead of it gains nothing.
+     */
+    fun countedFrom(now: SectorClearanceDecision, fromM: Float, lensAheadM: Float): SectorClearanceDecision {
+        val behindM = fromM - lensAheadM
+        if (behindM <= 0f || now.clearanceM <= GRID_START_M) return now
+        return now.copy(clearanceM = maxOf(GRID_START_M, now.clearanceM - behindM))
+    }
 
     /** A place known to be occupied ([nearestM] ahead) takes back every claim of free space. */
     fun withMemory(now: SectorClearanceDecision, nearestM: Float?): SectorClearanceDecision = when {

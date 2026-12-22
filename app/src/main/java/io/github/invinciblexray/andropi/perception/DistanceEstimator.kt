@@ -151,6 +151,10 @@ object DistanceEstimator {
         return if (levelCalibrated) mountPitchDeg + pitch else pitch
     }
 
+    /** How far down the camera really looks at this moment: settings, phone sensor and what the floor taught. */
+    fun cameraPitchDeg(geometry: CameraGeometry, imu: ImuReading?): Float =
+        effectiveCameraPitchDeg(geometry.mountPitchDeg, imu) + geometry.tiltTrimDeg
+
     private fun sizePriorDistanceM(
         boundingBox: NormalizedRect,
         type: PerceptionObjectType,

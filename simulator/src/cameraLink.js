@@ -1,5 +1,6 @@
 import net from 'node:net';
 import { performance } from 'node:perf_hooks';
+import { ROBOT } from './physics.js';
 
 export const CAMERA_WIDTH = 640;
 export const CAMERA_HEIGHT = 480;
@@ -7,8 +8,10 @@ export const HFOV_DEG = 68;
 export const VFOV_DEG = 53.69;
 export const CAM_HEIGHT_M = 0.2;
 export const MOUNT_PITCH_DEG = 0;
+/** Lens ahead of the point the rover turns around. */
+export const CAM_AHEAD_M = 0.02;
 /** Where a phone can sit on a small rover. The tilt is positive looking down. */
-export const MOUNT_LIMITS = Object.freeze({ heightM: [0.08, 0.5], pitchDeg: [-10, 30] });
+export const MOUNT_LIMITS = Object.freeze({ heightM: [0.08, 0.5], pitchDeg: [-10, 30], aheadM: [-0.1, 0.2] });
 
 export const MAX_CAMERA_BACKLOG = 400 * 1024;
 export const MAX_LINE_BYTES = 64 * 1024;
@@ -165,6 +168,9 @@ export function createCameraLink({ getRun, getGyro, isBlocked, onConnect, onDisc
       vfov_deg: VFOV_DEG,
       cam_height_m: snap.mount?.heightM ?? CAM_HEIGHT_M,
       mount_pitch_deg: snap.mount?.pitchDeg ?? MOUNT_PITCH_DEG,
+      cam_ahead_m: snap.mount?.aheadM ?? CAM_AHEAD_M,
+      rover_width_m: 2 * ROBOT.radius,
+      rover_length_m: 2 * ROBOT.radius,
       yaw_rate_dps: snap.w * RAD_TO_DEG,
       // A phone gyro runs at ~200 Hz: its samples added up give the turn also between pictures.
       gyro_yaw_deg: snap.pose.theta * RAD_TO_DEG,

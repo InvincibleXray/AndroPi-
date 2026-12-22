@@ -74,12 +74,16 @@ test('BO motors: no slow start, one wheel faster, slower than ideal ones', () =>
 
 test('camera height and tilt: told to the page, kept over a reset, checked', () => {
   const s = new Simulator();
-  assert.deepEqual(s.snapshot().mount, { heightM: 0.2, pitchDeg: 0 });
+  assert.deepEqual(s.snapshot().mount, { heightM: 0.2, pitchDeg: 0, aheadM: 0.02 });
   assert.equal(s.setMount(0.12, 15), true);
   s.reset();
-  assert.deepEqual(s.snapshot().mount, { heightM: 0.12, pitchDeg: 15 });
+  assert.deepEqual(s.snapshot().mount, { heightM: 0.12, pitchDeg: 15, aheadM: 0.02 });
+  assert.equal(s.setMount(0.12, 15, 0.5), false);
+  assert.equal(s.setMount(0.12, 15, -0.05), true);
+  assert.equal(s.snapshot().mount.aheadM, -0.05);
+  s.setMount(0.12, 15, 0.02);
   for (const [h, p] of [[0.01, 0], [0.2, 60], ['0.2', 0], [NaN, 0], [0.2, undefined]]) assert.equal(s.setMount(h, p), false);
-  assert.deepEqual(s.snapshot().mount, { heightM: 0.12, pitchDeg: 15 });
+  assert.deepEqual(s.snapshot().mount, { heightM: 0.12, pitchDeg: 15, aheadM: 0.02 });
 });
 
 test('the person crosses the way ahead again and again, and the ultrasonic sees it', () => {

@@ -58,7 +58,7 @@ object GroundPlaneOdometry {
     const val MAX_GROUND_RANGE_M = 6.0f
     const val MIN_GROUND_POINTS = 6
     const val MAX_PLAUSIBLE_SPEED_MPS = 1.5f
-    const val MAX_IMU_PITCH_CORRECTION_DEG = 15.0f
+    const val MAX_IMU_PITCH_CORRECTION_DEG = 45.0f
     const val UNCOMPENSATED_CONFIDENCE_SCALE = 0.6f
 
     private const val MIN_FLOOR_GROUP = 4

@@ -177,7 +177,6 @@ class AutonomousNavigator(
         }
         if (lookedEverywhere) return null
         val since = lookWaitStartMs ?: nowMs.also { lookWaitStartMs = it }
-        val goalBearingDeg = Math.toDegrees(kotlin.math.atan2((goal.targetY - pose.yM).toDouble(), (goal.targetX - pose.xM).toDouble()))
         val errorDeg = Math.IEEEremainder(goalBearingDeg + LOOK_OFFSETS_DEG[lookIndex] - pose.yawDeg, 360.0)
         if (kotlin.math.abs(errorDeg) <= LOOK_TOLERANCE_DEG) {
             // Facing it: give the camera time before the next direction.

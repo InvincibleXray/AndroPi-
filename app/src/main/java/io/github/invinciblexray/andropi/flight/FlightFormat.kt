@@ -56,11 +56,11 @@ data class FlightImu(
 }
 
 @Serializable
-data class FlightCamera(val heightM: Float, val pitchDeg: Float, val hfovDeg: Float, val vfovDeg: Float, val calibrated: Boolean) {
-    fun toGeometry() = CameraGeometry(heightM, pitchDeg, hfovDeg, vfovDeg, calibrated)
+data class FlightCamera(val heightM: Float, val pitchDeg: Float, val hfovDeg: Float, val vfovDeg: Float, val calibrated: Boolean, val aheadM: Float = CameraGeometry.DEFAULT_AHEAD_M) {
+    fun toGeometry() = CameraGeometry(heightM, pitchDeg, hfovDeg, vfovDeg, calibrated, aheadM)
 
     companion object {
-        fun of(g: CameraGeometry) = FlightCamera(g.heightM, g.mountPitchDeg, g.hfovDeg, g.vfovDeg, g.isCalibrated)
+        fun of(g: CameraGeometry) = FlightCamera(g.heightM, g.mountPitchDeg, g.hfovDeg, g.vfovDeg, g.isCalibrated, g.aheadM)
     }
 }
 

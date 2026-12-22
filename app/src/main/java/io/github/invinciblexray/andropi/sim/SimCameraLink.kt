@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.sim
 
+import io.github.invinciblexray.andropi.core.model.RoverSize
 import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -38,6 +39,9 @@ class SimFrame(
     val vfovDeg: Float,
     val cameraHeightM: Float,
     val mountPitchDeg: Float,
+    val cameraAheadM: Float,
+    val roverWidthM: Float,
+    val roverLengthM: Float,
     val yawRateDps: Float,
     val pitchDeg: Float,
     val rollDeg: Float,
@@ -99,6 +103,9 @@ internal object SimFrameCodec {
             width = width.toInt(), height = height.toInt(),
             hfovDeg = number("hfov_deg"), vfovDeg = number("vfov_deg"),
             cameraHeightM = number("cam_height_m"), mountPitchDeg = number("mount_pitch_deg"),
+            cameraAheadM = value("cam_ahead_m")?.floatOrNull?.takeIf { it.isFinite() } ?: io.github.invinciblexray.andropi.core.model.CameraGeometry.DEFAULT_AHEAD_M,
+            roverWidthM = value("rover_width_m")?.floatOrNull ?: RoverSize.DEFAULT_WIDTH_M,
+            roverLengthM = value("rover_length_m")?.floatOrNull ?: RoverSize.DEFAULT_LENGTH_M,
             yawRateDps = number("yaw_rate_dps"), pitchDeg = number("pitch_deg"), rollDeg = number("roll_deg"),
             forwardAccelMps2 = number("fwd_accel_mps2"), lateralAccelMps2 = number("lat_accel_mps2"),
             pitchRateDps = value("pitch_rate_dps")?.floatOrNull?.takeIf { it.isFinite() } ?: 0f,

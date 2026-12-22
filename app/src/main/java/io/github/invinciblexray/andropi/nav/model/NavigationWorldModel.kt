@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.nav.model
 
+import io.github.invinciblexray.andropi.core.model.RoverSize
 import io.github.invinciblexray.andropi.localization.LocalPose
 import io.github.invinciblexray.andropi.localization.TrackingQuality
 import io.github.invinciblexray.andropi.mapping.LocalMapState
@@ -25,8 +26,7 @@ data class NavigationWorldModel(
     val ttcResult: RegionalTtcResult? = null,
     val visualConfidence: Float = 0.0f,
     val timestampMs: Long = System.currentTimeMillis(),
-    val roverWidthM: Float = 0.35f,
-    val roverLengthM: Float = 0.45f,
+    val roverSize: RoverSize = RoverSize(),
     val safetyMarginM: Float = 0.15f,
     val semanticObjects: List<WorldObject> = emptyList(),
     /** Operator text when the camera pictures cannot be used at all. */
@@ -34,7 +34,7 @@ data class NavigationWorldModel(
 ) {
     /** Combined collision radius for footprint inflation. */
     val inflationRadiusM: Float
-        get() = (maxOf(roverWidthM, roverLengthM) / 2.0f) + safetyMarginM
+        get() = (maxOf(roverSize.widthM, roverSize.lengthM) / 2.0f) + safetyMarginM
 
     /** True if localization is tracking normally or safely degraded with sufficient confidence. */
     val isLocalizationValid: Boolean

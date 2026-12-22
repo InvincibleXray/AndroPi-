@@ -243,6 +243,19 @@ class CommandArbitrationAndSafetyTest {
     }
 
     @Test
+    fun whatIsHiddenBehindAThing_isNotTouchedEither_whatStoodThereEarlierDoesNotStop() {
+        emptyMap.obstaclePoints = listOf(-0.06f to 0.27f) // the front corner, already passed
+        val curve = MotionCommand(linearVelocityMps = 0.12f, angularVelocityRadS = 0.5f, source = "AUTONOMOUS_NAV")
+        fun speed() = safetyGate.vetCommand(curve, createWorldModel(), SafetyState.NOMINAL, isTransportConnected = true).safeCommand.linearVelocityMps
+        assertEquals(0.12f, speed(), 0f)
+        emptyMap.earlierPoints = listOf(0.12f to 0.20f)
+        assertEquals("only known from an earlier run", 0.12f, speed(), 0f)
+        emptyMap.hiddenPoints = listOf(0.12f to 0.20f)
+        assertEquals(0f, speed(), 0f)
+        emptyMap.hiddenPoints = emptyList()
+    }
+
+    @Test
     fun drivingAwayFromSomethingBeside_staysPossible() {
         assertEquals(0.18f, vetBeside(-0.05f to 0.20f, v = 0.18f, w = 0f).linearVelocityMps, 0f)
     }
