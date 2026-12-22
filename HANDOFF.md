@@ -3,8 +3,8 @@
 > Pehle [`CONTEXT.md`](CONTEXT.md) padho (stable rules + decisions). Ye file batati hai **abhi kahan hain aur aage kya karna hai.**
 > **Har session ke end par is file ko update karna mandatory hai** (neeche "Session log" mein entry + task status).
 
-**Last updated:** 2026-12-22 · **By:** Claude Code
-**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ab phone + simulator mein bina ruk-ruk ke chalta hai** (seedha 1.5 m 7.9 s, dabba 5/5; sirf camera par 10 runs mein 0 takkar, 8 goal), E-STOP ki 5 galtiyan theek; sab local commit, push pending. **Abhi robot nahi hai, sirf phone:** sab simulator mein, BO motor wala chhota robot maan kar (user, 2026-12-22). Sabse nayi APK **`andropi-sim-9`**; purani APK asli robot par mat chalao. Firmware **1.2.0** (**compile nahi hua**). **Physical gates G1–G6** robot aane par. Agla kaam: V2 ka AI depth (session log dekho).
+**Last updated:** 2026-12-23 · **By:** Claude Code
+**Current phase:** P0 + P1 committed. Code ab **GitHub `InvincibleXray/AndroPi-` (public) ke `main`** par hai; Android project repo root par (pehle `Robo Brain Restored/`). App ka naam ab **AndroPi** (package `io.github.invinciblexray.andropi`), version **1.3.0** (pushed). **UI redesign** push ho chuka, phone par test baaki. **Simulator Step 1 + 2** (nakli camera, Autonomous) local commit (push pending), phone par test baaki. **Autonomous ab phone + simulator mein bina ruk-ruk ke chalta hai** (seedha 1.5 m 7.9 s, dabba 5/5; sirf camera par 10 runs mein 0 takkar, 8 goal), E-STOP ki 5 galtiyan theek; sab local commit, push pending. **Abhi robot nahi hai, sirf phone:** sab simulator mein, BO motor wala chhota robot maan kar (user, 2026-12-22). Sabse nayi APK **`andropi-sim-11`**; purani APK asli robot par mat chalao. Firmware **1.2.0** (**compile nahi hua**). **Physical gates G1–G6** robot aane par. Vision ka bhaari hissa ab **Rust** mein (session log 2026-12-23 (b)). Agla kaam: user ka faisla — baaki hisse Rust mein ya nahi (open question 10).
 **Reports:** [`reports/V1_FIX_REPORT_2026-12-15.md`](reports/V1_FIX_REPORT_2026-12-15.md) · [`reports/ENGINE_CORE_REVIEW_2026-12-16.md`](reports/ENGINE_CORE_REVIEW_2026-12-16.md) · [`reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md`](reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md) · [`reports/UI_REDESIGN_2026-12-16.md`](reports/UI_REDESIGN_2026-12-16.md) · [`reports/SIMULATOR_STEP1_2026-12-19.md`](reports/SIMULATOR_STEP1_2026-12-19.md) · [`reports/SIMULATOR_AUTONOMY_2026-12-20.md`](reports/SIMULATOR_AUTONOMY_2026-12-20.md) · [`reports/PHONE_TEST_2026-12-20.md`](reports/PHONE_TEST_2026-12-20.md) · [`reports/AUTONOMY_FIX_2026-12-20.md`](reports/AUTONOMY_FIX_2026-12-20.md) · [`reports/SMOOTH_DRIVE_2026-12-20.md`](reports/SMOOTH_DRIVE_2026-12-20.md)
 
 ---
@@ -36,7 +36,9 @@
 | Debug APK (aakhri) | ✅ `releases/andropi-sim-5/AndroPi-debug.apk`; app 560 tests 0 fail, simulator 68/68 | `assembleDebug` |
 | Hard conditions mein Autonomous (sirf camera) | ⚠️ blur aur shake theek, dark aadha. Dabbe ke bahut paas se nikal sakta hai (2–4 cm) | Session log 2026-12-22 (b) |
 | Dabbe ki sahi jagah, khud naap sudhaarna, jagah yaad rakhna | ✅ App mein, simulator mein naapa. Asli robot par **nahi** | Session log 2026-12-22 (c) |
-| Debug APK (sabse nayi) | ✅ `releases/andropi-sim-10/AndroPi-debug.apk` (Redmi mein yahi). App 639 tests, 0 fail, 6 skip; simulator 81/81 | `testDebugUnitTest assembleDebug` |
+| Raat ka kaam: 11 test kamre, 10 cm naksha, rukawat ke bagal se nikalna, Follow me, Return home, Rust vision, halki screen | ✅ Simulator + Redmi (simulator mode). Asli robot aur asli insaan ke saath **nahi** | Session log 2026-12-23 (b) |
+| Debug APK (sabse nayi) | ✅ `releases/andropi-sim-11/AndroPi-debug.apk` (Redmi mein yahi, Rust ke saath). App 669 tests, 0 fail; simulator 94/94 | JUnit seedha + `assembleDebug` |
+| Debug APK (purani) | ✅ `releases/andropi-sim-10/AndroPi-debug.apk`. App 639 tests, 0 fail, 6 skip; simulator 81/81 | `testDebugUnitTest assembleDebug` |
 | Debug APK (purani) | ✅ `releases/andropi-sim-9/AndroPi-debug.apk`. App 602 tests, 0 fail, 5 skip; simulator 81/81 | `testDebugUnitTest assembleDebug` |
 | Debug APK (purani) | ✅ `releases/andropi-sim-7/AndroPi-debug.apk` (flight recorder isme hai). App 578 tests, 0 fail, 4 skip; simulator 78/78 | `testDebugUnitTest assembleDebug` |
 | Debug APK (simulator camera) | ✅ `releases/andropi-sim-3/AndroPi-debug.apk` (sudhaar ke bina) | `assembleDebug` |
@@ -88,7 +90,7 @@ Extra (2026-12-15): **F10** ground-plane odometry (fake 0.20 m/s crawl hataya) �
 - Halka flight recorder (camera meta + IMU + commands) → offline debugging
 - Depth model (Power mode, Mi 11X) + virtual laser scan
 - `AndroPiController` se nav loop ko alag class mein nikaalna
-- Follow-me (YOLO person + tracker)
+- ~~Follow-me~~ Ban gaya (2026-12-23), asli insaan ke saath test baaki
 
 ---
 
@@ -118,6 +120,7 @@ Logs: F7 ke baad app se export karke agent ko do.
 7. ~~Autonomous ke sudhaar lagayein?~~ Haan (user, 2026-12-20); lag gaye.
 8. **ARCore jaanch (2026-12-20):** Redmi Note 7 Pro official list mein hai aur ARCore installed hai. Phone haath mein lekar 2 m / 5 m ka test banayein? (CONTEXT section 2 mein ARCore parked hai.) **User (2026-12-20): ARCore Mi 11X par chalta dekha hai.** User chahte hain ki jo cheez kisi phone par na chale wo optional ho, aur app purane tareeke par laut aaye.
 9. ~~Phone ulta lagane par vision galat~~ Theek (2026-12-20, session (e)). **User ko haath se jaanchna hai:** Simulator mode OFF, Start, phone ko ek landscape se doosre mein ghumao, phir khada karo.
+10. **Rust aage?** Planner + naksha + localization Rust mein le jaane se naap ke hisaab se lagbhag kuch nahi bachega (session log 2026-12-23 (b)). Phir bhi karna hai? Safety gate aur Arbiter Kotlin mein hi rahenge.
 
 ---
 
@@ -133,6 +136,25 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Next: ...
 - Blockers / questions: ...
 ```
+
+### 2026-12-23 (b) - Claude Code (raat ka kaam, poora)
+
+User: saare sudhaar + Rust raat bhar mein, test ke saath. Sab local commit, **push nahi**. Neeche sab simulator ka hai, asli robot ka nahi.
+
+- **Kamre, sirf camera, har kamra ek-ek baar (11 kamre):** raat se pehle 6/11 → ab **9/11** (saaf, 280 s) aur **9/11** (hilta camera, 302 s). In aakhri runs mein takkar 0. Beech ke ek version ne `twoboxes` mein dabba chhua tha; wajah theek ki, uske baad kisi run mein takkar nahi.
+- **Abhi bhi atakta hai:** `pocket` har baar (khaali dabba poori tasveer bhar deta hai → "Zero visibility" E-STOP; suraksha niyam hai, isliye nahi badla). `chairs`, `pillars`, `twoboxes` kabhi-kabhi: aakhri dohraav mein 5 mushkil drives me se 3 pahuncha. Yaani mushkil kamre pakke **nahi** hain.
+- **Mudte waqt andhapan (`74917ba`):** mudne par 45 px se zyada hila har point phenk diya jaata tha. Ab gyro ka ghumaav ghata kar dekha jaata hai. "Scene geometry untrusted" se rukna 13 s → 1 s.
+- **Rukawat ke bagal se (`569aafc`):** `WayChooser`, `BlindStarts`; pakki cheez 3 minute yaad. Khule raaste par purana driver hi chalta hai (naya wahan dheema nikla).
+- **Naya (`18230a1`):** pehchani cheezein naksha mein naam ke saath (planner ko sirf ishaara), **Follow me**, **Return home**. Return home Redmi + simulator par 2/2, ghar se 15-16 cm par ruka. **Follow me asli insaan ke saath nahi chala** (simulator mein YOLO nahi chalta), sirf unit test. Naksha start se 3 m tak hi hai, isliye dono wahin tak.
+- **Rust (`fb4a1c8`, `rust/README.md`):** corners, grain, smoothing, chhoti tasveer, point tracking. Kotlin wala code bhi hai; app pehli tasveer par dono ko milati hai aur zara farak par Kotlin chalati hai. 5 recorded drives ki 1111 tasveerein: har number barabar. Redmi (debug build): corners 55 → 6 ms, tracking 6 → 3 ms.
+- **Baaki Rust mein nahi le gaya, wajah naap:** ~110 s ki drive mein PC par planner + navigation ~0.1 s, naksha ~0.2 s, localization ~0.2 s CPU. Bachega kuch nahi, aur chalne wala code badalne ka khatra hai. Faisla user ka (open question 10).
+- **Phone ka asli bojh screen thi (`c799220`):** 60 baar/s ban rahi thi, ab 10. Do drawing threads 57 % → 27 % (ek core ka). E-STOP turant hi dikhta hai, drive ke beech jaancha. Buttons ab khisakte nahi.
+- **Aazmaya aur hataya:** band raaste planner ko yaad dilana (2/5 banaam 3/5, aur ek test toota).
+- **Tests:** app 669, 0 fail (Rust library ke saath); simulator 94/94. Tests JUnit se seedhe chale, Gradle ke test task se nahi.
+- **Dhyan:** GitHub par bana APK abhi Kotlin wala hoga (library git mein nahi, `rust/build.ps1` se banti hai). Rust + NDK `%LOCALAPPDATA%\RoboBrainBuild` mein hain.
+- PC par Blender render chal raha tha; uski wajah se tasveerein atki to kuch drives gini nahi gayi. Bench ko upar ki priority dene se theek hua.
+- Physical: kuch nahi (robot nahi hai).
+- **Next:** (1) user ka Rust faisla; (2) Follow me ko phone ke asli camera ke saamne ek insaan ke saath dekhna, pahiye ke bina; (3) `chairs`/`pillars` ko pakka karna.
 
 ### 2026-12-23 (a) - raat ka kaam, adhoora (usage limit)
 
