@@ -19,7 +19,7 @@ class MotorStartLearner(private val lowest: Int, private val highest: Int) {
             if (value == field) return
             field = value
             learned = null
-            now = value
+            forget()
         }
 
     /** The duty that was seen to start the motors, if it is not the one set by hand. */
@@ -41,6 +41,13 @@ class MotorStartLearner(private val lowest: Int, private val highest: Int) {
     /** Takes over what an earlier drive found. */
     fun remember(duty: Int?) {
         learned = duty?.coerceIn(lowest, highest)?.takeIf { it > setByHand }
+        forget()
+    }
+
+    /** Ends the try under way: the next one starts with what is known. Never more tries than the stall guard counts. */
+    fun forget() {
+        startedMs = null
+        stoppedMs = null
         now = learned ?: setByHand
     }
 

@@ -115,4 +115,12 @@ class MotorStartLearnerTest {
         val used = driveWithStops(3_000, startsAt = 999, stopsAt = listOf(1_500L), stopMs = 700)
         assertEquals("from the start again", 45, used[used.size - 8])
     }
+
+    @Test
+    fun `a new value set by hand ends the try under way`() {
+        for (t in 0L..1_000L step 100) learner.tick(true, 0f, 0f, t)
+        learner.setByHand = 90
+        assertEquals("not back below it", 90, learner.tick(true, 0.03f, 0f, 1_100L))
+        assertEquals(90, learner.tick(true, 0.06f, 0f, 1_200L))
+    }
 }

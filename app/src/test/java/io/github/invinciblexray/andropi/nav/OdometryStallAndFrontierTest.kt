@@ -97,6 +97,19 @@ class OdometryStallAndFrontierTest {
         assertEquals(NavigationState.IDLE, navigator.stateMachine.currentState)
     }
 
+    @Test
+    fun holdingStill_startsTheMotorPowerAfresh_likeTheStallGuard() = runBlocking {
+        markFree(10..22, 10..14)
+        val navigator = AutonomousNavigator(commandSender = sender, motorStart = io.github.invinciblexray.andropi.nav.control.MotorStartLearner(45, 110))
+        val base = System.currentTimeMillis()
+        assertTrue(navigator.setGoal(LocalGoal(targetX = 2.0f, targetY = 0.0f), world(base)).isValid)
+        for (t in 0L..1_700L step 100) navigator.tickAt(base + t)
+        assertTrue("went up: ${sender.driveMinPwm}", sender.driveMinPwm > 45)
+        val now = base + 1_800
+        navigator.tick(world(now), safety(now).copy(level = SafetyLevel.CAUTION, speedLimitMps = 0f, holdStill = true, reasons = listOf("Picture not clear")), true, now)
+        assertEquals("something may hold the rover", 45, sender.driveMinPwm)
+    }
+
     // ------------------------------------------------------------------ N1
 
     @Test

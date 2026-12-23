@@ -347,6 +347,7 @@ class AutonomousNavigator(
     private fun resetStallWindow() {
         stallForwardMs = 0L
         lastForwardSentMs = null
+        motorStart?.forget()
     }
 
     /**
