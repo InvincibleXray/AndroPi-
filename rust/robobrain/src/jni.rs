@@ -101,6 +101,10 @@ impl Java {
         }
     }
 
+    pub fn new_bytes(&self, values: &[u8]) -> Object {
+        self.write(values, NEW_BYTE_ARRAY, SET_BYTE_ARRAY_REGION)
+    }
+
     fn new_floats(&self, values: &[f32]) -> Object {
         self.write(values, NEW_FLOAT_ARRAY, SET_FLOAT_ARRAY_REGION)
     }

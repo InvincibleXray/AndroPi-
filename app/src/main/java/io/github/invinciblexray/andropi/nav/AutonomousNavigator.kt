@@ -67,6 +67,12 @@ class AutonomousNavigator(
     /** When the vision last called the way ahead free. */
     private var wayOpenMs = 0L
 
+    /** Tells when the measured position turned out to have drifted: a goal set before then lies elsewhere in it. */
+    var places: io.github.invinciblexray.andropi.localization.KnownPlaces? = null
+    /** The goal as it was set, and when, see [io.github.invinciblexray.andropi.localization.KnownPlaces.mark]. */
+    private var goalAsSet: Pair<LocalGoal, Int>? = null
+    private var placesVersion = 0
+
     private val _activeGoal = MutableStateFlow<LocalGoal?>(null)
     val activeGoal: StateFlow<LocalGoal?> = _activeGoal.asStateFlow()
 
@@ -131,7 +137,7 @@ class AutonomousNavigator(
             return validation
         }
 
-        _activeGoal.value = goal
+        takeGoal(goal)
         _activePath.value = null
         resetStallWindow()
         ways.reset()
@@ -164,6 +170,27 @@ class AutonomousNavigator(
         }
 
         return GoalValidationResult(true)
+    }
+
+    private fun takeGoal(goal: LocalGoal) {
+        _activeGoal.value = goal
+        val places = places ?: return
+        goalAsSet = Pair(goal, places.mark())
+        placesVersion = places.version
+    }
+
+    /** A place was known again: the goal stays where it is in the room, so its numbers change. The way there is planned anew. */
+    private fun followPlaces() {
+        val places = places ?: return
+        val version = places.version
+        if (version == placesVersion) return
+        placesVersion = version
+        val now = _activeGoal.value ?: return
+        val (goal, mark) = goalAsSet ?: return
+        val (x, y) = places.where(goal.targetX, goal.targetY, mark)
+        if (hypot(x - now.targetX, y - now.targetY) < GOAL_MOVED_M) return
+        _activeGoal.value = now.copy(targetX = x, targetY = y)
+        _activePath.value = null
     }
 
     private data class PlanOutcome(val path: PlannedPath?, val reason: String?)
@@ -358,7 +385,7 @@ class AutonomousNavigator(
         if (_activeGoal.value == null) return setGoal(goal, worldModel, nowMs)
         val validation = GoalValidator.validate(goal, worldModel)
         if (!validation.isValid) return validation
-        _activeGoal.value = goal
+        takeGoal(goal)
         look.applyTo(worldModel)
         _activePath.value = planWay(worldModel, goal, nowMs).path
         return validation
@@ -539,6 +566,7 @@ class AutonomousNavigator(
             stateMachine.transition(NavigationState.PERCEPTION_UNCERTAIN, worldModel.visionProblem ?: "Perception geometry untrusted", nowMs)
         }
 
+        followPlaces()
         val currentGoal = _activeGoal.value
         var autonomousProposed = MotionCommand.STOP
 
@@ -894,6 +922,7 @@ class AutonomousNavigator(
         const val STALL_WINDOW_MS = 2_500L
         /** The rover stops by itself when commands stay away longer than this. */
         const val STALL_MAX_STEP_MS = 500L
+        private const val GOAL_MOVED_M = 0.02f
         /** N1: pose displacement that counts as real progress (resets the window). */
         const val STALL_MIN_PROGRESS_M = 0.05f
 

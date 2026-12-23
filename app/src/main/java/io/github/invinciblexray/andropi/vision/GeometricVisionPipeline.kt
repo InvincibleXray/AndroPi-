@@ -53,6 +53,7 @@ class GeometricVisionPipeline(
     val maxFeatures: Int = 150,
     val minFeatureReplenishThreshold: Int = 40,
     var currentImuProvider: (() -> ImuReading?)? = null,
+    val places: io.github.invinciblexray.andropi.localization.KnownPlaces? = null,
 ) : VisionPipeline {
 
     override val isReady: Boolean = true
@@ -577,6 +578,9 @@ class GeometricVisionPipeline(
         } else null
 
         val wallFeet = steady?.let { WallFoot.find(frame, it, pitchNowDeg, WALL_FEET_M, rawVectors.map { v -> v.currX to v.currY }) }
+        if (steady != null && localPose != null && memory != null && wallFeet != null) places?.look(localPose, startTimeMs) {
+            floorPicture(frame, steady, pitchNowDeg, wallFeet, memory.positions(localPose, startTimeMs), localPose)
+        }
         val elapsedMs = System.currentTimeMillis() - startTimeMs
 
         // Step 15: Notify diagnostics callback with enriched Phase 4 & 5 metrics
@@ -749,12 +753,47 @@ class GeometricVisionPipeline(
         return FloorSplit(above, emptyUpTo(floorRanges[0]), emptyUpTo(floorRanges[1]), emptyUpTo(floorRanges[2]), obstacles, floorPoints)
     }
 
+    /** The picture for [io.github.invinciblexray.andropi.localization.KnownPlaces]: every column only as far as nothing is known to stand on its floor. */
+    private fun floorPicture(
+        frame: CameraFrame, g: CameraGeometry, pitchDeg: Float, seen: WallFoot.Seen, things: List<Pair<Float, Float>>, pose: io.github.invinciblexray.andropi.localization.LocalPose,
+    ): io.github.invinciblexray.andropi.localization.KnownPlaces.Picture? {
+        val luma = frame.luma ?: return null
+        val fx = g.focalPxX(frame.width)
+        val pitch = Math.toRadians(pitchDeg.toDouble())
+        // A column that says nothing has a pattern above the horizon. What stands there the map knows by its points, see below.
+        val free = FloatArray(WallFoot.COLUMNS) { FLOOR_TO_M }
+        fun column(ahead: Float, left: Float): Int {
+            val depth = (ahead - g.aheadM) * kotlin.math.cos(pitch) + g.heightM * kotlin.math.sin(pitch)
+            return if (depth <= 0.05) -1 else kotlin.math.floor((frame.width / 2f - left / depth * fx) * WallFoot.COLUMNS / frame.width).toInt()
+        }
+        for (p in seen.feet + seen.joined) column(p.xM, p.yM).takeIf { it in free.indices }?.let { free[it] = minOf(free[it], p.xM - CLEAR_OF_THINGS_M) }
+        val yaw = Math.toRadians(pose.yawDeg.toDouble())
+        for ((x, y) in things) {
+            val dx = x - pose.xM
+            val dy = y - pose.yM
+            val ahead = (dx * kotlin.math.cos(yaw) + dy * kotlin.math.sin(yaw)).toFloat()
+            val left = (-dx * kotlin.math.sin(yaw) + dy * kotlin.math.cos(yaw)).toFloat()
+            // As wide as its near edge looks.
+            val near = ahead - CLEAR_OF_THINGS_M
+            val from = column(near, left + CLEAR_OF_THINGS_M)
+            val to = column(near, left - CLEAR_OF_THINGS_M)
+            if (near > g.aheadM) for (c in from.coerceAtLeast(0)..to.coerceAtMost(free.lastIndex)) free[c] = minOf(free[c], near)
+        }
+        if (free.none { it > g.aheadM }) return null
+        return io.github.invinciblexray.andropi.localization.KnownPlaces.Picture(
+            luma, frame.width, frame.height, fx.toDouble(), g.focalPxY(frame.height).toDouble(), g.heightM.toDouble(), pitchDeg.toDouble(), g.aheadM.toDouble(), free,
+        )
+    }
+
     private companion object {
         const val PHONE_UPRIGHT = "The phone is upright. Mount it sideways (landscape)."
         /** A rocking phone turns more than this (0.1 degrees) between two pictures. */
         /** Picture and heading belong together only while it stands or drives straight on. */
         private const val WALL_FEET_TURN_RAD = 0.01
         private const val WALL_FEET_M = 0.9f
+        /** The floor right before and beside a thing may be its shadow, or already the thing. */
+        private const val CLEAR_OF_THINGS_M = 0.05f
+        private const val FLOOR_TO_M = 0.9f
         const val ROCKING_RAD = 0.0017
         const val ROCKING_HOLD_NS = 500_000_000L
         const val CLEAR_MOVE_PX = 0.5f

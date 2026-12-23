@@ -1,6 +1,7 @@
 package io.github.invinciblexray.andropi.flight
 
 import io.github.invinciblexray.andropi.core.model.CameraFrame
+import io.github.invinciblexray.andropi.localization.KnownPlaces
 import io.github.invinciblexray.andropi.localization.VisualInertialLocalizer
 import io.github.invinciblexray.andropi.mapping.LocalSpatialMapper
 import io.github.invinciblexray.andropi.sim.desktopLuma
@@ -35,6 +36,9 @@ class FlightReplay {
     /** Changes the camera geometry of the recording: what if the app had been told something else? */
     var geometry: (io.github.invinciblexray.andropi.core.model.CameraGeometry) -> io.github.invinciblexray.andropi.core.model.CameraGeometry = { it }
 
+    /** Is shown the floor of every picture, when given. */
+    var places: KnownPlaces? = null
+
     /** Tilt error found in the drive (degrees), null = not enough seen. */
     var tiltErrorDeg: Float? = null
 
@@ -43,8 +47,8 @@ class FlightReplay {
         io.github.invinciblexray.andropi.vision.NativeVision.awaitComparison()
         io.github.invinciblexray.andropi.rust.NativeBrain.awaitComparison()
         val localizer = VisualInertialLocalizer()
-        val mapper = LocalSpatialMapper()
-        val pipeline = GeometricVisionPipeline(localizer = localizer, spatialMapper = mapper)
+        val mapper = LocalSpatialMapper.forHouse()
+        val pipeline = GeometricVisionPipeline(localizer = localizer, spatialMapper = mapper, places = places)
         var now: FlightFrame? = null
         var result: GeometricVisionResult? = null
         pipeline.cameraGeometryProvider = { now?.camera?.toGeometry()?.let(geometry) }
