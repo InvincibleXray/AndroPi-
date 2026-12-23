@@ -1,0 +1,63 @@
+package io.github.invinciblexray.andropi.nav.control
+
+import io.github.invinciblexray.andropi.localization.LocalPose
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/**
+ * The safety gate may refuse to drive the way the navigator wants. Asking again and again for the same would
+ * leave the rover standing for ever (measured: 55 s in an open corridor, because of one point in the map that was
+ * not there). After [PATIENCE_MS] of refusals the way counts as closed in that direction, so that the rover
+ * turns to look and to choose another one. The gate itself stays as strict as it is.
+ */
+class RefusedWays {
+    private class Closed(val yawDeg: Float, val untilMs: Long)
+
+    private val closed = ArrayList<Closed>()
+    private var placeX = 0f
+    private var placeY = 0f
+    private var sinceMs: Long? = null
+    private var sinceYawDeg = 0f
+
+    fun reset() {
+        closed.clear()
+        sinceMs = null
+    }
+
+    fun isClosed(pose: LocalPose, nowMs: Long): Boolean {
+        if (hypot(pose.xM - placeX, pose.yM - placeY) > SAME_PLACE_M) {
+            reset()
+            placeX = pose.xM
+            placeY = pose.yM
+        }
+        // For a while only: a look from the side may have shown that nothing is there.
+        closed.removeAll { nowMs !in it.untilMs - CLOSED_MS..it.untilMs }
+        return closed.any { differenceDeg(it.yawDeg, pose.yawDeg) <= SAME_HEADING_DEG }
+    }
+
+    /** What became of this tick's command. */
+    fun note(pose: LocalPose, isRefused: Boolean, nowMs: Long) {
+        val since = sinceMs
+        when {
+            !isRefused -> sinceMs = null
+            since == null || nowMs < since || differenceDeg(sinceYawDeg, pose.yawDeg) > TURNING_DEG -> {
+                sinceMs = nowMs
+                sinceYawDeg = pose.yawDeg
+            }
+            nowMs - since >= PATIENCE_MS -> {
+                closed.add(Closed(pose.yawDeg, nowMs + CLOSED_MS))
+                sinceMs = null
+            }
+        }
+    }
+
+    private fun differenceDeg(a: Float, b: Float) = abs(Math.IEEEremainder((a - b).toDouble(), 360.0))
+
+    companion object {
+        const val PATIENCE_MS = 1_000L
+        const val CLOSED_MS = 8_000L
+        private const val SAME_PLACE_M = 0.08f
+        private const val SAME_HEADING_DEG = 15.0
+        private const val TURNING_DEG = 5.0
+    }
+}

@@ -8,6 +8,7 @@ import io.github.invinciblexray.andropi.nav.arbiter.CommandArbiter
 import io.github.invinciblexray.andropi.nav.avoidance.AvoidanceAction
 import io.github.invinciblexray.andropi.nav.avoidance.LocalObstacleAvoidance
 import io.github.invinciblexray.andropi.nav.control.BlindStarts
+import io.github.invinciblexray.andropi.nav.control.RefusedWays
 import io.github.invinciblexray.andropi.nav.control.DifferentialDriveController
 import io.github.invinciblexray.andropi.nav.control.MotorStartLearner
 import io.github.invinciblexray.andropi.nav.control.SteerInSteps
@@ -58,6 +59,7 @@ class AutonomousNavigator(
     private val ways = WayChooser()
     private val steer = SteerInSteps()
     private val blindStarts = BlindStarts()
+    private val refusedWays = RefusedWays()
     /** When the vision last called the way ahead free. */
     private var wayOpenMs = 0L
 
@@ -130,6 +132,7 @@ class AutonomousNavigator(
         resetStallWindow()
         ways.reset()
         blindStarts.reset()
+        refusedWays.reset()
         wayOpenMs = 0L
         steer.reset()
         // A manual stop from before must not hold the rover for ever. A button held right now goes on.
@@ -559,10 +562,12 @@ class AutonomousNavigator(
                     // free just before is still there.
                     val isUsedUp = blindStarts.isUsedUp(worldModel.pose) && worldModel.isStandingAllowance
                     val isOpen = worldModel.recommendedCorridor != RecommendedCorridor.NONE_AVAILABLE && !isUsedUp
+                    val isRefused = refusedWays.isClosed(worldModel.pose, nowMs)
                     if (isOpen) wayOpenMs = nowMs
                     val isStillOpen = worldModel.isWayAheadUnmeasured && nowMs - wayOpenMs in 0..WAY_OPEN_MS
                     val avoidanceAction = avoidance.evaluate(
                         when {
+                            isRefused -> worldModel.copy(recommendedCorridor = RecommendedCorridor.NONE_AVAILABLE, wayClosedBy = NavigationSafetyGate.TOO_CLOSE_BESIDE)
                             isUsedUp -> worldModel.copy(recommendedCorridor = RecommendedCorridor.NONE_AVAILABLE)
                             isStillOpen -> worldModel.copy(recommendedCorridor = RecommendedCorridor.CENTER_CREEP)
                             else -> worldModel
@@ -616,7 +621,7 @@ class AutonomousNavigator(
                     if (!wayAheadClosed) lookWaitStartMs = null
                     // Something measured stands ahead: slowly past it, on places seen free, instead of
                     // standing until the whole way straight ahead is free.
-                    if (wayAheadClosed && worldModel.isKnownThingAhead) effectiveSpeedLimit = FRONTIER_CREEP_SPEED_MPS
+                    if (wayAheadClosed && worldModel.isKnownThingAhead && !isRefused) effectiveSpeedLimit = FRONTIER_CREEP_SPEED_MPS
                     val drive = if (activeOrReplannedPath != null && !activeOrReplannedPath.isEmpty && effectiveSpeedLimit > 0.0f) {
                         // The path is checked and keeps clear of everything; only past something close it takes a look at every curve.
                         if (wayAheadClosed || ways.isGoingAround(worldModel.pose)) driveAlong(activeOrReplannedPath, worldModel, currentGoal, effectiveSpeedLimit, nowMs)
@@ -688,6 +693,7 @@ class AutonomousNavigator(
             nowMs = nowMs,
         )
         _lastSafetyVerdict.value = verdict
+        refusedWays.note(worldModel.pose, NavigationSafetyGate.TOO_CLOSE_BESIDE in verdict.reasons, nowMs)
 
         // 5. Transmit Safe Command to ESP32 (only if transport is connected)
         var sentOk = false

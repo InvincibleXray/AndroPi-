@@ -4,7 +4,7 @@ Rover ke dimaag ka hisaab Rust mein. Do hisse:
 
 | Kotlin se darwaza | Rust file | Kya karta hai |
 |---|---|---|
-| `vision/NativeVision.kt` | `picture.rs`, `track.rs` | corners, grain, smoothing, chhoti tasveer, points follow karna |
+| `vision/NativeVision.kt` | `picture.rs`, `track.rs` | corners, grain, smoothing, chhoti tasveer, tasveer kitni saaf hai (visibility), points follow karna |
 | `rust/NativeBrain.kt` | `plan.rs` | poora raasta (A*) aur "jahan tak dikha wahan tak" |
 | | `ways.rs` | agle kuch decimetre ki disha (`WayChooser`) |
 | | `map.rs` | ek tasveer ko naksha mein daalna, rukawat ke "aar-paar dikhna" ginna |
@@ -12,8 +12,9 @@ Rover ke dimaag ka hisaab Rust mein. Do hisse:
 
 - Har function Kotlin wale ke **barabar** number deta hai. Kotlin wala code hataya nahi gaya hai.
 - **Rust kuch yaad nahi rakhta.** Naksha, rukawatein, landmarks Kotlin mein hain; har call mein sab diya jaata hai. Isliye drive ke beech bhi Kotlin turant sambhal sakta hai (library mana kare, panic ho, ya koi value NaN ho).
-- App pehli tasveer par khud dono ko ek hi banawati kaam par chalakar milati hai. Zara sa bhi farak ho, ya library na ho, to Kotlin hi chalta hai. Logcat tags: `NativeVision`, `NativeBrain`.
-- **Kotlin mein hi hain:** `NavigationSafetyGate`, `CommandArbiter`, watchdog, `PathValidator` (Rust ke raaste ko alag se jaanchta hai), state machine, UI, sensors, network.
+- App pehli tasveer par khud dono ko ek hi banawati kaam par chalakar milati hai, apne alag thread par (`rust/RustComparison.kt`); tab tak Kotlin chalta hai, taaki 1-2 s ki jaanch kabhi navigation loop ko na roke. Zara sa bhi farak ho, ya library na ho, to Kotlin hi chalta hai. Logcat tags: `NativeVision`, `NativeBrain`.
+- **Kotlin mein hi hain:** `NavigationSafetyGate`, `CommandArbiter`, watchdog, `PathValidator` (Rust ke raaste ko alag se jaanchta hai), state machine, UI, sensors, network, E-STOP ka har faisla.
+- **Naap kar Rust mein nahi le gaye** (Redmi, asli camera, simpleperf, 2026-12-23): YOLO ke aage-peeche ke loops app ke kul kaam ka ~5 % hain; bachat ek core ka ~2 % hoti. Sabse bada hissa screen (~28 %) hai, wo Rust ka kaam nahi.
 - Sirf `arm64-v8a` ke liye banta hai. 32-bit phone (jaise Redmi 6A) par Kotlin chalta hai.
 - Kotlin ka koi hisaab badlo to Rust wala bhi badlo; warna test aur app ki jaanch farak pakad legi aur Rust band ho jaayega.
 
