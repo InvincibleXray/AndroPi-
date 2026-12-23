@@ -80,7 +80,9 @@ class FlightRecorderTest {
                 tap.begin()
                 pipeline.processFrame(frame, imu)
                 tap.end(frame, jpegIsSource = false, imu, result, localizer.localPoseFlow.value, pipeline.lastMeasuredForwardSpeedMps)
-                Thread.sleep(40) // a busy PC needs the time to pack the picture
+                // A busy PC needs its time to pack the picture.
+                val until = System.currentTimeMillis() + 5_000
+                while (rec.state.value.run { frames + dropped } <= i && System.currentTimeMillis() < until) Thread.sleep(5)
             }
             rec.stop()
             assertTrue(rec.awaitSaved())
