@@ -1,15 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld } from '../src/world.js';
-import { RoverPhysics, ROBOT } from '../src/physics.js';
+import { freeSpace, RoverPhysics, ROBOT } from '../src/physics.js';
 
 const empty = (obstacles = [], start = { x: 1, y: 2, theta: 0 }) => ({ width: 5, depth: 4, start, obstacles });
 const run = (p, s, l, r) => { for (let i = 0; i < Math.round(s / 0.005); i++) p.step(0.005, l, r); };
 const near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m ?? ''} ${a} vs ${b}`);
-const gap = (p, o) => {
-  if (o.kind === 'cylinder') return Math.hypot(p.x - o.x, p.y - o.y) - o.r;
-  return Math.hypot(Math.max(Math.abs(p.x - o.x) - o.w / 2, 0), Math.max(Math.abs(p.y - o.y) - o.d / 2, 0));
-};
 const box = (x, y, w = 0.3, d = 0.3) => ({ id: 'b', kind: 'box', label: 'box', x, y, w, d, h: 0.3 });
 
 test('equal duty drives straight at duty/255 m/s', () => {
@@ -45,7 +41,7 @@ test('a box stops the rover, which can reverse away', () => {
   const p = new RoverPhysics(empty([b]));
   run(p, 4, 255, 255);
   assert.equal(p.collided, true);
-  assert.ok(gap(p.pose, b) >= ROBOT.radius - 1e-6);
+  assert.ok(freeSpace(p.pose, b) > 0);
   assert.ok(p.pose.x < 2);
   const x = p.pose.x;
   run(p, 1, -128, -128);
@@ -65,7 +61,7 @@ test('random driving never enters an obstacle or leaves the room', () => {
   for (let i = 0; i < 1500; i++) {
     run(p, 0.2, Math.round(rnd() * 510 - 200), Math.round(rnd() * 510 - 200));
     assert.ok(p.pose.x > 0 && p.pose.x < 5 && p.pose.y > 0 && p.pose.y < 4);
-    for (const o of w.obstacles) assert.ok(gap(p.pose, o) >= ROBOT.radius - 1e-6, `${o.id} at step ${i}`);
+    for (const o of w.obstacles) assert.ok(freeSpace(p.pose, o) > 0, `${o.id} at step ${i}`);
   }
 });
 test('ranges are measured from the sensor and rotate with the rover', () => {
@@ -93,4 +89,25 @@ test('world: walls, furniture and a clear start', () => {
   assert.notEqual(createWorld().obstacles, w.obstacles);
   const p = new RoverPhysics(w);
   assert.ok((p.ultrasonic() ?? 4) >= 1.2);
+});
+test('free space is measured from the outline of the rover', () => {
+  const at = (theta) => ({ x: 1, y: 2, theta });
+  near(freeSpace(at(0), box(2, 2, 0.4, 0.4)), 0.8 - ROBOT.length / 2, 1e-9);
+  near(freeSpace(at(Math.PI / 2), box(2, 2, 0.4, 0.4)), 0.8 - ROBOT.width / 2, 1e-9);
+  const pillar = { kind: 'cylinder', x: 1, y: 2.5, r: 0.1 };
+  near(freeSpace(at(0), pillar), 0.4 - ROBOT.width / 2, 1e-9);
+  near(freeSpace(at(Math.atan2(ROBOT.length, ROBOT.width)), pillar), 0.4 - ROBOT.radius, 1e-9);
+  assert.equal(freeSpace(at(0), box(1.1, 2, 0.1, 0.1)), 0);
+  assert.equal(freeSpace(at(0), box(1, 2, 3, 3)), 0, 'all inside it');
+});
+test('a corner bumps into what stands beside a rover that turns on the spot', () => {
+  const beside = box(1, 2 + ROBOT.width / 2 + 0.02 + 0.2, 2, 0.4);
+  const p = new RoverPhysics(empty([beside]));
+  run(p, 2, -100, 100);
+  assert.equal(p.collided, true);
+  assert.ok(p.pose.theta < 1, 'it cannot turn on');
+  assert.ok(p.nearest() > 0);
+  const free = new RoverPhysics(empty([{ ...beside, y: 2 + ROBOT.radius + 0.01 + 0.2 }]));
+  run(free, 2, -100, 100);
+  assert.equal(free.collided, false);
 });

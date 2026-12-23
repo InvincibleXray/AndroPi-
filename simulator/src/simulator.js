@@ -366,6 +366,7 @@ export class Simulator {
       v: this.physics.v,
       w: this.physics.w,
       collided: this.physics.collided,
+      nearestM: this.physics.nearest(),
       world: {
         width: this._world.width,
         depth: this._world.depth,

@@ -1,7 +1,12 @@
+/**
+ * The rover from above, wheels included: they stand 20 cm apart and are 26 mm wide. This one outline is what the app
+ * is told, what bumps into things (also with a corner while turning), and what free space is measured from.
+ */
 export const ROBOT = Object.freeze({
-  radius: 0.14,
   length: 0.22,
-  width: 0.16,
+  width: 0.23,
+  /** From its middle to a corner. */
+  radius: Math.hypot(0.22, 0.23) / 2,
   trackWidth: 0.20,
   sensorOffset: 0.11,
   maxSpeed: 1.0,
@@ -58,6 +63,45 @@ export function hitsObstacle(x, y, r, o) {
   const dx = x - cx;
   const dy = y - cy;
   return dx * dx + dy * dy < r * r;
+}
+
+/** From a place in the rover's own axes to its outline; 0 inside. */
+function outsideRover(ahead, left) {
+  return Math.hypot(Math.max(Math.abs(ahead) - ROBOT.length / 2, 0), Math.max(Math.abs(left) - ROBOT.width / 2, 0));
+}
+
+/** Free space in metres between the outline of the rover at `pose` and the thing `o`; 0 when they overlap. */
+export function freeSpace(pose, o) {
+  const c = Math.cos(pose.theta);
+  const s = Math.sin(pose.theta);
+  const toRover = (x, y) => [(x - pose.x) * c + (y - pose.y) * s, -(x - pose.x) * s + (y - pose.y) * c];
+  if (o.kind === 'cylinder') return Math.max(outsideRover(...toRover(o.x, o.y)) - o.r, 0);
+
+  const hl = ROBOT.length / 2;
+  const hw = ROBOT.width / 2;
+  // Two rectangles are apart when one of their four axes shows a gap.
+  const [ahead, left] = toRover(o.x, o.y);
+  const ac = Math.abs(c);
+  const as = Math.abs(s);
+  const isApart =
+    Math.abs(o.x - pose.x) >= o.w / 2 + hl * ac + hw * as ||
+    Math.abs(o.y - pose.y) >= o.d / 2 + hl * as + hw * ac ||
+    Math.abs(ahead) >= hl + (o.w / 2) * ac + (o.d / 2) * as ||
+    Math.abs(left) >= hw + (o.w / 2) * as + (o.d / 2) * ac;
+  if (!isApart) return 0;
+
+  // Then a corner of one of them is nearest to the other.
+  let best = Infinity;
+  for (const [i, j] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const x = pose.x + i * hl * c - j * hw * s;
+    const y = pose.y + i * hl * s + j * hw * c;
+    best = Math.min(
+      best,
+      Math.hypot(Math.max(Math.abs(x - o.x) - o.w / 2, 0), Math.max(Math.abs(y - o.y) - o.d / 2, 0)),
+      outsideRover(...toRover(o.x + (i * o.w) / 2, o.y + (j * o.d) / 2)),
+    );
+  }
+  return best;
 }
 
 function rayCylinder(ox, oy, dx, dy, o, maxT) {
@@ -159,19 +203,15 @@ export class RoverPhysics {
       const dx = v * Math.cos(thetaMid) * h;
       const dy = v * Math.sin(thetaMid) * h;
 
-      if (this._tryMove(this.pose.x + dx, this.pose.y + dy)) {
-        this.pose.x += dx;
-        this.pose.y += dy;
-      } else {
+      const { x, y, theta } = this.pose;
+      const turned = theta + w * h;
+      if (!this._tryMove(x + dx, y + dy, turned)) {
         anyBlocked = true;
-        if (dx !== 0 && this._tryMove(this.pose.x + dx, this.pose.y)) {
-          this.pose.x += dx;
-        } else if (dy !== 0 && this._tryMove(this.pose.x, this.pose.y + dy)) {
-          this.pose.y += dy;
-        }
+        // It slides along the thing, or turns, as far as there is room for it.
+        this._tryMove(x + dx, y + dy, theta) || (dx !== 0 && this._tryMove(x + dx, y, theta)) || (dy !== 0 && this._tryMove(x, y + dy, theta));
+        this._tryMove(this.pose.x, this.pose.y, turned);
       }
 
-      this.pose.theta += w * h;
       this._ticksL += this._vL * h * ROBOT.ticksPerMetre;
       this._ticksR += this._vR * h * ROBOT.ticksPerMetre;
       this.v = v;
@@ -183,15 +223,20 @@ export class RoverPhysics {
     this.encR = toTicks(this._ticksR);
   }
 
-  _tryMove(x, y) {
-    const r = ROBOT.radius;
-    if (x - r < 0 || x + r > this.world.width || y - r < 0 || y + r > this.world.depth) {
-      return false;
-    }
-    for (const o of this.world.obstacles) {
-      if (hitsObstacle(x, y, r, o)) return false;
-    }
+  /** Goes there, unless something is in the way. */
+  _tryMove(x, y, theta) {
+    const pose = { x, y, theta };
+    const reachX = (ROBOT.length * Math.abs(Math.cos(theta)) + ROBOT.width * Math.abs(Math.sin(theta))) / 2;
+    const reachY = (ROBOT.length * Math.abs(Math.sin(theta)) + ROBOT.width * Math.abs(Math.cos(theta))) / 2;
+    if (x - reachX < 0 || x + reachX > this.world.width || y - reachY < 0 || y + reachY > this.world.depth) return false;
+    if (this.world.obstacles.some((o) => freeSpace(pose, o) <= 0)) return false;
+    this.pose = pose;
     return true;
+  }
+
+  /** Free space in metres between the rover and the nearest thing. */
+  nearest() {
+    return Math.min(...this.world.obstacles.map((o) => freeSpace(this.pose, o)));
   }
 
   _sensorOrigin() {

@@ -169,8 +169,8 @@ export function createCameraLink({ getRun, getGyro, isBlocked, onConnect, onDisc
       cam_height_m: snap.mount?.heightM ?? CAM_HEIGHT_M,
       mount_pitch_deg: snap.mount?.pitchDeg ?? MOUNT_PITCH_DEG,
       cam_ahead_m: snap.mount?.aheadM ?? CAM_AHEAD_M,
-      rover_width_m: 2 * ROBOT.radius,
-      rover_length_m: 2 * ROBOT.radius,
+      rover_width_m: ROBOT.width,
+      rover_length_m: ROBOT.length,
       yaw_rate_dps: snap.w * RAD_TO_DEG,
       // A phone gyro runs at ~200 Hz: its samples added up give the turn also between pictures.
       gyro_yaw_deg: snap.pose.theta * RAD_TO_DEG,

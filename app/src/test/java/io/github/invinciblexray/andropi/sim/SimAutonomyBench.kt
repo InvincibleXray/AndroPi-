@@ -272,7 +272,6 @@ internal class SimRig(val host: String, private val scope: CoroutineScope) {
 class SimAutonomyBench {
     private companion object {
         val CONDITIONS = listOf("blur", "shake", "plainFloor", "dark", "person", "boMotors")
-        const val ROVER_RADIUS_M = 0.14
     }
 
     private val out = StringBuilder()
@@ -528,13 +527,8 @@ class SimAutonomyBench {
             "path partial=${path?.isPartial} ${show(path?.waypoints.orEmpty().map { body(it.xM, it.yM) })}"
     }
 
-    /** Free space in metres between the rover (a circle, like the simulator's) and the nearest thing. */
-    private fun gap(t: SimRig.Truth): Double = t.json["world"]!!.jsonObject["obstacles"]!!.jsonArray.minOf { e ->
-        val o = e.jsonObject
-        fun d(k: String) = o[k]!!.jsonPrimitive.double
-        if ("r" in o) hypot(t.x - d("x"), t.y - d("y")) - d("r")
-        else hypot(maxOf(abs(t.x - d("x")) - d("w") / 2, 0.0), maxOf(abs(t.y - d("y")) - d("d") / 2, 0.0))
-    } - ROVER_RADIUS_M
+    /** Free space in metres between the outline of the rover and the nearest thing. */
+    private fun gap(t: SimRig.Truth): Double = t.json["nearestM"]!!.jsonPrimitive.double
 
     private suspend fun goal(rig: SimRig, x: Float, y: Float, dropBoxAfterM: Double? = null, limit: Int = 450) {
         val start = rig.truth()

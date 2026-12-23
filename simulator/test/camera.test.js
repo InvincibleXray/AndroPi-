@@ -155,8 +155,8 @@ test('camera port sends idle on connect and frames back to back with exact bytes
   assert.equal(f1.header.cam_height_m, 0.2);
   assert.equal(f1.header.mount_pitch_deg, 0);
   assert.equal(f1.header.cam_ahead_m, 0.02);
-  assert.equal(f1.header.rover_width_m, 0.28);
-  assert.equal(f1.header.rover_length_m, 0.28);
+  assert.equal(f1.header.rover_width_m, 0.23);
+  assert.equal(f1.header.rover_length_m, 0.22);
   assert.ok(Number.isFinite(f1.header.yaw_rate_dps));
   assert.equal(f1.header.gyro_yaw_deg, (snap1.pose.theta * 180) / Math.PI);
   assert.equal(f1.header.pitch_deg, 0);
