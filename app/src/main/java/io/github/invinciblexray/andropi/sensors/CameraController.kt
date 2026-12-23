@@ -52,7 +52,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
   var onFrame: ((jpeg: ByteArray?, result: VisibilityResult) -> Unit)? = null
 
   /**
-   * Whether somebody takes the picture as a JPEG. Making it was 9 % of the app's work on the Redmi and held up
+   * Whether somebody takes the picture as a JPEG. Making it was about 7 % of the app's work on the Redmi and held up
    * the vision for every picture, also when no server was there to send it to.
    */
   @Volatile var wantsJpeg: () -> Boolean = { true }
