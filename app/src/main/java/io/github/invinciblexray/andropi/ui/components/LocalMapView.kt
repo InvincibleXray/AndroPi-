@@ -77,15 +77,20 @@ import io.github.invinciblexray.andropi.ui.theme.TextMuted
 import io.github.invinciblexray.andropi.ui.theme.TextPrimary
 import java.util.Locale
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private fun mapM(cells: Int, cellM: Float) = (cells * cellM).roundToInt()
 
 /**
  * Tactical 2D Local Spatial Map Display.
  *
  * Visualizes the real Phase 5 [LocalSpatialMap] and [LocalPose] without mock or decorative data:
- * - Spatial grid cells (0.10 m, 6.0 m x 6.0 m total area)
+ * - Spatial grid cells (0.10 m), 6 m x 6 m of them on the screen at zoom 1
  * - True occupancy classification: OCCUPIED (solid obstacle), FREE (clear ground), UNCERTAIN (unknown)
  * - Salient visual-inertial landmarks and historical keyframe origins
  * - Real-time Rover pose arrow and heading beam anchored to start origin
@@ -206,10 +211,14 @@ fun LocalMapView(
             }
 
             // 1. Draw Background Metric Grid Lines (0.5m & 1.0m intervals)
-            val minGridM = -3.0f
-            val maxGridM = 3.0f
-            var gridLineM = minGridM
-            while (gridLineM <= maxGridM) {
+            val halfMapM = spatialMap.gridWidth * spatialMap.resolutionM / 2
+            val minGridM = -halfMapM
+            val maxGridM = halfMapM
+            // Only what the screen shows: of a map as large as a house that is little.
+            val halfSeenM = max(canvasW, canvasH) / scalePxPerM / 2
+            var gridLineM = max(minGridM, floor((min(focusXM, focusYM) - halfSeenM) * 2) / 2)
+            val lastLineM = min(maxGridM, max(focusXM, focusYM) + halfSeenM)
+            while (gridLineM <= lastLineM) {
                 val isMajor = Math.abs(gridLineM % 1.0f) < 0.05f || Math.abs(gridLineM) < 0.05f
                 val lineColor = if (Math.abs(gridLineM) < 0.05f) MapAxisColor else MapGridLineColor
                 val strokeWidth = if (isMajor) 1.5f else 0.75f
@@ -239,8 +248,14 @@ fun LocalMapView(
             val cellScreenHalfSize = (spatialMap.resolutionM * scalePxPerM * 0.5f)
             val cellSizePx = spatialMap.resolutionM * scalePxPerM
 
-            for (gx in 0 until spatialMap.gridWidth) {
-                for (gy in 0 until spatialMap.gridHeight) {
+            fun seenCells(focusM: Float, cells: Int): IntRange {
+                val middle = (focusM / spatialMap.resolutionM).toInt() + cells / 2
+                val half = (halfSeenM / spatialMap.resolutionM).toInt() + 1
+                return max(0, middle - half)..min(cells - 1, middle + half)
+            }
+            val rows = seenCells(focusYM, spatialMap.gridHeight)
+            for (gx in seenCells(focusXM, spatialMap.gridWidth)) {
+                for (gy in rows) {
                     val cell = spatialMap.cells[gx][gy]
                     if (cell.state == MapCellState.UNCERTAIN) continue
 
@@ -459,7 +474,7 @@ fun LocalMapView(
             verticalAlignment = Alignment.Top,
         ) {
             Text(
-                text = "Map 6 × 6 m  ·  KF ${keyframes.size}  ·  LM ${landmarks.size}",
+                text = "Map ${mapM(spatialMap.gridWidth, spatialMap.resolutionM)} × ${mapM(spatialMap.gridHeight, spatialMap.resolutionM)} m  ·  KF ${keyframes.size}  ·  LM ${landmarks.size}",
                 style = MaterialTheme.typography.labelMedium,
                 color = TextSecondary,
                 maxLines = 1,

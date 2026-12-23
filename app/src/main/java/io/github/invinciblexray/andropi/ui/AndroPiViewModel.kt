@@ -185,6 +185,7 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
     _mapZoom.value = when (_mapZoom.value) {
       1.0f -> 1.5f
       1.5f -> 2.0f
+      2.0f -> WHOLE_MAP_ZOOM
       else -> 1.0f
     }
   }
@@ -596,6 +597,8 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
   private companion object {
     /** Dead-man time of the drive buttons (they repeat every 150 ms while held). */
     const val MANUAL_HOLD_MS = 600L
+    /** 20 m on the screen. */
+    const val WHOLE_MAP_ZOOM = 0.3f
     const val LOG_EXPORT_DIR = "logs"
     const val LOG_EXPORT_PREFIX = "robo_brain_log_"
     const val MAX_KEPT_LOG_EXPORTS = 5
