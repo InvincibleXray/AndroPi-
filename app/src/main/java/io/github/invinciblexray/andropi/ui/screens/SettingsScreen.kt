@@ -366,7 +366,7 @@ fun SettingsScreen(viewModel: AndroPiViewModel) {
                             "Reset to defaults",
                             onClick = {
                                 cameraRes = CameraResolution.VGA
-                                cameraHz = 12.0f
+                                cameraHz = 15.0f
                                 telemetryHz = 2.0f
                                 cameraQuality = 70
                                 autoStart = false

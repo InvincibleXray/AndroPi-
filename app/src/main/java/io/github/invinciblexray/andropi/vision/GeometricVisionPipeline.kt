@@ -570,6 +570,7 @@ class GeometricVisionPipeline(
             )
         } else null
 
+        val wallFeet = geoNow?.takeIf { it.isCalibrated && gyroTurn != null && abs(gyroTurn.yawRad) < WALL_FEET_TURN_RAD }?.let { WallFoot.find(frame, it, pitchNowDeg, WALL_FEET_M, rawVectors.map { v -> v.currX to v.currY }) }
         val elapsedMs = System.currentTimeMillis() - startTimeMs
 
         // Step 15: Notify diagnostics callback with enriched Phase 4 & 5 metrics
@@ -598,7 +599,7 @@ class GeometricVisionPipeline(
             isWayAheadUnmeasured = isWayAheadUnmeasured,
             isStandingAllowance = isStationaryBootstrap,
             isTurnMeasured = gyroTurn != null,
-            wallFeet = geoNow?.takeIf { it.isCalibrated && gyroTurn != null && abs(gyroTurn.yawRad) < WALL_FEET_TURN_RAD }?.let { WallFoot.find(frame, it, pitchNowDeg, WALL_FEET_M, rawVectors.map { v -> v.currX to v.currY }) },
+            wallFeet = wallFeet,
             localPose = localPose,
             mapState = mapState,
         )

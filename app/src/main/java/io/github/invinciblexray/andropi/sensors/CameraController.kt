@@ -146,7 +146,8 @@ class CameraController(private val context: Context, private val logbook: Logboo
   @Volatile private var intervalMs: Long = 83L // ~12 FPS default
   @Volatile private var jpegQuality: Int = 70
   @Volatile private var frameSeq: Long = 0L
-  @Volatile private var lastAnalysisAt = 0L
+  private val cadence = FrameCadence()
+  private val timing = CameraTiming { android.util.Log.i("AndroPiCam", it) }
   @Volatile private var lastVisibilityAt = 0L
   @Volatile private var lastPerceptionAt = 0L
 
@@ -214,6 +215,13 @@ class CameraController(private val context: Context, private val logbook: Logboo
     bind()
   }
 
+  /**
+   * Empties the preview nobody looks at. Without a thread with a looper the reader below cannot be made, and the
+   * surface used instead is never emptied: the camera then waits for it, gives half the pictures and gives them late
+   * (Redmi Note 7 Pro: 15 a second after 280 ms instead of 24 after 130).
+   */
+  private val headlessThread by lazy { android.os.HandlerThread("AndroPiHeadless").apply { start() } }
+
   private val headlessSurfaceProvider = object : Preview.SurfaceProvider {
     private var imageReader: ImageReader? = null
     private var surfaceTexture: SurfaceTexture? = null
@@ -231,7 +239,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
               val img = r.acquireLatestImage()
               img?.close()
             } catch (_: Throwable) {}
-          }, null)
+          }, android.os.Handler(headlessThread.looper))
         }
         imageReader?.close()
         imageReader = reader
@@ -337,8 +345,9 @@ class CameraController(private val context: Context, private val logbook: Logboo
   private fun analyse(image: androidx.camera.core.ImageProxy) {
     try {
       val now = System.currentTimeMillis()
-      if (now - lastAnalysisAt < intervalMs) return
-      lastAnalysisAt = now
+      val began = android.os.SystemClock.elapsedRealtimeNanos()
+      timing.given(began)
+      if (!cadence.use(image.imageInfo.timestamp, intervalMs)) return
       val turn = uprightTurn(image)
 
       val plane = image.planes.getOrNull(0) ?: return
@@ -389,6 +398,9 @@ class CameraController(private val context: Context, private val logbook: Logboo
         onFrame?.invoke(jpeg, result)
       }
 
+      val seen = android.os.SystemClock.elapsedRealtimeNanos()
+      var copied = seen
+      var takenAt = began
       onCameraFrame?.let { callback ->
         plane.buffer.rewind()
         val requiredCap = maxOf(plane.buffer.capacity(), plane.buffer.remaining())
@@ -428,8 +440,11 @@ class CameraController(private val context: Context, private val logbook: Logboo
         if (frameSeq % 30L == 0L) {
           android.util.Log.i("AndroPiGeo", "CameraController delivered frame #$frameSeq: ${image.width}x${image.height}, stride=${plane.rowStride}, cap=$requiredCap, turn=$turn (phone held ${phoneTurnDegrees()}, camera says ${image.imageInfo.rotationDegrees})")
         }
+        copied = android.os.SystemClock.elapsedRealtimeNanos()
+        takenAt = monotonicTimestampNs
         callback.invoke(camFrame)
       }
+      val understood = android.os.SystemClock.elapsedRealtimeNanos()
 
       // Non-blocking asynchronous perception dispatch (rate throttled to ~4 Hz)
       val minPerceptionIntervalMs = (1000f / maxPerceptionHz.coerceIn(1.0f, 10.0f)).toLong()
@@ -449,6 +464,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
         onPerceptionFrameSubmitted?.invoke()
         perceptionMailbox.submit(snapshot)
       }
+      timing.used(takenAt, longArrayOf(began, seen, copied, understood, android.os.SystemClock.elapsedRealtimeNanos()))
     } catch (e: Exception) {
       logbook.error(TAG, "Analyser error: ${e.message ?: e::class.java.simpleName}")
     } finally {
@@ -492,6 +508,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
     stop()
     perceptionMailbox.shutdown()
     executor.shutdown()
+    headlessThread.quitSafely()
   }
 
   private fun fail(message: String) {
