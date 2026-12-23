@@ -658,6 +658,7 @@ class AndroPiController(private val appContext: Context) {
   private fun resetVision(reason: String) {
     stopFollowing()
     navigator.clearGoal()
+    navigator.losingSight.reset()
     thingMemory.clear()
     synchronized(visionLock) {
       geometricVisionPipeline.reset()
@@ -683,6 +684,7 @@ class AndroPiController(private val appContext: Context) {
   fun resetLocalizationAndMap() {
     stopFollowing()
     navigator.clearGoal()
+    navigator.losingSight.reset()
     thingMemory.clear()
     synchronized(visionLock) {
       localizer.resetOrigin()
@@ -1443,7 +1445,7 @@ class AndroPiController(private val appContext: Context) {
           thingMemory.hints(now)
         }.getOrDefault(emptyList())
 
-        val worldModel = io.github.invinciblexray.andropi.nav.model.NavigationWorldModel(
+        val seenWorld = io.github.invinciblexray.andropi.nav.model.NavigationWorldModel(
           // Steer by where the rover points now, not by where it pointed when the picture was taken.
           // Without a gyro the loop must go on: it also carries every stop.
           pose = currentPose.turnedBy(
@@ -1472,6 +1474,13 @@ class AndroPiController(private val appContext: Context) {
           },
           semanticObjects = semantic,
           visionProblem = geo?.problem,
+        )
+        val seenNow = if (simView != null) simView.visibility else _status.value.camera.let { c -> c.visibility.takeIf { c.isActive } }
+        navigator.losingSight.look(seenNow?.score, seenNow?.timestamp ?: 0L)
+        val worldModel = if (navigator.activeGoal.value == null) seenWorld else navigator.losingSight.applyTo(
+          seenWorld,
+          droveForward = commandSender.lastSentMotion?.let { io.github.invinciblexray.andropi.nav.safety.LosingSight.isDrivingForward(it.linearMps, it.angularRadS) } == true,
+          nowMs = now,
         )
 
         _worldModel.value = worldModel

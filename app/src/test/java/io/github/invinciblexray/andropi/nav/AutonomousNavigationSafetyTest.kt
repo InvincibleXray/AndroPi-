@@ -205,12 +205,12 @@ class AutonomousNavigationSafetyTest {
     fun excessiveTilt_duringAutonomousNavigation_forcesStopCommand() = runBlocking {
         setTrustedVisionAndGoal()
 
-        // Unsafe vehicle tilt: 32° pitch (> 25° maxTiltDeg rollover threshold)
+        // Falling over: 45° pitch. A smaller tilt must last for some readings first, see GradedStopTest.
         statusFlow.value = NodeStatus(
             running = true,
             imu = ImuState(
                 availability = Availability.AVAILABLE,
-                reading = ImuReading(pitchDeg = 32.0f, rollDeg = 4.0f, isAvailable = true),
+                reading = ImuReading(pitchDeg = 45.0f, rollDeg = 4.0f, isAvailable = true),
             ),
             bridge = BridgeState(status = LinkStatus.Connected("ESP32")),
             camera = CameraState(
@@ -307,7 +307,8 @@ class AutonomousNavigationSafetyTest {
         assertEquals(SafetyGateAction.STOP, first.action)
         assertEquals(0.0f, first.safeCommand.linearVelocityMps, 0.0f)
         assertEquals(0.0f, first.safeCommand.angularVelocityRadS, 0.0f)
-        delay(1_100L)
+        assertNotNull("the goal stays for now", controller.navigator.activeGoal.value)
+        delay(3_100L)
 
         val verdict = controller.navigator.lastSafetyVerdict.value
         val arbitrated = controller.navigator.lastArbitratedCommand.value

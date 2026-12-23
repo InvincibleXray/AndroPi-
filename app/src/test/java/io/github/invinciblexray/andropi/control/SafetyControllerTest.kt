@@ -62,10 +62,12 @@ class SafetyControllerTest {
         )
         assertEquals(true, check(100).firmwareEstopLatched)
         assertEquals(false, check(100).onlyTelemetryStale)
-        assertEquals(null, check(1_500).firmwareEstopLatched)
-        assertEquals(true, check(1_500).onlyTelemetryStale)
+        assertEquals("too old to be believed", null, check(1_500).firmwareEstopLatched)
+        assertTrue(check(1_500).holdStill)
+        assertEquals(null, check(3_500).firmwareEstopLatched)
+        assertEquals(true, check(3_500).onlyTelemetryStale)
         val dark = safetyController.evaluate(
-            esp32 = Esp32SensorState(timestampMs = now - 1_500), phone = null, visibilityScore = 0f, isTransportConnected = true, nowMs = now,
+            esp32 = Esp32SensorState(timestampMs = now - 3_500), phone = null, visibilityScore = 0f, isTransportConnected = true, nowMs = now,
         )
         assertEquals("darkness is a fault of its own", false, dark.onlyTelemetryStale)
     }
@@ -135,15 +137,19 @@ class SafetyControllerTest {
 
     @Test
     fun excessiveVehicleTilt_triggersRolloverEmergencyStop() {
-        val verdict = safetyController.evaluate(
+        fun reading(atMs: Long) = safetyController.evaluate(
             esp32 = null,
             phone = PhoneSensorState(
                 imuStatus = SensorStatus.ACTIVE,
-                imu = ImuReading(axG = 0f, ayG = 0.5f, azG = 0.8f, pitchDeg = 28.0f, rollDeg = 5.0f) // > 25°
+                imu = ImuReading(axG = 0f, ayG = 0.5f, azG = 0.8f, pitchDeg = 28.0f, rollDeg = 5.0f, timestamp = atMs) // > 25°
             ),
             visibilityScore = 0.9f,
             isTransportConnected = true,
+            nowMs = atMs,
         )
+        assertTrue("stands at once", reading(10_000L).holdStill)
+        reading(10_100L)
+        val verdict = reading(10_200L)
 
         assertEquals(SafetyLevel.EMERGENCY_STOP, verdict.level)
         assertTrue(verdict.reasons.any { it.contains("rollover", ignoreCase = true) })
@@ -159,9 +165,10 @@ class SafetyControllerTest {
 
     @Test
     fun zeroAtmosphericVisibility_triggersEmergencyStop() {
-        // Holds still at once (2026-12-22, agreed with the operator), E-stop when it lasts 1 s.
+        // Holds still at once, E-stop when it lasts 3 s (1 s until 2026-12-23, changed at the operator's wish).
         assertTrue(see(0.05f, 10_000L).holdStill)
-        val verdict = see(0.05f, 11_000L)
+        assertTrue(see(0.05f, 12_900L).holdStill)
+        val verdict = see(0.05f, 13_000L)
 
         assertEquals(SafetyLevel.EMERGENCY_STOP, verdict.level)
         assertTrue(verdict.reasons.any { it.contains("visibility", ignoreCase = true) })
@@ -267,7 +274,7 @@ class SafetyControllerTest {
         val now = System.currentTimeMillis()
         val staleEsp32 = Esp32SensorState(
             ultrasonicFrontM = 3.0f,
-            timestampMs = now - 2_500L, // 2.5s old > 1,000ms threshold
+            timestampMs = now - 3_100L, // older than a gap in the Wi-Fi
         )
 
         val verdict = safetyController.evaluate(
@@ -299,7 +306,8 @@ class SafetyControllerTest {
             nowMs = now,
         )
 
-        assertEquals(SafetyLevel.EMERGENCY_STOP, verdict.level)
+        assertTrue(verdict.holdStill)
+        assertEquals(0f, verdict.speedLimitMps, 0f)
         // Reason must be stale telemetry, NOT obstacle proximity (since stale sensor data is rejected)
         assertTrue(verdict.reasons.any { it.contains("stale", ignoreCase = true) })
         assertFalse(verdict.reasons.any { it.contains("proximity", ignoreCase = true) })

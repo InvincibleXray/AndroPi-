@@ -23,6 +23,7 @@ import io.github.invinciblexray.andropi.nav.AutonomousNavigator
 import io.github.invinciblexray.andropi.nav.control.MotorStartLearner
 import io.github.invinciblexray.andropi.nav.model.LocalGoal
 import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
+import io.github.invinciblexray.andropi.nav.safety.LosingSight
 import io.github.invinciblexray.andropi.nav.safety.RoverSafetyInputs
 import io.github.invinciblexray.andropi.nav.state.NavigationState
 import io.github.invinciblexray.andropi.nav.transport.RoverCommandSender
@@ -131,7 +132,7 @@ internal class SimRig(val host: String, private val scope: CoroutineScope) {
             tap.end(f, true, i, pictureResult, localizer.localPoseFlow.value, pipeline.lastMeasuredForwardSpeedMps)
         },
         onRestart = {
-            rooms.leave(); navigator.clearGoal(); pipeline.reset(); localizer.resetOrigin(); mapper.clear(); geo = null; geoAtMs = 0L
+            rooms.leave(); navigator.clearGoal(); navigator.losingSight.reset(); pipeline.reset(); localizer.resetOrigin(); mapper.clear(); geo = null; geoAtMs = 0L
         },
         onLog = { println("SIM $it") },
     )
@@ -214,7 +215,11 @@ internal class SimRig(val host: String, private val scope: CoroutineScope) {
         val rover = (if (up) manager.latestTelemetry else null)?.let { r -> has(Trouble.lateNews, now)?.let { r.copy(timestampMs = now - it - 100) } ?: r }
             ?.let { r -> if (has(Trouble.bump, now) != null) r.copy(chassisImuPitchDeg = 32f, chassisImuRollDeg = 0f) else r }
         val sim = camera.state.value
-        val world = world(now)
+        navigator.losingSight.look(sim.visibility?.score, sim.visibility?.timestamp ?: 0L)
+        val world = world(now).let { w ->
+            if (navigator.activeGoal.value == null) w
+            else navigator.losingSight.applyTo(w, sender.lastSentMotion?.let { LosingSight.isDrivingForward(it.linearMps, it.angularRadS) } == true, now)
+        }
         calibration.distance.add(world.pose, rover?.ultrasonicFrontM)
         val inputs = RoverSafetyInputs.select(
             simulatorMode = manager.simulatorMode, hasGoal = navigator.activeGoal.value != null, worldModel = world,

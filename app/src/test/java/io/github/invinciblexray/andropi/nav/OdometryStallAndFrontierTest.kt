@@ -80,17 +80,20 @@ class OdometryStallAndFrontierTest {
         assertEquals("Picture not clear", navigator.stateMachine.snapshot.value.reason)
 
         navigator.tickAt(base + 200)
+        assertEquals("one clear picture is not enough", 0f, navigator.lastSafetyVerdict.value!!.safeCommand.linearVelocityMps, 0f)
+        for (ms in listOf(230L, 260L, 280L, 290L, 299L)) navigator.tickAt(base + ms)
+        for (ms in listOf(400L, 500L)) navigator.tickAt(base + ms)
         assertTrue("drives on by itself", navigator.lastSafetyVerdict.value!!.safeCommand.linearVelocityMps > 0f)
 
         // A held button does not drive either, and Clear does not release an E-stop without a clear picture.
         navigator.setManualCommand(MotionCommand(linearVelocityMps = -0.3f, source = "OPERATOR_MANUAL"))
-        navigator.tick(world(base + 300), hold(base + 300), true, base + 300)
+        navigator.tick(world(base + 600), hold(base + 600), true, base + 600)
         assertEquals(0f, navigator.lastSafetyVerdict.value!!.safeCommand.linearVelocityMps, 0f)
         navigator.triggerEmergencyStop()
         navigator.clearEmergencyStop()
-        navigator.tick(world(base + 400), hold(base + 400), true, base + 400)
+        navigator.tick(world(base + 700), hold(base + 700), true, base + 700)
         assertEquals(NavigationState.ESTOP, navigator.stateMachine.currentState)
-        navigator.tickAt(base + 500)
+        navigator.tickAt(base + 800)
         assertEquals(NavigationState.IDLE, navigator.stateMachine.currentState)
     }
 

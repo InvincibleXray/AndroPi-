@@ -19,10 +19,11 @@ import kotlin.math.abs
  * Rules:
  * 1. Neither UI nor AI components may ever command the hardware transport directly.
  * 2. Every [MotionCommand] MUST pass through [dispatchCommand].
- * 3. If chassis tilt > maxTiltDeg (25°), stale telemetry or link is disconnected: THE CONTROLLER
- *    OVERRIDES MOTOR COMMANDS TO EMERGENCY STOP. Visibility < minVisibility (0.10) stops all motion
- *    at once (one picture can be blurred by turning) and is an EMERGENCY STOP after
- *    [BLIND_ESTOP_MS] without a clear picture.
+ * 3. No link: EMERGENCY STOP. Late telemetry, tilt > maxTiltDeg (25°) and visibility < minVisibility
+ *    (0.10) stop all motion at once ([SafetyState.holdStill]). Each can be a moment's trouble (a gap in
+ *    the Wi-Fi, a bump, a picture blurred by turning), so it is an EMERGENCY STOP only when it is
+ *    clearly none: after [HOLD_ESTOP_MS], tilted in [TILT_READINGS] readings, or beyond
+ *    [ROLLOVER_TILT_DEG].
  * 4. Range-sensor proximity is DIRECTIONAL, never an E-stop (an E-stop would also block reverse
  *    and deadlock the rover at a wall):
  *    - front range (ultrasonic front / ToF front) < eStopDistanceM → forward motion blocked,
@@ -40,9 +41,16 @@ class SafetyController(
     /** Since when no picture was clear enough to drive; null while the last one was. */
     private var blindSinceMs: Long? = null
 
+    /** Since when every tilt reading was too great, and when the too great ones came. */
+    private var tiltedSinceMs: Long? = null
+    private var lastTiltReadingMs: Long? = null
+    private val tilted = ArrayDeque<Long>()
+
+    private val rhythm = LinkRhythm()
+
     /**
-     * Deterministic evaluation function, completely unit-testable on standard JVM. The only thing it
-     * remembers is since when the camera sees nothing.
+     * Deterministic evaluation function, completely unit-testable on standard JVM. It remembers since when
+     * something is wrong, and how regularly the rover reports.
      */
     @Synchronized
     fun evaluate(
@@ -73,8 +81,8 @@ class SafetyController(
 
         // 2. Telemetry Freshness Validation
         // ESP32 streams at 10 Hz (100 ms interval). config.heartbeatTimeoutMs is 1,000 ms.
-        // If telemetry is older than 1,000 ms (or invalid/future timestamp > 1,000 ms ahead),
-        // reject external sensor values and force Emergency Stop while transport is active.
+        // Late for this link: stand still. Older than 1,000 ms (or a timestamp from the future): its values
+        // are not used any more. Still nothing after HOLD_ESTOP_MS: emergency stop.
         val maxTelemetryAgeMs = config.heartbeatTimeoutMs
         val isEsp32Stale = if (esp32 != null) {
             val ageMs = nowMs - esp32.timestampMs
@@ -83,12 +91,17 @@ class SafetyController(
             false
         }
 
-        if (isEsp32Stale && isTransportConnected) {
-            val ageMs = nowMs - esp32!!.timestampMs
-            escalate(
-                SafetyLevel.EMERGENCY_STOP,
-                "ESP32 telemetry is stale (${ageMs} ms > ${maxTelemetryAgeMs} ms threshold)",
-            )
+        if (!isTransportConnected) rhythm.reset()
+        else if (esp32 != null) {
+            rhythm.note(esp32.timestampMs)
+            val ageMs = nowMs - esp32.timestampMs
+            val lateMs = rhythm.lateAfterMs(maxTelemetryAgeMs)
+            if (ageMs > HOLD_ESTOP_MS || ageMs < -1_000L) {
+                escalate(SafetyLevel.EMERGENCY_STOP, "ESP32 telemetry is stale (${ageMs} ms > ${HOLD_ESTOP_MS} ms threshold)")
+            } else if (ageMs > lateMs) {
+                holdStill = true
+                escalate(SafetyLevel.CAUTION, "Rover data is late (stale for $ageMs ms, usual on this link: under $lateMs ms): holding still")
+            }
         }
 
         // 3. Honor an asserted ESP32 E-stop bit when its telemetry is fresh.
@@ -130,11 +143,24 @@ class SafetyController(
         val roll = (if (!isEsp32Stale) esp32?.chassisImuRollDeg else null) ?: phone?.imu?.rollDeg
         if (pitch != null && roll != null) {
             val tilt = Units.tiltDeg(pitch, roll)
+            // The same reading seen again by the next tick says nothing new.
+            val readAtMs = if (!isEsp32Stale && esp32?.chassisImuPitchDeg != null) esp32.timestampMs else phone?.imu?.timestamp ?: 0L
+            val isNew = readAtMs != lastTiltReadingMs
+            lastTiltReadingMs = readAtMs
+            while (tilted.isNotEmpty() && nowMs - tilted.first() > TILT_WITHIN_MS) tilted.removeFirst()
             if (tilt > config.maxTiltDeg) {
-                escalate(
-                    SafetyLevel.EMERGENCY_STOP,
-                    "Excessive vehicle tilt: ${"%.1f".format(tilt)}° > ${config.maxTiltDeg}° (rollover hazard)",
-                )
+                if (isNew) tilted.addLast(nowMs)
+                val since = tiltedSinceMs ?: nowMs
+                tiltedSinceMs = since
+                val text = "Excessive vehicle tilt: ${"%.1f".format(tilt)}° > ${config.maxTiltDeg}°"
+                if (tilt > ROLLOVER_TILT_DEG || tilted.size >= TILT_READINGS || nowMs - since >= HOLD_ESTOP_MS) {
+                    escalate(SafetyLevel.EMERGENCY_STOP, "$text (rollover hazard)")
+                } else {
+                    holdStill = true
+                    escalate(SafetyLevel.CAUTION, "$text, maybe a bump: holding still")
+                }
+            } else {
+                tiltedSinceMs = null
             }
         }
 
@@ -143,16 +169,17 @@ class SafetyController(
             val since = blindSinceMs?.takeIf { it <= nowMs } ?: nowMs
             blindSinceMs = since
             val score = "${"%.2f".format(visibilityScore)} < ${config.minVisibilityScore}"
-            if (nowMs - since >= BLIND_ESTOP_MS) {
+            if (nowMs - since >= HOLD_ESTOP_MS) {
                 escalate(SafetyLevel.EMERGENCY_STOP, "Zero atmospheric visibility score: $score")
             } else {
                 holdStill = true
-                speedLimit = 0f
                 escalate(SafetyLevel.CAUTION, "Picture not clear (visibility $score): holding still until it is")
             }
         } else {
             blindSinceMs = null
         }
+
+        if (holdStill) speedLimit = 0f
 
         val verdict = SafetyState(
             level = level,
@@ -221,8 +248,48 @@ class SafetyController(
         /** Forward speed cap while a side range sensor reports an obstacle closer than eStopDistanceM. */
         const val SIDE_CLOSE_FORWARD_LIMIT_MPS = 0.15f
 
-        /** The rover stands still from the first unclear picture; this long without a clear one is an E-stop. */
-        const val BLIND_ESTOP_MS = 1_000L
+        /** The rover stands still from the first moment of trouble; trouble that lasts this long is an E-stop. */
+        const val HOLD_ESTOP_MS = 3_000L
+
+        /** No bump: it is falling over. */
+        const val ROLLOVER_TILT_DEG = 40f
+        /** So many different readings beyond the limit within [TILT_WITHIN_MS] are no single bump. */
+        const val TILT_READINGS = 3
+        const val TILT_WITHIN_MS = 1_000L
     }
 }
 
+/**
+ * How regularly this link delivers the rover's telemetry. A link that is usually quick makes a gap suspicious
+ * sooner; it never makes the rover wait longer than the fixed limit.
+ */
+internal class LinkRhythm {
+    private val gaps = ArrayDeque<Long>()
+    private var lastMs: Long? = null
+
+    fun note(timestampMs: Long) {
+        val last = lastMs
+        if (last != null && timestampMs <= last) return
+        lastMs = timestampMs
+        if (last == null) return
+        gaps.addLast(timestampMs - last)
+        if (gaps.size > KEPT) gaps.removeFirst()
+    }
+
+    /** Telemetry older than this is late: twice the gap that hardly any goes beyond, at most [longestMs]. */
+    fun lateAfterMs(longestMs: Long): Long {
+        if (gaps.size < ENOUGH) return longestMs
+        return (2 * gaps.sorted()[gaps.size * 95 / 100]).coerceIn(minOf(SHORTEST_MS, longestMs), longestMs)
+    }
+
+    fun reset() {
+        gaps.clear()
+        lastMs = null
+    }
+
+    private companion object {
+        const val KEPT = 100
+        const val ENOUGH = 30
+        const val SHORTEST_MS = 400L
+    }
+}

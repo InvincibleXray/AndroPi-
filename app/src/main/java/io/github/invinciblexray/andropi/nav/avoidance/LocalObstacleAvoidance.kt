@@ -61,7 +61,7 @@ class LocalObstacleAvoidance(
         // 3. Recommended Corridor Evaluation. Before the caution slow-down: nothing is driven into
         // space that no corridor calls free, however slowly.
         if (worldModel.recommendedCorridor == RecommendedCorridor.NONE_AVAILABLE) {
-            return AvoidanceAction.Stop("All visual corridors (Left/Center/Right) obstructed", turnAllowed = true)
+            return AvoidanceAction.Stop(worldModel.wayClosedBy ?: "All visual corridors (Left/Center/Right) obstructed", turnAllowed = true)
         }
 
         if (minTtc != null) {

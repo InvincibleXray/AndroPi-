@@ -42,13 +42,14 @@ class EstopRecoveryTest {
         fault: Boolean = false,
         connected: Boolean = true,
         stale: Boolean = false,
+        seesNothing: Boolean = false,
     ) {
         now += 100
         navigator.tick(
             worldModel = NavigationWorldModel(
                 pose = LocalPose(trackingState = TrackingQuality.TRACKING),
                 spatialMap = LocalSpatialMap(),
-                geometryTrust = GeometryTrustLevel.TRUSTED,
+                geometryTrust = if (seesNothing) GeometryTrustLevel.UNTRUSTED else GeometryTrustLevel.TRUSTED,
                 timestampMs = now,
             ),
             safetyState = SafetyState(
@@ -166,10 +167,47 @@ class EstopRecoveryTest {
     }
 
     @Test
-    fun telemetryThatGoesStaleOnALiveLink_stillLatchesTheRover() = runBlocking {
+    fun telemetryThatGoesStaleOnALiveLink_stopsTheRover_withoutLatchingIt() = runBlocking {
+        // Until 2026-12-23 it latched the rover. A plain STOP holds it as well, and a latch set by the app was
+        // taken for an operator's after the next reconnect: the phone asked for Clear at nearly every start.
         tick()
-        tick(latched = null, stale = true)
-        assertEquals(1, sent("EMERGENCY_STOP"))
+        repeat(3) { tick(latched = null, stale = true) }
+        assertEquals(0, sent("EMERGENCY_STOP"))
+        assertTrue(sent("STOP") > 0)
+        assertEquals(NavigationState.ESTOP, state)
+        repeat(3) { tick() }
+        assertEquals(NavigationState.IDLE, state)
+    }
+
+    @Test
+    fun aLatchSetBySomebodyElse_whileTheRoverWasSilent_isNeverReleasedByTheApp() = runBlocking {
+        tick()
+        tick(latched = null, fault = true) // a real fault, and no word from the rover whether it is latched
+        repeat(30) { tick(latched = true) }
+        assertEquals(NavigationState.ESTOP, state)
+        assertEquals(0, sent("CLEAR_ESTOP"))
+    }
+
+    @Test
+    fun aLatchFoundAfterAReconnectBetweenTwoTicks_needsTheOperator() = runBlocking {
+        tick()
+        tick(fault = true) // the app latches it ...
+        navigator.onTransportDisconnected() // ... and loses the link before the next tick
+        repeat(30) { tick(latched = true) }
+        assertEquals(0, sent("CLEAR_ESTOP"))
+        assertEquals(NavigationState.ESTOP, state)
+    }
+
+    @Test
+    fun waitingForTheCameraAfterConnecting_neverLatchesTheRover_andNeedsNoClear() = runBlocking {
+        tick(latched = null, connected = false)
+        repeat(100) { tick(seesNothing = true) }
+        assertEquals(0, sent("EMERGENCY_STOP"))
+        navigator.onTransportDisconnected() // the switch to another mode
+        repeat(10) { tick(seesNothing = true) }
+        repeat(3) { tick() }
+        assertEquals(NavigationState.IDLE, state)
+        assertEquals(0, sent("CLEAR_ESTOP"))
     }
 
     @Test

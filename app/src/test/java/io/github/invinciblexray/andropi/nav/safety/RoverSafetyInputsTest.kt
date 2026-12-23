@@ -68,12 +68,13 @@ class RoverSafetyInputsTest {
     @Test
     fun simulator_still_stops_for_the_simulated_rover() {
         assertEquals(SafetyGateAction.ESTOP, drive(true, connected = false).action)
-        assertEquals(SafetyGateAction.ESTOP, drive(true, rover = rover.copy(timestampMs = now - 1_500)).action)
+        assertEquals(SafetyGateAction.STOP, drive(true, rover = rover.copy(timestampMs = now - 1_500)).action)
+        assertEquals(SafetyGateAction.ESTOP, drive(true, rover = rover.copy(timestampMs = now - 3_500)).action)
         assertEquals(SafetyGateAction.STOP, drive(true, rover = null).action)
         assertEquals(SafetyGateAction.ESTOP, drive(true, rover = rover.copy(hardwareEStop = true)).action)
         assertEquals(
             SafetyGateAction.ESTOP,
-            drive(true, rover = rover.copy(chassisImuPitchDeg = 40f, chassisImuRollDeg = 0f)).action,
+            drive(true, rover = rover.copy(chassisImuPitchDeg = 45f, chassisImuRollDeg = 0f)).action,
         )
     }
 

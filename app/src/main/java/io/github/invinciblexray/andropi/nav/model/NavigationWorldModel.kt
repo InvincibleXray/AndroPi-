@@ -37,6 +37,8 @@ data class NavigationWorldModel(
     val isWayAheadUnmeasured: Boolean = false,
     /** Taken standing still: that the way ahead is free is an allowance for the first centimetres, not a measurement. */
     val isStandingAllowance: Boolean = false,
+    /** Operator text when something else than the picture itself closed the way ahead. */
+    val wayClosedBy: String? = null,
 ) {
     /** Combined collision radius for footprint inflation. */
     val inflationRadiusM: Float

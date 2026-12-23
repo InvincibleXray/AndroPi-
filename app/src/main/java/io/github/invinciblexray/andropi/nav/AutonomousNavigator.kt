@@ -21,6 +21,8 @@ import io.github.invinciblexray.andropi.nav.planner.AStarGridPlanner
 import io.github.invinciblexray.andropi.nav.planner.PathValidator
 import io.github.invinciblexray.andropi.nav.planner.PlannedPath
 import io.github.invinciblexray.andropi.nav.planner.PlanningResult
+import io.github.invinciblexray.andropi.nav.safety.HoldStill
+import io.github.invinciblexray.andropi.nav.safety.LosingSight
 import io.github.invinciblexray.andropi.nav.safety.NavigationSafetyGate
 import io.github.invinciblexray.andropi.nav.safety.SafetyGateAction
 import io.github.invinciblexray.andropi.nav.safety.SafetyGateVerdict
@@ -90,6 +92,12 @@ class AutonomousNavigator(
     /** The app latched the rover itself for an automatic fault, so it may also release it. */
     private var latchedByApp = false
     private var clearSentAtMs: Long? = null
+
+    private val hold = HoldStill()
+
+    /** Fed with every picture by the loop that builds the world model. */
+    val losingSight = LosingSight()
+    private var isManualDropped = false
 
     val pendingManualCommand: MotionCommand? get() = manualSlot?.command
 
@@ -384,6 +392,7 @@ class AutonomousNavigator(
      */
     fun onTransportDisconnected(nowMs: Long = System.currentTimeMillis()) {
         roverLatched = null
+        latchedByApp = false // the next connection may find a latch that somebody else set
         manualSlot = null
         _activeGoal.value = null
         _activePath.value = null
@@ -410,6 +419,19 @@ class AutonomousNavigator(
             (nowMs - worldModel.timestampMs) in 0..1_000L &&
             worldModel.pose.trackingState != TrackingQuality.LOST &&
             worldModel.geometryTrust != GeometryTrustLevel.UNTRUSTED
+
+        // After a short trouble everything below goes by "hold still" until the rover knows its surroundings again.
+        @Suppress("NAME_SHADOWING")
+        val safetyState = hold.next(safetyState, recoveryPrerequisitesVerified, worldModel.timestampMs, nowMs)
+        val heldMs = hold.lastsMs(nowMs)
+        if (heldMs == null) isManualDropped = false
+        else if (heldMs >= HOLD_KEEPS_BUTTON_MS && !isManualDropped) {
+            // Nobody expects a button to work again after so long: it has to be pressed anew.
+            dropManualCommand()
+            isManualDropped = true
+        }
+        // Standing still here says nothing about the motors; but trouble without end must not hide that they fail.
+        if (heldMs != null && !hold.isRepeated) resetStallWindow()
 
         followRoverLatch(safetyState.firmwareEstopLatched, isTransportConnected, nowMs)
 
@@ -661,17 +683,19 @@ class AutonomousNavigator(
         // 5. Transmit Safe Command to ESP32 (only if transport is connected)
         var sentOk = false
         if (isTransportConnected) {
-            // Just connected and no telemetry yet: a plain STOP holds the rover as well, while latching
-            // it now would hide that an operator had already stopped it. Real faults still latch.
+            // Nothing wrong with the rover, the app only waits for its camera or for rover data: a plain STOP
+            // holds it as well. A latch set now would hide that an operator had already stopped it, and after a
+            // reconnect the app would take its own latch for an operator's. Real faults still latch.
             val automaticStop = verdict.safeCommand.emergencyStop && !manualEmergencyStop
             val noFault = !safetyState.isEmergencyStop || safetyState.onlyTelemetryStale
-            val toSend = if (automaticStop && roverLatched == null && noFault) {
+            val toSend = if (automaticStop && noFault) {
                 MotionCommand.STOP.copy(source = verdict.safeCommand.source, timestampNs = verdict.safeCommand.timestampNs)
             } else {
                 verdict.safeCommand
             }
             sentOk = commandSender.sendCommand(toSend, nowMs)
-            if (toSend.emergencyStop && automaticStop && roverLatched == false) latchedByApp = true
+            // Only what the rover says right now counts: in a gap of its data somebody else may have latched it.
+            if (toSend.emergencyStop && automaticStop && safetyState.firmwareEstopLatched == false) latchedByApp = true
             commandSender.maybeSendHeartbeat(nowMs)
         }
 
@@ -736,6 +760,9 @@ class AutonomousNavigator(
         const val REMOTE_MANUAL = "REMOTE_MANUAL"
 
         const val ROVER_LATCH_REASON = "Rover E-STOP is on. Press Clear to release it"
+
+        /** A button held through a stop that lasted this long must be let go before it drives again. */
+        const val HOLD_KEEPS_BUTTON_MS = 1_000L
 
         /** Latched telemetry this soon after Clear was sent before the rover handled it. */
         const val CLEAR_SETTLE_MS = 1_000L
