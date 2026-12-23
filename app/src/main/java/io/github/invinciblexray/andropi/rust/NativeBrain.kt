@@ -98,11 +98,11 @@ internal object NativeBrain {
 
     /** The direction for the next decimetres; [path] and [closed] as in the way chooser. */
     fun choose(
-        map: LocalSpatialMap, path: FloatArray, closed: FloatArray, pose: LocalPose, yawRad: Float, halfWidthM: Float, mayDrive: Boolean, lastHeading: Float?,
+        map: LocalSpatialMap, things: List<Pair<Float, Float>>, path: FloatArray, closed: FloatArray, pose: LocalPose, yawRad: Float, halfWidthM: Float, mayDrive: Boolean, lastHeading: Float?,
     ): Way? {
         if (!isAvailable) return null
         val r = answer(choose0(
-            map.states(), flat(map.solidPoints), path, closed,
+            map.states(), flat(things), path, closed,
             doubleArrayOf(
                 map.gridWidth.toDouble(), map.gridHeight.toDouble(), map.resolutionM.toDouble(), pose.xM.toDouble(), pose.yM.toDouble(), yawRad.toDouble(),
                 map.clearanceM.toDouble(), halfWidthM.toDouble(), flag(mayDrive), flag(lastHeading != null), (lastHeading ?: 0f).toDouble(),

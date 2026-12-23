@@ -50,6 +50,44 @@ class WayChooserTest {
     }
 
     @Test
+    fun aPlainWall_isKeptAwayFromLikeAnyThing() {
+        val m = map().apply { wallFeet = listOf(0.35f to -0.10f) }
+        assertTrue("to the left of it", choose(path(0f to 0f, 1f to 0f), m)!!.deg() in 10.0..50.0)
+    }
+
+    @Test
+    fun wallsRememberedTooNear_leaveNoWay_soItGoesByWhatWasMeasured() {
+        // A corridor whose sides were both remembered 10 cm too far in.
+        val sides = (0..4).flatMap { listOf(it * 0.1f to 0.10f, it * 0.1f to -0.10f) }
+        val m = map { x, _ -> x > -0.05f }.apply { wallFeet = sides }
+        val c = choose(path(0f to 0f, 1f to 0f), m)
+        assertTrue("$c", c != null && c.drive && abs(c.deg()) < 1.0)
+    }
+
+    /** The feet of a corridor whose sides were both remembered 10 cm too far in: with them there is no way. */
+    private val tooNear = (0..4).flatMap { listOf(it * 0.1f to 0.10f, it * 0.1f to -0.10f) }
+
+    @Test
+    fun whenTheWallsLeaveNoWay_thatTryClosesNoDirection() {
+        val m = map { x, _ -> x > -0.05f }.apply { wallFeet = tooNear }
+        assertNull("it faces the way", choose(path(0f to 0f, 1f to 0.1f), m, mayDrive = false))
+        assertFalse("nothing measured is in the way", chooser.isGoingAround(LocalPose()))
+        assertTrue("it goes the way", choose(path(0f to 0f, 1f to 0.1f), m)!!.deg() in 0.0..10.0)
+    }
+
+    @Test
+    fun whenTheWallsLeaveNoWay_itStillStaysWithTheSideItChose() {
+        val m = map(listOf(0.33f to 0f)) { x, _ -> x > -0.05f }
+        val first = choose(path(0f to 0f, 1f to 0f), m)!!
+        m.wallFeet = tooNear
+        val side = if (first.headingRad > 0) -1 else 1
+        for (k in 1..4) {
+            val again = choose(path(0f to 0f, 1f to side * 0.1f), m, LocalPose(yawDeg = side * 5f))!!
+            assertEquals("tick $k", sign(first.headingRad), sign(again.headingRad))
+        }
+    }
+
+    @Test
     fun itNeverChoosesAWayOverPlacesNotSeenFree() {
         val onlyAhead = map { _, y -> abs(y) < 0.12f }
         assertEquals(0.0, choose(path(0f to 0f, 1f to 0f), onlyAhead)!!.deg(), 10.0)

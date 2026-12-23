@@ -49,22 +49,40 @@ class WayChooser {
         }
         val yaw = Math.toRadians(pose.yawDeg.toDouble()).toFloat()
         if (!mayDrive && !isSettled) return lastHeading?.takeIf { abs(turn(it, yaw)) >= MIN_SPOT_TURN_RAD }?.let { Choice(it, drive = false) }
+        // Plain walls too: the camera has no points on them, only their feet. But those are known less well: when they
+        // leave no way at all, it goes by what was measured, as the planner does.
+        if (map.wallFeet.isNotEmpty()) {
+            val headingBefore = lastHeading
+            val closedBefore = closed.size
+            val (isFacing, choice) = choose(path, pose, yaw, map, map.solidPoints + map.wallFeet, halfWidthM, mayDrive)
+            if (isFacing || choice != null) return choice
+            // That try did not count: it neither closes a direction nor forgets the side it goes round.
+            lastHeading = headingBefore
+            while (closed.size > closedBefore) closed.removeAt(closed.lastIndex)
+        }
+        return choose(path, pose, yaw, map, map.solidPoints, halfWidthM, mayDrive).second
+    }
+
+    /** Whether it faces the way already, and else what it chose; null: there is no way past [things]. */
+    private fun choose(
+        path: PlannedPath, pose: LocalPose, yaw: Float, map: LocalSpatialMap, things: List<Pair<Float, Float>>, halfWidthM: Float, mayDrive: Boolean,
+    ): Pair<Boolean, Choice?> {
         val flatPath = FloatArray(path.waypoints.size * 2) { i -> path.waypoints[i / 2].let { if (i % 2 == 0) it.xM else it.yM } }
-        NativeBrain.choose(map, flatPath, closed.toFloatArray(), pose, yaw, halfWidthM, mayDrive, lastHeading)?.let { r ->
-            if (r.isFacing) return null
+        NativeBrain.choose(map, things, flatPath, closed.toFloatArray(), pose, yaw, halfWidthM, mayDrive, lastHeading)?.let { r ->
+            if (r.isFacing) return true to null
             if (r.closesYaw) closed.add(yaw)
             lastHeading = r.headingRad
-            return r.headingRad?.let { Choice(it, r.drive) }
+            return false to r.headingRad?.let { Choice(it, r.drive) }
         }
         val (wayX, wayY) = pointAlong(path, pose)
         val bearing = atan2(wayY - pose.yM, wayX - pose.xM)
         val end = path.waypoints.last()
         val reach = (hypot(end.xM - pose.xM, end.yM - pose.yM) + 0.05f).coerceIn(MIN_TRY_M, TRY_M)
-        val near = map.solidPoints.filter { (x, y) -> hypot(x - pose.xM, y - pose.yM) < reach + map.clearanceM }
+        val near = things.filter { (x, y) -> hypot(x - pose.xM, y - pose.yM) < reach + map.clearanceM }
 
         if (!mayDrive) {
             // Facing the way with nothing in the map to go around: turning is a matter of looking, not of the way.
-            if (abs(turn(bearing, yaw)) < FACING_RAD && roomOnLine(pose, yaw, reach, near, map, halfWidthM) != null) return null
+            if (abs(turn(bearing, yaw)) < FACING_RAD && roomOnLine(pose, yaw, reach, near, map, halfWidthM) != null) return true to null
             if (closed.none { abs(turn(it, yaw)) < CLOSED_WITHIN_RAD / 2 }) closed.add(yaw)
         }
 
@@ -89,7 +107,7 @@ class WayChooser {
             }
         }
         lastHeading = best?.headingRad
-        return best
+        return false to best
     }
 
     /** There is no room to turn into [headingRad] here. */
