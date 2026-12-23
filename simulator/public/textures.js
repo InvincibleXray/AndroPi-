@@ -45,7 +45,7 @@ function makeCanvasTexture(canvas, maxAniso, clamp = false) {
 export function createFloorTexture(widthM, depthM, maxAniso = 4) {
   const W = Math.max(1, Number(widthM) || 5);
   const D = Math.max(1, Number(depthM) || 4);
-  const pxPerM = Math.max(120, Math.min(400, Math.floor(2048 / Math.max(W, D))));
+  const pxPerM = Math.max(120, Math.min(400, Math.floor((Math.max(W, D) > 5 ? 4096 : 2048) / Math.max(W, D))));
   const cw = Math.max(256, Math.round(W * pxPerM));
   const ch = Math.max(256, Math.round(D * pxPerM));
 

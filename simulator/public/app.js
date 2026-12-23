@@ -228,7 +228,7 @@ for (const btn of els.viewButtons) {
 
 // Same ids as ROOMS in src/world.js
 for (const [id, label] of [['living', 'Living room'], ['open', 'Open floor'], ['door', 'Door'], ['corridor', 'Corridor'], ['gap', 'Narrow gap'], ['chairs', 'Chairs'],
-  ['twoboxes', 'Two boxes'], ['corner', 'Around a corner'], ['pillars', 'Pillars'], ['clutter', 'Clutter'], ['pocket', 'Dead end']]) els.room.add(new Option(label, id));
+  ['twoboxes', 'Two boxes'], ['corner', 'Around a corner'], ['pillars', 'Pillars'], ['clutter', 'Clutter'], ['pocket', 'Dead end'], ['house', 'Whole house']]) els.room.add(new Option(label, id));
 els.room.addEventListener('change', () => sendAction({ action: 'room', id: els.room.value }, 'Room'));
 
 els.btnReset.addEventListener('click', () => {

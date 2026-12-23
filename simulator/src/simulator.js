@@ -373,6 +373,7 @@ export class Simulator {
         room: this._world.room,
         goal: { ...this._world.goal },
         start: { ...this._world.start },
+        ...(this._world.tour && { tour: this._world.tour.map((stop) => ({ ...stop })) }),
         obstacles: this._world.obstacles.map((o) => ({ ...o })),
       },
       range: {

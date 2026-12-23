@@ -33,6 +33,23 @@ for (const room of Object.keys(ROOMS)) {
   });
 }
 
+test('the house: every stop of the tour can be reached from the one before', () => {
+  const w = createWorld('house');
+  let from = w.start;
+  for (const goal of w.tour) {
+    assert.ok(reachable({ ...w, start: from, goal }, 0.05), JSON.stringify(goal));
+    from = goal;
+  }
+  assert.ok(Math.hypot(from.x - w.start.x, from.y - w.start.y) < 0.2, 'ends where it began');
+});
+
+test('the tour of the house is told to who listens, and only there', () => {
+  const s = new Simulator();
+  assert.equal(s.snapshot().world.tour, undefined);
+  s.setRoom('house');
+  assert.deepEqual(s.snapshot().world.tour, createWorld('house').tour);
+});
+
 test('the simulator changes the room, keeps it over a reset, and refuses an unknown one', () => {
   const s = new Simulator();
   assert.equal(s.snapshot().world.room, 'living');
