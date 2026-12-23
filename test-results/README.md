@@ -6,6 +6,9 @@ Har test ki ek file: **kya jaancha, kya dikkat mili, kya nahi, aur asli number.*
 
 | Tareekh | Test | Nateeja |
 |---|---|---|
+| 2026-12-24 | [Patle paaye aur deewar ke kone](2026-12-24-legs-and-corners.md) | ⚠️ `chairs` 1/6 → 0/6 takkar; `pocket` 1/14 barabar; 38 drives mein 37 pahunchi, 2 halke chhuna |
+| 2026-12-23 | [Doori kam kyun naapi jaati thi](2026-12-23-position-gaps.md) | ✅ 45 drives, aakhri galti 3.2 → 2.0 cm |
+| 2026-12-23 | [Camera ki raftaar](2026-12-23-camera-speed.md) | ✅ Redmi 14.2 → 27–28 tasveer/s, der lagbhag aadhi |
 | 2026-12-23 | [Goal blocked aur khambe](2026-12-23-goal-blocked.md) | ✅ 11 kamre 20/20, 0 takkar, Redmi theek; BO motor 6/7 |
 | 2026-12-23 | [Mudne se pehle peeche hatna](2026-12-23-back-off-before-turning.md) | ✅ BO motor, mushkil kamre 1/4 → 5/5; patle paaye se 1 takkar baaki |
 | 2026-12-23 | [Band jagah, poora 360°](2026-12-23-closed-room.md) | ✅ 0/4 → 4/4, Redmi 2/2; baaki kamre barabar |
