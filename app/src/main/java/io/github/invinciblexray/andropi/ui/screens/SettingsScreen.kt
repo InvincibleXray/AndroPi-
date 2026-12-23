@@ -658,7 +658,7 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
     AppCard(title = "Learned while driving") {
         SwitchRow(
             title = "Correct small errors by itself",
-            description = "After an autonomous drive the rover adjusts camera tilt, distances and the power that starts the motors. Stopping distances never change.",
+            description = "After an autonomous drive the rover adjusts camera tilt, distances, the gyro and the power that starts the motors. Stopping distances never change.",
             checked = settings.selfCalibration,
             onCheckedChange = { viewModel.setSelfCalibration(it) },
         )
@@ -666,7 +666,8 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
         Text(
             if (learned.isEmpty) "Nothing learned yet"
             else "Camera tilt ${if (learned.tiltDeg > 0) "+" else ""}${fmt(learned.tiltDeg, 1)}° · distances ×${fmt(learned.distanceScale, 2)} · " +
-                "motors start at ${if (learned.driveMinPwm > 0) learned.driveMinPwm else settings.driveMinPwm} PWM",
+                "motors start at ${if (learned.driveMinPwm > 0) learned.driveMinPwm else settings.driveMinPwm} PWM · " +
+                "gyro ${fmt(learned.gyroScale * 100, 1)} % and ${fmt(learned.gyroDegPerS, 3)}°/s",
             style = MaterialTheme.typography.bodySmall,
             color = TextMuted,
         )

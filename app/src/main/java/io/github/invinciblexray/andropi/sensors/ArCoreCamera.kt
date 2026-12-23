@@ -281,12 +281,12 @@ class ArCoreCamera(
 
     /**
      * Stops the loop, pauses and closes the ARCore session, frees EGL, and waits up to 2 s.
-     * Safe to call during startup or when already stopped.
+     * Safe to call during startup or when already stopped. False: it still holds the camera, call again.
      */
-    fun stop() {
+    fun stop(): Boolean {
         val run: WorkerRun?
         synchronized(lifecycleLock) {
-            val candidate = activeRun ?: dyingRun
+            val candidate = activeRun ?: stoppingRun ?: dyingRun
             activeRun = null
             if (candidate != null) {
                 candidate.stopRequested.set(true)
@@ -323,6 +323,7 @@ class ArCoreCamera(
         } else {
             onState(ArState.Off)
         }
+        return !timedOut
     }
 
     private fun runWorker(run: WorkerRun) {

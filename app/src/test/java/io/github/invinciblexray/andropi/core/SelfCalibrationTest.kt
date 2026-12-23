@@ -2,6 +2,7 @@ package io.github.invinciblexray.andropi.core
 
 import io.github.invinciblexray.andropi.core.model.CameraGeometry
 import io.github.invinciblexray.andropi.localization.DistanceScaleLearner
+import io.github.invinciblexray.andropi.localization.GyroLearner
 import io.github.invinciblexray.andropi.localization.LocalPose
 import io.github.invinciblexray.andropi.localization.TiltLearner
 import io.github.invinciblexray.andropi.localization.TrackingQuality
@@ -16,7 +17,8 @@ import kotlin.math.tan
 class SelfCalibrationTest {
     private val tilt = TiltLearner()
     private val distance = DistanceScaleLearner()
-    private val calibration = SelfCalibration(tilt, MotorStartLearner(45, 110), distance)
+    private val gyro = GyroLearner()
+    private val calibration = SelfCalibration(tilt, MotorStartLearner(45, 110), distance, gyro)
 
     private fun seeFloor(errorDeg: Double) = repeat(TiltLearner.MIN_PICTURES) {
         tilt.add(List(24) { i ->
@@ -77,12 +79,31 @@ class SelfCalibrationTest {
     }
 
     @Test
+    fun `a gyro that turns too far is known after the drive and only stored again when it changes`() {
+        fun rounds(from: Int) = repeat(12) { i ->
+            val before = gyro.mark()
+            repeat(40) { n -> gyro.turn(Math.toRadians(9.0) * 1.02, (from + i * 40L + n) * 100_000_000, (from + i * 40L + n + 1) * 100_000_000) }
+            gyro.known(before, gyro.mark(), 0.0)
+        }
+        assertNull(calibration.onDriveEnd(LearnedCorrections.NONE))
+        rounds(0)
+        val learned = calibration.onDriveEnd(LearnedCorrections.NONE)!!
+        val c = learned.gyro
+        assertEquals("a round", 2 * Math.PI, c.trueTurn(2 * Math.PI * 1.02, 4.0), Math.toRadians(1.0))
+        assertNull("the same again", calibration.onDriveEnd(learned))
+        calibration.forgetDrive()
+        assertNull(calibration.onDriveEnd(LearnedCorrections.NONE))
+    }
+
+    @Test
     fun `corrections stay small whatever is learned or was stored`() {
         var learned = LearnedCorrections.NONE
         repeat(20) { seeFloor(6.0); learned = calibration.onDriveEnd(learned) ?: learned }
         assertEquals(LearnedCorrections.MAX_TILT_DEG, learned.tiltDeg, 0f)
         val stored = LearnedCorrections(tiltDeg = Float.NaN, distanceScale = 9f, driveMinPwm = 255).bounded()
         assertEquals(LearnedCorrections(0f, LearnedCorrections.MAX_SCALE, NodeSettings.MAX_DRIVE_MIN_PWM), stored)
+        val gyro = LearnedCorrections(gyroScale = 3f, gyroDegPerS = Float.NaN).bounded()
+        assertEquals(LearnedCorrections(gyroScale = GyroLearner.MAX_SCALE.toFloat()), gyro)
     }
 
     @Test

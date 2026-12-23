@@ -60,7 +60,7 @@ open class KnownPlaces(private val finder: Finder, private val worker: Executor)
     }
 
     /** [measured]: the position of that moment; [place]: where that was, as known today. */
-    private class Node(val measured: Place, val drivenM: Double) {
+    private class Node(val measured: Place, val drivenM: Double, val gyro: GyroLearner.Mark?) {
         var place = measured
         var view: ByteArray? = null
         /** From here to the next one: as measured, or as a loop too old to be kept has corrected it. */
@@ -68,6 +68,9 @@ open class KnownPlaces(private val finder: Finder, private val worker: Executor)
     }
 
     private class Guess(val from: Place, val shifted: Place, val drivenM: Double)
+
+    /** Is told how far the rover has really turned whenever a place is known again. */
+    @Volatile var gyroLearner: GyroLearner? = null
 
     private val nodes = ArrayList<Node>()
     private val loops = ArrayList<Step>()
@@ -129,6 +132,7 @@ open class KnownPlaces(private val finder: Finder, private val worker: Executor)
         val now = Place.of(pose)
         val myRun: Int
         val driven: Double
+        val gyro = gyroLearner?.mark()
         synchronized(this) {
             last?.let { drivenM += it.awayFrom(now) }
             last = now
@@ -141,7 +145,7 @@ open class KnownPlaces(private val finder: Finder, private val worker: Executor)
         if (!isBusy.compareAndSet(false, true)) return
         val job = Runnable {
             try {
-                work(now, driven, shown, myRun)
+                work(now, driven, gyro, shown, myRun)
             } finally {
                 isBusy.set(false)
             }
@@ -152,12 +156,12 @@ open class KnownPlaces(private val finder: Finder, private val worker: Executor)
 
     private class Try(val node: Int, val view: ByteArray, val guessed: Place, val searchM: Double, val searchDeg: Double)
 
-    private fun work(now: Place, driven: Double, picture: Picture, myRun: Int) {
+    private fun work(now: Place, driven: Double, gyro: GyroLearner.Mark?, picture: Picture, myRun: Int) {
         val tries = synchronized(this) { if (run != myRun) return else candidates(now, driven) }
         for (t in tries) {
             val m = finder.match(t.view, picture, t.guessed, t.searchM, t.searchDeg) ?: continue
             if (!m.isSure || m.score < GOOD_SCORE && t.searchM > SMALL_SEARCH_M) continue
-            val loop = synchronized(this) { if (run == myRun) know(t.node, m.at, now, driven) else null } ?: break
+            val loop = synchronized(this) { if (run == myRun) know(t.node, m.at, now, driven, gyro) else null } ?: break
             // Outside the lock: this takes longer the longer the drive, and the camera must not wait for it.
             val spread = finder.spread(loop.places, loop.steps) ?: break
             synchronized(this) { if (run == myRun) take(loop, spread, driven) }
@@ -168,14 +172,14 @@ open class KnownPlaces(private val finder: Finder, private val worker: Executor)
             val before = nodes.lastOrNull()
             if (before != null && before.measured == now && before.view == null) before
             else if (before != null && before.measured.awayFrom(now) < NEW_PLACE_M && abs(Place.wrap(now.yaw - before.measured.yaw)) < NEW_HEADING_RAD) return
-            else keep(now, driven)
+            else keep(now, driven, gyro)
         }
         val view = finder.view(picture, now)
         synchronized(this) { if (run == myRun) node.view = view }
     }
 
-    private fun keep(now: Place, driven: Double): Node {
-        val node = Node(now, driven).apply { place = toPlace(now) }
+    private fun keep(now: Place, driven: Double, gyro: GyroLearner.Mark?): Node {
+        val node = Node(now, driven, gyro).apply { place = toPlace(now) }
         nodes.lastOrNull()?.let { it.step = it.measured.stepTo(now) }
         nodes.add(node)
         // Bounded memory: of the older half of the pictures every second one goes.
@@ -209,7 +213,7 @@ open class KnownPlaces(private val finder: Finder, private val worker: Executor)
     private class Loop(val node: Int, val here: Int, val steps: List<Step>, val places: List<Place>)
 
     /** The picture taken at [now] was really taken at [at], measured from the node. Gives what to solve when it is believed. */
-    private fun know(node: Int, at: Place, now: Place, driven: Double): Loop? {
+    private fun know(node: Int, at: Place, now: Place, driven: Double, gyro: GyroLearner.Mark?): Loop? {
         val n = nodes[node]
         val step = n.measured.stepTo(at)
         // Where the rover would then be.
@@ -225,11 +229,11 @@ open class KnownPlaces(private val finder: Finder, private val worker: Executor)
         val expected = before.shifted + before.from.stepTo(now)
         if (expected.awayFrom(shifted) > AGREE_M || abs(Place.wrap(expected.yaw - shifted.yaw)) > AGREE_RAD) return null
         if (fixed?.let { driven - it.first < AGAIN_M } == true) return null
-        return loopTo(node, step, now, driven)
+        return loopTo(node, step, now, driven, gyro)
     }
 
-    private fun loopTo(node: Int, step: Place, now: Place, driven: Double): Loop {
-        if (nodes.last().measured != now) keep(now, driven)
+    private fun loopTo(node: Int, step: Place, now: Place, driven: Double, gyro: GyroLearner.Mark?): Loop {
+        if (nodes.last().measured != now) keep(now, driven, gyro)
         val steps = nodes.dropLast(1).mapIndexed { i, n ->
             Step(i, i + 1, n.step, STEP_M + DRIFT * hypot(n.step.x, n.step.y), STEP_RAD + STEP_TURN * abs(n.step.yaw), isLoop = false)
         } + loops + Step(node, nodes.lastIndex, step, LOOP_M, LOOP_RAD, isLoop = true)
@@ -242,6 +246,7 @@ open class KnownPlaces(private val finder: Finder, private val worker: Executor)
         val since = sinceFixM(nodes[loop.node], driven)
         val moved = places[loop.here].awayFrom(nodes[loop.here].place)
         if (!isBelieved.last() || moved > MOST_M + MOST_DRIFT * since) return
+        gyroLearner?.known(nodes[loop.node].gyro, nodes[loop.here].gyro, loop.steps.last().by.yaw)
         val kept = loop.steps.filterIndexed { i, s -> s.isLoop && isBelieved[i] }
         loops.clear()
         loops.addAll(kept)

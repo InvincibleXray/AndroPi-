@@ -167,11 +167,13 @@ class AndroPiController(private val appContext: Context) {
   val localizer = io.github.invinciblexray.andropi.localization.VisualInertialLocalizer()
   val spatialMapper = io.github.invinciblexray.andropi.mapping.LocalSpatialMapper.forHouse()
 
+  private val gyroLearner = io.github.invinciblexray.andropi.localization.GyroLearner()
+
   /** Floor driven over before, and how far the position has drifted since. */
   val knownPlaces = io.github.invinciblexray.andropi.localization.KnownPlaces(
     io.github.invinciblexray.andropi.rust.NativePlaces,
     java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "AndroPiPlaces").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } },
-  )
+  ).also { it.gyroLearner = gyroLearner }
 
   // Autonomous Navigation, Safety & Motor Transport
   val usbTransport = io.github.invinciblexray.andropi.esp32.transport.UsbTransport(bridge, scope)
@@ -213,6 +215,7 @@ class AndroPiController(private val appContext: Context) {
     localizer = localizer,
     spatialMapper = spatialMapper,
     places = knownPlaces,
+    gyroLearner = gyroLearner,
   )
   @Volatile private var latestGeoResult: io.github.invinciblexray.andropi.vision.GeometricVisionResult? = null
   /** Wall-clock time the latest geometric result was produced (0 = never). Used as the world-model age. */
@@ -264,7 +267,7 @@ class AndroPiController(private val appContext: Context) {
 
   /** Learned from the simulated rover: only for this run of the app, never for the real one. */
   @Volatile private var simLearned = LearnedCorrections.NONE
-  private val selfCalibration by lazy { SelfCalibration(localizer.motionEstimator.tiltLearner, motorStart) }
+  private val selfCalibration by lazy { SelfCalibration(localizer.motionEstimator.tiltLearner, motorStart, gyro = gyroLearner) }
   private var hadGoal = false // navigation loop only
 
   private fun applyMotorStart(s: NodeSettings) {
@@ -272,6 +275,7 @@ class AndroPiController(private val appContext: Context) {
     val learned = if (s.simulatorMode) simLearned else s.learned
     motorStart.remember(learned.driveMinPwm.takeIf { s.selfCalibration && it > 0 })
     motorStart.enabled = s.selfCalibration
+    gyroLearner.use(if (s.selfCalibration) learned.gyro else LearnedCorrections.NONE.gyro)
   }
 
   /** After a drive: small errors of the camera position and the motors are taken into account from now on. */
@@ -282,14 +286,17 @@ class AndroPiController(private val appContext: Context) {
     logbook.info(
       TAG,
       "Learned from the drive${if (simulated) " (simulator, not saved)" else ""}: camera tilt ${"%+.1f".format(next.tiltDeg)}°, " +
-        "distances x${"%.2f".format(next.distanceScale)}, motors start at ${if (next.driveMinPwm > 0) next.driveMinPwm else s.driveMinPwm} PWM",
+        "distances x${"%.2f".format(next.distanceScale)}, motors start at ${if (next.driveMinPwm > 0) next.driveMinPwm else s.driveMinPwm} PWM, " +
+        "gyro ${"%+.1f".format(next.gyroScale * 100)} % and ${"%+.3f".format(next.gyroDegPerS)}°/s",
     )
+    gyroLearner.use(next.gyro)
     if (simulated) simLearned = next else scope.launch { settingsStore.update { it.copy(learned = next) } }
   }
 
   /** Forgets everything learned about the real and the simulated rover. */
   fun forgetLearned() {
     simLearned = LearnedCorrections.NONE
+    gyroLearner.use(LearnedCorrections.NONE.gyro)
     selfCalibration.forgetDrive()
     scope.launch { settingsStore.update { it.copy(learned = LearnedCorrections.NONE) } }
   }
@@ -694,7 +701,9 @@ class AndroPiController(private val appContext: Context) {
         }
       }
     } else {
-      stopArCamera()
+      // Before ARCore has let go CameraX would find the camera taken. It waits up to 2 s each time.
+      var tries = 0
+      while (!stopArCamera() && ++tries < MAX_AR_STOPS) logbook.warn("ARCORE", "Still holds the camera")
       withContext(Dispatchers.Main) {
         val s = _settings.value
         if (_status.value.running && !s.arCore) camera.start(owner, s.cameraResolution, s.cameraIntervalMs, s.cameraJpegQuality)
@@ -702,11 +711,12 @@ class AndroPiController(private val appContext: Context) {
     }
   }
 
-  private fun stopArCamera() {
-    if (!isArRunning) return
-    arCamera.stop()
+  private fun stopArCamera(): Boolean {
+    if (!isArRunning) return true
+    if (!arCamera.stop()) return false
     isArRunning = false
     poseComparison.clear()
+    return true
   }
 
   private fun onArPicture(frame: io.github.invinciblexray.andropi.core.model.CameraFrame, pose: io.github.invinciblexray.andropi.sensors.ArPose?) {
@@ -1791,6 +1801,7 @@ class AndroPiController(private val appContext: Context) {
     private const val MIN_TICK_MS = 50L
     /** Measured on the Redmi Note 7 Pro: closing the camera takes 0.8 s. */
     private const val CAMERA_LET_GO_MS = 1_200L
+    private const val MAX_AR_STOPS = 5
     private const val HEALTH_PROBE_INTERVAL_MS = 5_000L
     private const val TX_WINDOW_SIZE = 10
   }

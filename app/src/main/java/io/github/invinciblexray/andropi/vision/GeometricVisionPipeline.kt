@@ -54,6 +54,8 @@ class GeometricVisionPipeline(
     val minFeatureReplenishThreshold: Int = 40,
     var currentImuProvider: (() -> ImuReading?)? = null,
     val places: io.github.invinciblexray.andropi.localization.KnownPlaces? = null,
+    /** Takes out of the heading how wrong the gyro always is. */
+    val gyroLearner: io.github.invinciblexray.andropi.localization.GyroLearner? = null,
 ) : VisionPipeline {
 
     override val isReady: Boolean = true
@@ -537,7 +539,8 @@ class GeometricVisionPipeline(
             ransacResult = ransacResult,
             foe = foe,
             compensatedFlow = compensatedFlow.copy(compensatedVectors = floorVectors, isShakeTakenOut = shake != null),
-            gyroTurnRad = gyroTurn?.headingRad(cameraGeometry?.let { DistanceEstimator.cameraPitchDeg(it, imuReading) } ?: 0f)?.toFloat(),
+            gyroTurnRad = gyroTurn?.headingRad(cameraGeometry?.let { DistanceEstimator.cameraPitchDeg(it, imuReading) } ?: 0f)
+                .let { said -> if (gyroLearner == null) said else gyroLearner.turn(said, prev.timestampNs, frame.timestampNs) }?.toFloat(),
             motionState = motionEstimate.motionState,
             geometryTrust = geometryTrust.trustLevel,
             imageWidth = frame.width,

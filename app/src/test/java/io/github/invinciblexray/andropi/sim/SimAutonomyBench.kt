@@ -94,7 +94,12 @@ internal class SimRig(val host: String, private val scope: CoroutineScope) {
     val mapper = LocalSpatialMapper.forHouse()
     /** ANDROPI_SIM_PLACES=0: does not know floor again that it drove over before. */
     val places = if (System.getenv("ANDROPI_SIM_PLACES") == "0") null else KnownPlaces(NativePlaces, Executors.newSingleThreadExecutor { r -> Thread(r).apply { isDaemon = true } })
-    val pipeline = GeometricVisionPipeline(localizer = localizer, spatialMapper = mapper, places = places)
+    val gyroLearner = io.github.invinciblexray.andropi.localization.GyroLearner().also {
+        places?.gyroLearner = it
+        // "0.006,0.028": what was learned on earlier drives.
+        System.getenv("ANDROPI_SIM_LEARNED_GYRO")?.split(",")?.map { v -> v.toDouble() }?.let { (scale, degPerS) -> it.use(io.github.invinciblexray.andropi.localization.GyroLearner.Correction(scale, degPerS)) }
+    }
+    val pipeline = GeometricVisionPipeline(localizer = localizer, spatialMapper = mapper, places = places, gyroLearner = gyroLearner)
     val calibration = SelfCalibration(localizer.motionEstimator.tiltLearner, motorStart)
     /** What the app is told wrongly about the camera, and what it has learned about it so far. */
     @Volatile var wrong: (CameraGeometry) -> CameraGeometry = { it }

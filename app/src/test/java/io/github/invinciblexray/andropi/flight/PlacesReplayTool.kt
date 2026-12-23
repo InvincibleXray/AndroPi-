@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.flight
 
+import io.github.invinciblexray.andropi.localization.GyroLearner
 import io.github.invinciblexray.andropi.localization.KnownPlaces
 import io.github.invinciblexray.andropi.localization.LocalPose
 import io.github.invinciblexray.andropi.localization.Place
@@ -125,13 +126,22 @@ class PlacesReplayTool {
         if (!kept.exists()) File(kept.path + ".part").let { keep(it); it.renameTo(kept) }
         for (gyro in (System.getenv("ANDROPI_PLACES_GYRO") ?: "0,0").split(" ")) {
             val (scale, degPerS) = gyro.split(",").map { it.toDouble() }
-            drive(Kept(kept), scale, degPerS)
+            val learner = GyroLearner()
+            // "0.006,0.028": what was learned on another drive.
+            System.getenv("ANDROPI_PLACES_LEARNED")?.split(",")?.map { it.toDouble() }?.let { learner.use(GyroLearner.Correction(it[0], it[1])) }
+            drive(Kept(kept), scale, degPerS, learner)
+            // The same rover on its next drive, with what it has learned on this one.
+            learner.learned()?.let { learner.use(it) }
+            println("LEARNED gyro %.4f,%.4f of %s,%s".format(Locale.US, learner.inUse.scale, learner.inUse.degPerS, scale, degPerS))
+            drive(Kept(kept), scale, degPerS, learner)
         }
     }
 
-    private fun drive(kept: Kept, scale: Double, degPerS: Double) {
+    private fun drive(kept: Kept, scale: Double, degPerS: Double, learner: GyroLearner) {
         val finder = Told(System.getenv("ANDROPI_PLACES_SAY") == "1")
         val places = KnownPlaces(finder) { it.run() }
+        places.gyroLearner = learner
+        learner.turn(null, 0, 0)
         // The way as this gyro would have measured it: the same steps, each turned a little too far.
         var was: Place? = null
         var drifted = Place()
@@ -140,7 +150,7 @@ class PlacesReplayTool {
         fun drifted(measured: Place): Place {
             val step = (was ?: measured).stepTo(measured)
             val seconds = if (was == null) 0.0 else (nowMs - wasMs) / 1000.0
-            drifted = if (was == null) measured else drifted + step.copy(yaw = step.yaw * (1 + scale) + Math.toRadians(degPerS) * seconds)
+            drifted = if (was == null) measured else drifted + step.copy(yaw = learner.turn(step.yaw * (1 + scale) + Math.toRadians(degPerS) * seconds, wasMs * 1_000_000, nowMs * 1_000_000)!!)
             was = measured
             wasMs = nowMs
             return drifted
@@ -154,6 +164,8 @@ class PlacesReplayTool {
         kept.read({ ms, pose, real ->
             nowMs = ms
             val start = first ?: real.also { first = it }
+            // The truth is of now, the position of the picture before: only while it does not turn can the two be compared.
+            val isTurning = before?.let { abs(Place.wrap(real.yaw - it.yaw)) > STILL_RAD } ?: false
             before?.let { drivenM += it.awayFrom(real) }
             before = real
             finder.real = real
@@ -161,6 +173,8 @@ class PlacesReplayTool {
             // The start as the rover really sees it from here, in the frame of the measured position.
             val really = measured + real.stepTo(start)
             val known = places.where(0f, 0f, 0)
+            if (finder.say && hypot(really.x, really.y) > 0.3) println("  FAR %d ms %.2f m turning %s yaw %.1f real %.1f at %.2f %.2f".format(Locale.US, ms, hypot(really.x, really.y), isTurning, Math.toDegrees(measured.yaw), Math.toDegrees(start.stepTo(real).yaw), measured.x, measured.y))
+            if (isTurning) return@read
             without += hypot(really.x, really.y)
             with += hypot(really.x - known.first, really.y - known.second)
             if (ms - saidMs >= 20_000) {
@@ -184,5 +198,6 @@ class PlacesReplayTool {
 
     private companion object {
         const val EVERY_MS = 200L
+        val STILL_RAD = Math.toRadians(0.2)
     }
 }

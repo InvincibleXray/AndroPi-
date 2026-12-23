@@ -296,7 +296,7 @@ class SettingsStore(private val context: Context) {
       driveMinPwm = NodeSettings.sanitizeDriveMinPwm(p[KEY_DRIVE_MIN_PWM] ?: NodeSettings.MIN_DRIVE_PWM),
       selfCalibration = p[KEY_SELF_CALIBRATION] ?: true,
       arCore = p[KEY_ARCORE] ?: false,
-      learned = LearnedCorrections(p[KEY_LEARNED_TILT] ?: 0f, p[KEY_LEARNED_SCALE] ?: 1f, p[KEY_LEARNED_PWM] ?: 0).bounded(),
+      learned = LearnedCorrections(p[KEY_LEARNED_TILT] ?: 0f, p[KEY_LEARNED_SCALE] ?: 1f, p[KEY_LEARNED_PWM] ?: 0, p[KEY_LEARNED_GYRO_SCALE] ?: 0f, p[KEY_LEARNED_GYRO_DRIFT] ?: 0f).bounded(),
       performanceProfile = PerformanceProfile.fromName(p[KEY_PERFORMANCE_PROFILE]),
       simulatorMode = p[KEY_SIMULATOR_MODE] ?: false,
       simulatorHost = p[KEY_SIMULATOR_HOST] ?: "",
@@ -353,6 +353,8 @@ class SettingsStore(private val context: Context) {
       p[KEY_LEARNED_TILT] = learned.tiltDeg
       p[KEY_LEARNED_SCALE] = learned.distanceScale
       p[KEY_LEARNED_PWM] = learned.driveMinPwm
+      p[KEY_LEARNED_GYRO_SCALE] = learned.gyroScale
+      p[KEY_LEARNED_GYRO_DRIFT] = learned.gyroDegPerS
       p[KEY_PERFORMANCE_PROFILE] = next.performanceProfile.name
       p[KEY_SIMULATOR_MODE] = next.simulatorMode
       p[KEY_SIMULATOR_HOST] = next.simulatorHost.trim()
@@ -398,6 +400,8 @@ class SettingsStore(private val context: Context) {
     val KEY_LEARNED_TILT = floatPreferencesKey("learned_tilt_deg")
     val KEY_LEARNED_SCALE = floatPreferencesKey("learned_distance_scale")
     val KEY_LEARNED_PWM = intPreferencesKey("learned_drive_min_pwm")
+    val KEY_LEARNED_GYRO_SCALE = floatPreferencesKey("learned_gyro_scale")
+    val KEY_LEARNED_GYRO_DRIFT = floatPreferencesKey("learned_gyro_deg_per_s")
     val KEY_PERFORMANCE_PROFILE = stringPreferencesKey("performance_profile")
     val KEY_SIMULATOR_MODE = booleanPreferencesKey("simulator_mode")
     val KEY_SIMULATOR_HOST = stringPreferencesKey("simulator_host")
