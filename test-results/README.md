@@ -7,7 +7,8 @@ Har test ki ek file: **kya jaancha, kya dikkat mili, kya nahi, aur asli number.*
 | Tareekh | Test | Nateeja |
 |---|---|---|
 | 2026-12-23 | [Mudne se pehle peeche hatna](2026-12-23-back-off-before-turning.md) | ✅ BO motor, mushkil kamre 1/4 → 5/5; patle paaye se 1 takkar baaki |
-| 2026-12-23 | [Band jagah](2026-12-23-closed-room.md) | ❌ robot 360° mein se 110–170° hi dekhta hai |
+| 2026-12-23 | [Band jagah, poora 360°](2026-12-23-closed-room.md) | ✅ 0/4 → 4/4, Redmi 2/2; baaki kamre barabar |
+| 2026-12-23 | [GitHub ke repos](2026-12-23-github-repos.md) | licence aur kaam ki cheezein; Kornia SLAM aazmana baaki |
 | 2026-12-23 | [11 kamre](2026-12-23-eleven-rooms.md) | ⚠️ 8–9/11, sirf camera |
 | 2026-12-23 | [Darje wala E-STOP](2026-12-23-graded-emergency-stop.md) | ✅ chhoti gadbad ke baad 0/6 → 6/6 |
 | 2026-12-23 | [Rust banaam Kotlin](2026-12-23-rust-vs-kotlin.md) | ✅ corners 55 → 5.9 ms, jawab barabar |

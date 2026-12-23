@@ -59,6 +59,12 @@ class LocalSpatialMap(
     /** Where something stood in an earlier run. Ways lead around it as long as there is another one. */
     var earlierPoints: List<Pair<Float, Float>> = emptyList()
 
+    /** Where a look around found no way on. No way leads there before the rover has looked around where it is now. */
+    var deadEnds: List<Pair<Float, Float>> = emptyList()
+
+    /** Feet of walls seen in several pictures of this drive. No corner turns into them; ways go by [deadEnds]. */
+    var wallFeet: List<Pair<Float, Float>> = emptyList()
+
     /** How far the middle of the rover keeps from [obstaclePoints], see [RoverSize.clearanceM]. */
     var clearanceM = RoverSize().clearanceM
 
@@ -302,6 +308,8 @@ class LocalSpatialMap(
         }
         copy.obstaclePoints = obstaclePoints
         copy.earlierPoints = earlierPoints
+        copy.deadEnds = deadEnds
+        copy.wallFeet = wallFeet
         copy.hiddenPoints = hiddenPoints
         copy.clearanceM = clearanceM
         copy.keyframes.addAll(keyframes)
@@ -320,6 +328,8 @@ class LocalSpatialMap(
         }
         obstaclePoints = emptyList()
         earlierPoints = emptyList()
+        deadEnds = emptyList()
+        wallFeet = emptyList()
         hiddenPoints = emptyList()
         keyframes.clear()
         nextKeyframeId = 1

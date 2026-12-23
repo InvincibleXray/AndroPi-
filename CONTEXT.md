@@ -112,6 +112,10 @@ Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
     - **E-STOP** (goal mit jaata hai): wahi gadbad 3 s chale, ya 1 s mein 3 alag jhuki readings, ya jhukav > 40°, ya link toota, ya operator. Gadbad aati-jaati rahe (3 s kabhi poore na hon) to 10 s baad goal mit jaata hai.
     - **Dobara chalna** tabhi jab kam se kam 0.3 s tak naya data + nayi tasveerein + position theek hon; gadbad baar-baar aaye to intezaar doguna (2.4 s tak). 1 s se lambe ruke ke baad dabaya hua button chhod kar dobara dabana padta hai.
     - Seekhi hui koi cheez E-STOP khol nahi sakti aur 1.0 s / 3 s ki seema badha nahi sakti.
+14. **Bina dekhe sirf jagah par ghoomna** (2026-12-23; pehle bilkul mana tha): camera ke saamne sirf saadi deewar ho aur follow karne ko kuch na ho, tab robot raasta dhoondhne ke liye **jagah par mud sakta hai, aage-peeche kabhi nahi**. Shartein sab ek saath: gyro sach mein naap raha ho, tasveer andheri na ho, hold/E-STOP na ho, kono ko jagah ho, kul 5 s tak (phir 0.5 s lagatar dekhne ke baad hi dobara).
+    - Deewar ka pair (`WallFoot`) sirf raasta **band** kar sakta hai ya mudna rok sakta hai. Wo kabhi raasta khol nahi sakta.
+    - Dikhi hui deewar tabhi bhoolti hai jab camera usi disha mein uske **aage ka farsh** dekh le. Tasveer ka chup rehna ("kuch pata nahi") saboot nahi hai.
+    - **Khula sawaal:** jo saadi deewar kabhi dikhi hi nahi, uska pata mudte waqt bhi nahi chalta (kona 13.6 cm tak jaata hai). Pakka ilaaj doori sensor hai.
 
 ## 7. Working rules for agents
 

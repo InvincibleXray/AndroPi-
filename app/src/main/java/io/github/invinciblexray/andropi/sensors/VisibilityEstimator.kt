@@ -37,6 +37,9 @@ data class VisibilityResult(
         else -> VisibilityBand.CLEAR
       }
 
+  /** Too dark to tell a plain wall from a covered lens. */
+  val isDark: Boolean get() = brightness < 0.12f
+
   val percent: Int get() = (score * 100f + 0.5f).toInt()
 }
 

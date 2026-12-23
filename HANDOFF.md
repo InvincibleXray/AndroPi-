@@ -12,15 +12,15 @@
 ## 1. Abhi kahan hain
 
 - **Robot abhi nahi hai, sirf phone** (Redmi Note 7 Pro, USB). Sab simulator mein, BO motor wala chhota robot maan kar (user, 2026-12-22).
-- **Sabse nayi APK:** `releases/andropi-sim-13/AndroPi-debug.apk`. Purani APK asli robot par mat chalao.
+- **Sabse nayi APK:** `releases/andropi-sim-14/AndroPi-debug.apk`. Purani APK asli robot par mat chalao.
 - **Firmware 1.2 abhi compile/flash nahi hua** (user Arduino IDE se karega). Physical gate ek bhi pass nahi.
 
 | Hissa | Haalat |
 |---|---|
 | Khula raasta, ek dabba (sirf camera) | ✅ simulator + Redmi |
-| 11 kamre (sirf camera) | ⚠️ 8–9/11 |
+| 11 kamre (sirf camera) | ⚠️ 9–10/11 |
 | Cheez ke bagal mein mudna, BO motor | ✅ simulator |
-| Band jagah (`pocket`) | ❌ kabhi nahi nikla |
+| Band jagah (`pocket`) | ✅ 4/4 simulator, 2/2 Redmi |
 | Patle paaye (4 cm) | ❌ camera ko nahi dikhte, ek takkar |
 | Darje wala E-STOP | ✅ simulator + Redmi |
 | Return home | ✅ simulator + Redmi |
@@ -32,9 +32,9 @@
 ## 2. Agla kaam (user ne manzoor kiya, 2026-12-23)
 
 1. ~~Mudne se pehle jagah banana~~ ✅ Ho gaya: [`test-results/`](test-results/2026-12-23-back-off-before-turning.md).
-2. **360° jaayza:** phansne par thoda peeche, phir poora ghoomo, har ~30° par rukkar dekho, naksha banao, tab raasta chuno. Saadi deewar ke saamne sirf gyro se mudna, wo bhi jab kono ko jagah ho. Shuruaat: `AutonomousNavigator.kt` ke `LOOK_*`, aur gate ka "geometry untrusted" wala step.
+2. ~~360° jaayza~~ ✅ [`test-results/`](test-results/2026-12-23-closed-room.md). **Baaki:** "Goal blocked" par robot 30 s khada rehta hai (`ObstacleMemory.FORGET_MS`). `AutonomousNavigator.planWay` WAITING ke alawa har wajah par laut jaata hai; wahan dobara dekhna chahiye.
 3. **Patle paaye:** kinaron se pehchan (arXiv 1708.04006).
-4. **Rust SLAM:** loop closure aur 3 m se bada naksha. `apex-solver` aazmao; ARCore sirf tulna ke liye. ORB-SLAM3 GPLv3 hai, app mein mat daalo.
+4. **Rust SLAM:** loop closure aur 3 m se bada naksha. `apex-solver` aazmao; ARCore sirf tulna ke liye. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Kornia SLAM (Apache-2.0, Rust) pehle aazmana hai: [`github-repos`](test-results/2026-12-23-github-repos.md).
 5. **Baaki dimaag Rust mein**, is kram mein: camera ka baaki hisaab → faisla engine → sensor fusion → safety gate aur E-STOP (sabse aakhir; Kotlin saath chale, koi ek bhi "ruko" bole to ruke). Har hissa tabhi pakka jab nateeja pehle jaisa ya behtar ho. "Gaadi ka prakaar" shuru se alag rakho (steering wali gaadi jagah par nahi ghoom sakti).
 6. Screen Kotlin mein hi. Poori Rust screen baad mein alag se aazma sakte hain.
 
@@ -48,6 +48,8 @@ Aage ka sapna: zyada sensor, 4 pahiye, steering, self-driving jaisa system.
 - **Har test ki apni file** `test-results/` mein: kya dikkat mili, kya nahi, asli number.
 - **Aazmao, "fayda nahi" kah kar mat roko;** web aur GitHub par bhi dhoondho. Quality nahi giregi. Rust barabar ho tab bhi chalega.
 - E-STOP badalne ki khuli chhoot. Operator ka STOP aur link tootna sabse upar.
+- **Repo public, Apache 2.0**: copy karna theek, credit chahiye (`NOTICE`, `CITATION.cff`). GPL ya bina-licence code repo mein kabhi nahi.
+- Skill `android-profiler` (Google, Apache-2.0) `.claude/skills/` mein laga hai, git se bahar. Redmi par Perfetto service band hai: `simpleperf` (`run-as`) chalta hai.
 - Mirage model nahi. ARCore optional ho, na chale to purana tareeka.
 - `code-review-graph` bade badlav ka asar dekhne ke liye; chhoti khoj grep se. Graphify nahi.
 - Superpowers is project mein laga hai (local). Kaam na aaye to: `claude plugin uninstall superpowers@claude-plugins-official --scope local`.
@@ -82,10 +84,9 @@ Logs: F7 ke baad app se export karke agent ko do.
 
 ## 6. Pichhla session
 
-### 2026-12-23 (d) — Claude Code
-- **Mudne se pehle jagah banana** (`BackingOff`, `BodyRoom`): peeche, warna aage. Number: [`test-results/2026-12-23-back-off-before-turning.md`](test-results/2026-12-23-back-off-before-turning.md).
-- Docs baante: `test-results/`, `CODE_MAP.md`, chhota HANDOFF; purana log `reports/SESSION_HISTORY.md`.
-- Superpowers install (local scope).
-- Tests: app 718, 0 fail. Simulator ke tests nahi chalaye (simulator ka code nahi badla).
+### 2026-12-23 (e) — Claude Code
+- **360° jaayza** (`LookAround`, `WallFoot`, band dishaon ki yaad): band kamra 0/4 → 4/4. CONTEXT niyam 14.
+- Critic (model) ne safety hissa dekha: "Merge"; uski dikhayi galti (deewar bhoolna) theek ki; us aakhri fix ko critic ne dobara nahi dekha.
+- App tests 738, 0 fail. APK sim-14 Redmi par lagi hai.
 - Physical: kuch nahi (robot nahi hai).
-- **Next:** section 2 ka step 2 (360° jaayza).
+- **Next:** "Goal blocked" ka 30 s, phir Kornia SLAM ka chhota prayog, phir patle paaye.

@@ -94,9 +94,23 @@ class AStarGridPlanner(
     /**
      * First around everything that stood here in an earlier run. When that leaves no way, only what
      * was measured in this run counts: the thing may be gone, and every cell driven was seen free now.
+     * But not back into a dead end: then there is no way yet, and the rover has to look around first.
      */
     private fun preferringEarlier(worldModel: NavigationWorldModel, plan: (withEarlier: Boolean) -> PlanningResult): PlanningResult {
-        if (worldModel.spatialMap.earlierPoints.isEmpty()) return plan(false)
+        val map = worldModel.spatialMap
+        if (map.deadEnds.isNotEmpty()) {
+            val earlier = map.earlierPoints
+            try {
+                map.earlierPoints = earlier + map.deadEnds
+                (plan(true) as? PlanningResult.Success)?.let { return it }
+                map.earlierPoints = map.deadEnds
+                if (earlier.isNotEmpty()) (plan(true) as? PlanningResult.Success)?.let { return it }
+            } finally {
+                map.earlierPoints = earlier
+            }
+            return plan(false) as? PlanningResult.Failure ?: PlanningResult.Failure(WAITING)
+        }
+        if (map.earlierPoints.isEmpty()) return plan(false)
         return plan(true) as? PlanningResult.Success ?: plan(false)
     }
 
@@ -187,7 +201,15 @@ class AStarGridPlanner(
     fun planFrontierSubgoal(worldModel: NavigationWorldModel, goal: LocalGoal, lastEnd: Waypoint? = null): PlanningResult =
         preferringEarlier(worldModel) { withEarlier -> planFrontierSubgoal(worldModel, goal, lastEnd, withEarlier) }
 
-    private fun planFrontierSubgoal(worldModel: NavigationWorldModel, goal: LocalGoal, lastEnd: Waypoint?, withEarlier: Boolean): PlanningResult {
+    /**
+     * After looking all the way round in vain: the reachable known-FREE cell with the shortest way to go that is
+     * [NEW_PLACE_M] away from every place in [lookedFrom]. It may be further from the goal than here, as the way
+     * out of a dead end is. The same strict cells as always; never through what a look found closed.
+     */
+    fun planToNewPlace(worldModel: NavigationWorldModel, goal: LocalGoal, lookedFrom: List<Pair<Float, Float>>, lastEnd: Waypoint? = null): PlanningResult =
+        preferringEarlier(worldModel) { withEarlier -> planFrontierSubgoal(worldModel, goal, lastEnd, withEarlier, lookedFrom) }
+
+    private fun planFrontierSubgoal(worldModel: NavigationWorldModel, goal: LocalGoal, lastEnd: Waypoint?, withEarlier: Boolean, lookedFrom: List<Pair<Float, Float>>? = null): PlanningResult {
         val startTime = System.currentTimeMillis()
         val map = worldModel.spatialMap
         val w = map.gridWidth
@@ -201,7 +223,7 @@ class AStarGridPlanner(
         if (goalGx !in 0 until w || goalGy !in 0 until h) {
             return PlanningResult.Failure("Goal ($goalGx, $goalGy) outside map bounds")
         }
-        inRust(worldModel, goal, withEarlier, partly = true, lastEnd, startTime)?.let { return it }
+        if (lookedFrom == null) inRust(worldModel, goal, withEarlier, partly = true, lastEnd, startTime)?.let { return it }
         if (map.cells[goalGx][goalGy].state == MapCellState.OCCUPIED) {
             return PlanningResult.Failure(GOAL_ON_OBSTACLE)
         }
@@ -259,9 +281,11 @@ class AStarGridPlanner(
                 visited[nIdx] = true
                 parent[nIdx] = cur
                 queue.addLast(nIdx)
-                if (startDist - wayToGo[nIdx] < MIN_PROGRESS_M / map.resolutionM) continue
                 val x = map.cells[nx][ny].mapXM
                 val y = map.cells[nx][ny].mapYM
+                if (lookedFrom == null) {
+                    if (startDist - wayToGo[nIdx] < MIN_PROGRESS_M / map.resolutionM) continue
+                } else if (wayToGo[nIdx] == Double.MAX_VALUE || lookedFrom.any { hypot(it.first - x, it.second - y) < NEW_PLACE_M }) continue
                 val isElsewhere = lastEnd != null && hypot(x - lastEnd.xM, y - lastEnd.yM) > SAME_END_M
                 val d = wayToGo[nIdx] + turnCost(nx, ny) + if (isElsewhere) CHANGE_COST_M / map.resolutionM else 0f
                 // BFS order => on equal distance the first (shortest-hop) cell wins.
@@ -297,6 +321,49 @@ class AStarGridPlanner(
             expandedNodes = expanded,
             planningTimeMs = elapsed,
         )
+    }
+
+    /**
+     * Where the way to the goal leads from here (map heading in radians), around everything known, dead ends too, and
+     * as if the unknown were free. Only to know where to look: nothing is ever driven by it. Null when walled off.
+     */
+    fun wayOn(worldModel: NavigationWorldModel, goal: LocalGoal): Float? {
+        val map = worldModel.spatialMap
+        val w = map.gridWidth
+        val h = map.gridHeight
+        val startGx = ((worldModel.pose.xM / map.resolutionM) + w / 2f).roundToInt().coerceIn(0, w - 1)
+        val startGy = ((worldModel.pose.yM / map.resolutionM) + h / 2f).roundToInt().coerceIn(0, h - 1)
+        val goalGx = ((goal.targetX / map.resolutionM) + w / 2f).roundToInt()
+        val goalGy = ((goal.targetY / map.resolutionM) + h / 2f).roundToInt()
+        if (goalGx !in 0 until w || goalGy !in 0 until h) return null
+        val earlier = map.earlierPoints
+        val blocked = try {
+            map.earlierPoints = earlier + map.deadEnds
+            buildInflatedCollisionGrid(worldModel, uncertainIsBlocked = false, withEarlier = true)
+        } finally {
+            map.earlierPoints = earlier
+        }
+        val (endGx, endGy) = cellAtGoal(goal, map, blocked) ?: Pair(goalGx, goalGy)
+        val toGo = distancesTo(endGx, endGy, blocked, startGx, startGy)
+        if (toGo[startGy * w + startGx] == Double.MAX_VALUE) return null
+        // The rover may stand inside the margin of a thing; that blocks no view of the way.
+        blocked[startGx][startGy] = false
+        fun at(x: Int, y: Int) = Waypoint((x - w / 2f) * map.resolutionM, (y - h / 2f) * map.resolutionM, x, y)
+        val start = at(startGx, startGy)
+        var cur = start
+        var seen = start
+        while (toGo[cur.gridY * w + cur.gridX] > 0.0) {
+            val next = (0 until 8).map { at(cur.gridX + NEIGHBOR_DX[it], cur.gridY + NEIGHBOR_DY[it]) }
+                .filter { it.gridX in 0 until w && it.gridY in 0 until h }
+                .minBy { toGo[it.gridY * w + it.gridX] }
+            if (toGo[next.gridY * w + next.gridX] >= toGo[cur.gridY * w + cur.gridX]) break
+            if (cur !== start && !hasLineOfSight(start, next, blocked, map)) break
+            cur = next
+            seen = next
+        }
+        if (seen === start) return null
+        val isGoal = seen.gridX == goalGx && seen.gridY == goalGy
+        return kotlin.math.atan2((if (isGoal) goal.targetY else seen.yM) - worldModel.pose.yM, (if (isGoal) goal.targetX else seen.xM) - worldModel.pose.xM)
     }
 
     private fun searchTooLong() = "A* exceeded search budget ($maxIterations steps)"
@@ -538,6 +605,8 @@ class AStarGridPlanner(
         private const val HALF_TURN_COST_M = 1.0
         private const val SAME_END_M = 0.35f
         private const val CHANGE_COST_M = 0.4f
+        /** Nearer to a place it has looked from, it would see the same again. */
+        const val NEW_PLACE_M = 0.45f
         /** A place that brings the rover less than this nearer to the goal is no real progress. */
         private const val MIN_PROGRESS_M = 0.25
         private val NEIGHBOR_DX = intArrayOf(0, 0, 1, -1, 1, 1, -1, -1)

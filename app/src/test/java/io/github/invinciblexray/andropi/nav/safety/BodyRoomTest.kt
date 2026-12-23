@@ -149,6 +149,22 @@ class BodyRoomTest {
         assertEquals("a thing ahead", 0f, BackingOff().check(auto(0f, 0.6f), w(0f, now, Pair(0.17f, 0f)), now).linearVelocityMps)
     }
 
+    /** The foot of a slanted wall ahead of the corner stops the turn. It must not send the rover on towards that wall, or back into one. */
+    @Test
+    fun theFootOfAWall_stopsTheTurn_andIsNotDrivenAt() {
+        fun w(foot: Pair<Float, Float>, unknownBehind: Boolean) = world().apply {
+            spatialMap.wallFeet = listOf(foot)
+            if (unknownBehind) for (cell in spatialMap.cells.flatten()) if (cell.mapXM < -0.08f) cell.state = MapCellState.UNCERTAIN
+        }
+        val ahead = w(Pair(0.13f, 0.07f), unknownBehind = true)
+        assertTrue(BodyRoom.turnTouches(-0.6f, ahead))
+        val c = BackingOff().check(auto(0f, -0.6f), ahead, now)
+        assertEquals("towards the wall", 0f, c.linearVelocityMps)
+        assertEquals(0f, c.angularVelocityRadS)
+        assertTrue("nothing behind", BodyRoom.isBackFree(world()))
+        assertTrue("a wall behind", !BodyRoom.isBackFree(w(Pair(-0.15f, 0f), unknownBehind = false)))
+    }
+
     @Test
     fun standsFirst_whenItWasTurningAMomentAgo() {
         val backing = BackingOff()

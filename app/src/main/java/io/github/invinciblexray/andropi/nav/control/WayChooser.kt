@@ -206,7 +206,7 @@ class WayChooser {
 
     private fun turn(to: Float, from: Float): Float = Math.IEEEremainder((to - from).toDouble(), 2 * Math.PI).toFloat()
 
-    private companion object {
+    internal companion object {
         const val DIRECTIONS = 72
         val STEP_RAD = Math.toRadians(5.0).toFloat()
         const val AHEAD_M = 0.30f

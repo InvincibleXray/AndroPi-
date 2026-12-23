@@ -659,7 +659,7 @@ class AndroPiController(private val appContext: Context) {
   private fun resetVision(reason: String) {
     stopFollowing()
     navigator.clearGoal()
-    navigator.losingSight.reset()
+    navigator.forgetPlaces()
     thingMemory.clear()
     synchronized(visionLock) {
       geometricVisionPipeline.reset()
@@ -685,7 +685,7 @@ class AndroPiController(private val appContext: Context) {
   fun resetLocalizationAndMap() {
     stopFollowing()
     navigator.clearGoal()
-    navigator.losingSight.reset()
+    navigator.forgetPlaces()
     thingMemory.clear()
     synchronized(visionLock) {
       localizer.resetOrigin()
@@ -1447,6 +1447,7 @@ class AndroPiController(private val appContext: Context) {
           thingMemory.hints(now)
         }.getOrDefault(emptyList())
 
+        val seenNow = if (simView != null) simView.visibility else _status.value.camera.let { c -> c.visibility.takeIf { c.isActive } }
         val seenWorld = io.github.invinciblexray.andropi.nav.model.NavigationWorldModel(
           // Steer by where the rover points now, not by where it pointed when the picture was taken.
           // Without a gyro the loop must go on: it also carries every stop.
@@ -1464,6 +1465,9 @@ class AndroPiController(private val appContext: Context) {
           isKnownThingAhead = geo?.isKnownThingAhead == true,
           isWayAheadUnmeasured = geo?.isWayAheadUnmeasured == true,
           isStandingAllowance = geo?.isStandingAllowance == true,
+          isNothingToFollow = geo?.isNothingToFollow == true && seenNow?.isDark == false,
+          wallFeet = geo?.wallFeet,
+          wallFeetPose = geo?.localPose,
           ttcResult = geo?.ttcResult,
           visualConfidence = geo?.motionConfidence ?: 0f,
           roverSize = spatialMapper.obstacles.roverSize, // as the map was made with
@@ -1477,7 +1481,6 @@ class AndroPiController(private val appContext: Context) {
           semanticObjects = semantic,
           visionProblem = geo?.problem,
         )
-        val seenNow = if (simView != null) simView.visibility else _status.value.camera.let { c -> c.visibility.takeIf { c.isActive } }
         // Like everything extra in this loop it must never stop the loop: that carries every stop.
         val worldModel = runCatching {
           navigator.losingSight.look(seenNow?.score, seenNow?.timestamp ?: 0L)

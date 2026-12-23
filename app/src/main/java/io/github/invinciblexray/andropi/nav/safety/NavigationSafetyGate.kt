@@ -5,6 +5,7 @@ import io.github.invinciblexray.andropi.core.model.MotionCommand
 import io.github.invinciblexray.andropi.core.model.SafetyLevel
 import io.github.invinciblexray.andropi.core.model.SafetyState
 import io.github.invinciblexray.andropi.localization.TrackingQuality
+import io.github.invinciblexray.andropi.nav.control.LookAround
 import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
 import io.github.invinciblexray.andropi.nav.model.WorldObject
 import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
@@ -91,6 +92,27 @@ class NavigationSafetyGate(
     val policy: SemanticSafetyPolicy = SemanticSafetyPolicy(),
 ) {
 
+    /** How long it has turned by now since the camera last had something to follow. */
+    @Volatile private var blindTurnMs = 0L
+    private var lastBlindTurnAtMs = 0L
+    private var seesSinceMs: Long? = null
+    /** It has turned as long as it may without seeing anything. */
+    val isBlindTurnUsedUp: Boolean get() = blindTurnMs >= MAX_BLIND_TURN_MS
+
+    /**
+     * Before a plain wall the camera has nothing to follow, and standing there it never will. Only turning on
+     * the spot to look elsewhere is allowed then: the gyro measures it, the rover stays where it is, and its
+     * corners need room as always. Not for ever: after [MAX_BLIND_TURN_MS] of turning it stands.
+     */
+    private fun mayTurnBlind(proposed: MotionCommand, worldModel: NavigationWorldModel, nowMs: Long): Boolean {
+        if (!worldModel.isNothingToFollow || worldModel.visionProblem != null) return false
+        if (proposed.linearVelocityMps != 0f || proposed.angularVelocityRadS == 0f || proposed.source !in BLIND_TURN_SOURCES) return false
+        if (isBlindTurnUsedUp || BodyRoom.turnTouches(proposed.angularVelocityRadS, worldModel)) return false
+        blindTurnMs += (nowMs - lastBlindTurnAtMs).coerceIn(0L, BLIND_TICK_MS)
+        lastBlindTurnAtMs = nowMs
+        return true
+    }
+
     fun vetCommand(
         proposed: MotionCommand,
         worldModel: NavigationWorldModel,
@@ -99,6 +121,9 @@ class NavigationSafetyGate(
         nowMs: Long = System.currentTimeMillis(),
     ): SafetyGateVerdict {
         val reasons = mutableListOf<String>()
+        // Every return before step 4 ends the time of sight.
+        val sawSinceMs = seesSinceMs
+        seesSinceMs = null
 
         // 1. Hardware / Platform Emergency Stop
         if (safetyState.isEmergencyStop || proposed.emergencyStop) {
@@ -155,7 +180,12 @@ class NavigationSafetyGate(
         }
 
         // 4. Scene Geometry Untrusted
-        if (worldModel.geometryTrust == GeometryTrustLevel.UNTRUSTED) {
+        if (worldModel.geometryTrust != GeometryTrustLevel.UNTRUSTED) {
+            // One good picture in between is not seeing again.
+            val since = sawSinceMs ?: nowMs
+            seesSinceMs = since
+            if (nowMs - since >= SEES_AGAIN_MS) blindTurnMs = 0L
+        } else if (!mayTurnBlind(proposed, worldModel, nowMs)) {
             return SafetyGateVerdict(
                 safeCommand = MotionCommand.STOP.copy(
                     source = "GEOMETRY_UNTRUSTED",
@@ -282,6 +312,11 @@ class NavigationSafetyGate(
     companion object {
         const val TOO_CLOSE_BESIDE = "Too close to something beside the rover"
         const val NO_ROOM_TO_TURN = "No room to turn on the spot beside something"
+        /** About twice what a full circle takes. */
+        const val MAX_BLIND_TURN_MS = 5_000L
+        private const val BLIND_TICK_MS = 100L
+        private const val SEES_AGAIN_MS = 500L
+        private val BLIND_TURN_SOURCES = setOf(LookAround.SOURCE, "TURN_TO_PATH")
         const val NOT_FREE_BEHIND = "Behind the rover is not known to be free"
         /** Below this forward speed the firmware turns on the spot. */
         private const val SPOT_MPS = 0.05f

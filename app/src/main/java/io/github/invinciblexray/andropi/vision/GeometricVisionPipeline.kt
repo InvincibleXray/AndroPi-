@@ -148,7 +148,8 @@ class GeometricVisionPipeline(
         }
 
         val prev = previousFrame
-        if (prev == null || previousPoints.isEmpty()) {
+        // Without a single point before a blank wall it still goes on: the turn by the gyro must not be lost.
+        if (prev == null) {
             // First frame or after reset: detect initial features
             val initialPoints = detector.detect(frame, maxFeatures)
             previousFrame = frame
@@ -596,6 +597,8 @@ class GeometricVisionPipeline(
             isKnownThingAhead = isKnownThingAhead,
             isWayAheadUnmeasured = isWayAheadUnmeasured,
             isStandingAllowance = isStationaryBootstrap,
+            isTurnMeasured = gyroTurn != null,
+            wallFeet = geoNow?.takeIf { it.isCalibrated && gyroTurn != null && abs(gyroTurn.yawRad) < WALL_FEET_TURN_RAD }?.let { WallFoot.find(frame, it, pitchNowDeg, WALL_FEET_M, rawVectors.map { v -> v.currX to v.currY }) },
             localPose = localPose,
             mapState = mapState,
         )
@@ -737,6 +740,9 @@ class GeometricVisionPipeline(
     private companion object {
         const val PHONE_UPRIGHT = "The phone is upright. Mount it sideways (landscape)."
         /** A rocking phone turns more than this (0.1 degrees) between two pictures. */
+        /** Picture and heading belong together only while it stands or drives straight on. */
+        private const val WALL_FEET_TURN_RAD = 0.01
+        private const val WALL_FEET_M = 0.9f
         const val ROCKING_RAD = 0.0017
         const val ROCKING_HOLD_NS = 500_000_000L
         const val CLEAR_MOVE_PX = 0.5f

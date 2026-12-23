@@ -184,6 +184,9 @@ internal class SimRig(val host: String, private val scope: CoroutineScope) {
             motionState = g?.motionState ?: MotionState.UNKNOWN,
             recommendedCorridor = g?.recommendedCorridor ?: RecommendedCorridor.CENTER,
             isKnownThingAhead = g?.isKnownThingAhead == true, isWayAheadUnmeasured = g?.isWayAheadUnmeasured == true, isStandingAllowance = g?.isStandingAllowance == true,
+            isNothingToFollow = g?.isNothingToFollow == true && camera.state.value.visibility?.isDark == false,
+            wallFeet = g?.wallFeet,
+            wallFeetPose = g?.localPose,
             ttcResult = g?.ttcResult,
             visualConfidence = g?.motionConfidence ?: 0f,
             roverSize = camera.roverSize,
@@ -192,6 +195,10 @@ internal class SimRig(val host: String, private val scope: CoroutineScope) {
     }
 
     private var ticks = 0
+    /** What the navigator saw last, with what it added to the map. */
+    var lastWorld: NavigationWorldModel? = null
+    /** How long the decisions of this drive took, in ms. */
+    val tickMs = ArrayList<Float>()
 
     /** Short troubles of a real robot, made up here, that end by themselves: every so many seconds, so long. */
     enum class Trouble(val everyMs: Long, val lastsMs: Long) {
@@ -226,7 +233,10 @@ internal class SimRig(val host: String, private val scope: CoroutineScope) {
             phone = sim.phoneState(now)?.let { p -> if (has(Trouble.bump, now) != null) p.copy(imu = p.imu?.copy(pitchDeg = 32f)) else p },
             visibilityScore = if (has(Trouble.covered, now) != null) 0.04f else sim.visibility?.score, rover = rover,
         )
+        lastWorld = inputs.worldModel
+        val beganNs = System.nanoTime()
         navigator.tick(inputs.worldModel, safety.evaluate(rover, inputs.phone, inputs.visibilityScore, up, now), up, now)
+        tickMs += (System.nanoTime() - beganNs) / 1e6f
         val nav = navigator.stateMachine.snapshot.value
         if (recorder.isRecording) truth().let {
             recorder.tick(FlightTick(now, nav.state.name, x = it.x.toFloat(), y = it.y.toFloat(), yawDeg = Math.toDegrees(it.theta).toFloat(), askedV = 0f, askedW = 0f, sentV = 0f, sentW = 0f, connected = up, estop = false))
@@ -323,7 +333,7 @@ class SimAutonomyBench {
                         val goal = t.json["world"]!!.jsonObject["goal"]!!.jsonObject
                         val dx = goal["x"]!!.jsonPrimitive.double - t.x
                         val dy = goal["y"]!!.jsonPrimitive.double - t.y
-                        goal(rig, (dx * cos(t.theta) + dy * sin(t.theta)).toFloat(), (-dx * sin(t.theta) + dy * cos(t.theta)).toFloat(), limit = 600)
+                        goal(rig, (dx * cos(t.theta) + dy * sin(t.theta)).toFloat(), (-dx * sin(t.theta) + dy * cos(t.theta)).toFloat(), limit = if (scenario.endsWith("pocket")) 1_200 else 600) // out of a closed room it has to look all the way round first
                     }
                     else -> error("unknown scenario $name")
                 }
@@ -578,6 +588,8 @@ class SimAutonomyBench {
         val ended = if (nav.state == NavigationState.GOAL_REACHED) "arrived" else "NOT arrived (${nav.state}: ${nav.reason.take(90)})"
         if (nav.state != NavigationState.GOAL_REACHED) say("why: ${why(rig)}")
         rig.navigator.clearGoal()
+        say("plain walls remembered: ${rig.lastWorld?.spatialMap?.wallFeet.orEmpty().joinToString(" ") { "(${f(it.first)},${f(it.second)})" }}")
+        rig.tickMs.sorted().let { t -> if (t.isNotEmpty()) say("a decision took ${f(t[t.size / 2])} ms, one in 20 over ${f(t[t.size * 19 / 20])} ms, longest ${f(t.last())} ms") }
         repeat(8) { rig.tick() }
         say("end ${line(rig, start, i + 8)}")
         summary(rig, start, origin.xM, origin.yM, origin.yawDeg)

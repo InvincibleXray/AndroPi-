@@ -195,6 +195,64 @@ class CommandArbitrationAndSafetyTest {
         assertEquals(listOf("The phone is upright."), verdict.reasons)
     }
 
+    private fun plainWall() = createWorldModel(geometryTrust = GeometryTrustLevel.UNTRUSTED).copy(isNothingToFollow = true)
+
+    private fun vetBlind(v: Float, w: Float, source: String = "LOOK_AROUND", world: NavigationWorldModel = plainWall(), safety: SafetyState = SafetyState.NOMINAL, nowMs: Long = System.currentTimeMillis()) =
+        safetyGate.vetCommand(MotionCommand(linearVelocityMps = v, angularVelocityRadS = w, source = source), world, safety, isTransportConnected = true, nowMs = nowMs).safeCommand
+
+    @Test
+    fun beforeAPlainWall_onlyTurningOnTheSpotToLookElsewhereIsAllowed() {
+        assertEquals("turns to look elsewhere", 0.6f, vetBlind(0f, 0.6f).angularVelocityRadS, 0f)
+        for ((v, w, source) in listOf(Triple(0.12f, 0f, "AUTONOMOUS_NAV"), Triple(0.05f, 0.6f, "LOOK_AROUND"), Triple(-0.1f, 0f, "BACKING_OFF"), Triple(0f, 0.6f, "SOMETHING_ELSE"))) {
+            val safe = vetBlind(v, w, source)
+            assertEquals("$source $v $w", 0f, safe.linearVelocityMps, 0f)
+            assertEquals("$source $v $w", 0f, safe.angularVelocityRadS, 0f)
+        }
+        assertEquals("the phone stands wrong", 0f, vetBlind(0f, 0.6f, world = plainWall().copy(visionProblem = "The phone is upright.")).angularVelocityRadS, 0f)
+        assertEquals("no gyro, or it contradicts the picture", 0f, vetBlind(0f, 0.6f, world = plainWall().copy(isNothingToFollow = false)).angularVelocityRadS, 0f)
+        assertEquals("held", 0f, vetBlind(0f, 0.6f, safety = SafetyState.NOMINAL.copy(holdStill = true)).angularVelocityRadS, 0f)
+        emptyMap.obstaclePoints = listOf(0.10f to 0.12f)
+        val small = plainWall().copy(roverSize = io.github.invinciblexray.andropi.core.model.RoverSize(widthM = 0.16f, lengthM = 0.22f))
+        assertEquals("a corner would touch it", 0f, vetBlind(0f, 0.6f, world = small).angularVelocityRadS, 0f)
+        assertEquals("the other way round there is room", -0.6f, vetBlind(0f, -0.6f, world = small.copy(spatialMap = emptyMap)).angularVelocityRadS, 0f)
+        emptyMap.obstaclePoints = emptyList()
+        emptyMap.wallFeet = listOf(0.10f to 0.12f)
+        assertEquals("the same for the foot of a wall", 0f, vetBlind(0f, 0.6f, world = small).angularVelocityRadS, 0f)
+        emptyMap.wallFeet = emptyList()
+    }
+
+    @Test
+    fun beforeAPlainWall_itDoesNotTurnForEver() {
+        var now = System.currentTimeMillis()
+        fun turnsFor(ticks: Int) = (1..ticks).count { now += 100; vetBlind(0f, 0.6f, world = plainWall().copy(timestampMs = now), nowMs = now).angularVelocityRadS != 0f }
+        assertEquals(50, turnsFor(200))
+        assertEquals("not again by itself", 0, turnsFor(50))
+        fun sees(ticks: Int) = repeat(ticks) {
+            now += 100
+            safetyGate.vetCommand(MotionCommand.STOP, createWorldModel().copy(timestampMs = now), SafetyState.NOMINAL, isTransportConnected = true, nowMs = now)
+        }
+        sees(2)
+        assertEquals("somebody walked past", 0, turnsFor(5))
+        sees(8)
+        assertTrue("after it has seen something again", turnsFor(3) > 0)
+    }
+
+    @Test
+    fun nothingToFollow_isNotAWrongPhone_noGyroOrAContradiction() {
+        val sector = io.github.invinciblexray.andropi.vision.SectorTtc("LEFT", null, null, io.github.invinciblexray.andropi.vision.SectorRisk.SAFE, 0)
+        val plain = io.github.invinciblexray.andropi.vision.GeometricVisionResult(
+            detectedFeaturesCount = 1, trackedFeaturesCount = 1, validFlowCount = 1, foeX = 0f, foeY = 0f, isDivergent = false, foeConfidence = 0f,
+            ttcResult = io.github.invinciblexray.andropi.vision.RegionalTtcResult(left = sector, center = sector, right = sector, minTtcSec = null), processingTimeMs = 1L,
+            isTurnMeasured = true,
+        )
+        assertTrue(plain.isNothingToFollow)
+        assertFalse("no gyro", plain.copy(isTurnMeasured = false).isNothingToFollow)
+        assertFalse("many points that do not fit: a hand moves there", plain.copy(validFlowCount = 40).isNothingToFollow)
+        assertFalse(plain.copy(problem = "The phone is upright.").isNothingToFollow)
+        assertFalse(plain.copy(consistency = io.github.invinciblexray.andropi.vision.VisualImuConsistency.CONFLICTING).isNothingToFollow)
+        assertFalse(plain.copy(geometryTrust = GeometryTrustLevel.TRUSTED).isNothingToFollow)
+    }
+
     // --- R. MAP STALE TESTS ---
     @Test
     fun testSafetyGate_StaleWorldModelForcesSafeStop() {

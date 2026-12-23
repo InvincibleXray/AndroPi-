@@ -381,3 +381,11 @@ User: saare sudhaar + Rust raat bhar mein, test ke saath. Sab local commit, **pu
 ### 2026-12-13 — Claude Code
 - Kiya: V1 analysis report, V2 architecture doc, pehla CONTEXT.md / HANDOFF.md / AGENTS.md (V2-first, ab superseded).
 - Tests / Build / Physical: none.
+
+### 2026-12-23 (d) — Claude Code
+- **Mudne se pehle jagah banana** (`BackingOff`, `BodyRoom`): peeche, warna aage. Number: [`test-results/2026-12-23-back-off-before-turning.md`](test-results/2026-12-23-back-off-before-turning.md).
+- Docs baante: `test-results/`, `CODE_MAP.md`, chhota HANDOFF; purana log `reports/SESSION_HISTORY.md`.
+- Superpowers install (local scope).
+- Tests: app 718, 0 fail. Simulator ke tests nahi chalaye (simulator ka code nahi badla).
+- Physical: kuch nahi (robot nahi hai).
+- **Next:** section 2 ka step 2 (360° jaayza).

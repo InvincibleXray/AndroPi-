@@ -126,5 +126,17 @@ data class GeometricVisionResult(
     val isWayAheadUnmeasured: Boolean = false,
     /** Taken standing still: that the way ahead is free is an allowance for the first centimetres, not a measurement. */
     val isStandingAllowance: Boolean = false,
-)
+    /** The gyro itself measured the turn from the last picture to this one. */
+    val isTurnMeasured: Boolean = false,
+    /** Where upright things near it meet the floor ([WallFoot]), from the middle of the rover; null when not looked for in a turn. */
+    val wallFeet: WallFoot.Seen? = null,
+) {
+    /**
+     * Only that: hardly a point to follow, as before a plain wall, and the gyro measured the turn since the last
+     * picture. Many points that do not fit the gyro are something else: a hand or a person moves there.
+     */
+    val isNothingToFollow: Boolean
+        get() = geometryTrust == GeometryTrustLevel.UNTRUSTED && problem == null && isTurnMeasured &&
+            validFlowCount < SceneGeometryAssessor.MIN_DEGRADED_INLIERS && consistency != VisualImuConsistency.CONFLICTING
+}
 

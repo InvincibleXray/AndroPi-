@@ -37,6 +37,12 @@ data class NavigationWorldModel(
     val isWayAheadUnmeasured: Boolean = false,
     /** Taken standing still: that the way ahead is free is an allowance for the first centimetres, not a measurement. */
     val isStandingAllowance: Boolean = false,
+    /** The geometry is untrusted only because there is hardly a point to follow; the heading comes from the gyro and is good. */
+    val isNothingToFollow: Boolean = false,
+    /** Where upright things near it meet the floor, from the middle of the rover. Only to choose where to go; it opens nothing. */
+    val wallFeet: io.github.invinciblexray.andropi.vision.WallFoot.Seen? = null,
+    /** Where the rover was when that picture was taken; [pose] is already turned on to now. */
+    val wallFeetPose: LocalPose? = null,
     /** Operator text when something else than the picture itself closed the way ahead. */
     val wayClosedBy: String? = null,
 ) {

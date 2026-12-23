@@ -25,7 +25,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 **control/safety**
 - `SafetyController.kt` (303): Deterministic Safety Controller (The Ultimate Hardware Gatekeeper).
 **core**
-- `AndroPiController.kt` (1696): The unified orchestrator for the AndroPi Android Node.
+- `AndroPiController.kt` (1699): The unified orchestrator for the AndroPi Android Node.
 - `AndroPiService.kt` (261): Foreground service that keeps AndroPi collecting, streaming video, and running perception continuously with the screen off or on.
 - `Logbook.kt` (118): Bounded, in-memory event log surfaced on the Logs screen.
 - `ModelTypes.kt` (186): Normalized 2D bounding box where coordinates are in [0.0, 1.0].
@@ -82,7 +82,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `VisualMotionEstimator.kt` (375): One frame-to-frame ground-plane odometry measurement.
 **mapping**
 - `LocalMapModels.kt` (59): State of a single spatial grid cell in the local map.
-- `LocalSpatialMap.kt` (340): Bounded 2D spatial grid map with temporal decay and bounded keyframe storage.
+- `LocalSpatialMap.kt` (350): Bounded 2D spatial grid map with temporal decay and bounded keyframe storage.
 - `LocalSpatialMapper.kt` (244): Concrete local spatial mapper implementing [MappingEngine].
 - `MapCoordinateTransformer.kt` (98): 2D rigid-body coordinate transformer that converts egocentric polar sector observations and body-frame positions into persistent local map coordinates.
 - `MappingEngine.kt` (18): 2D Local Costmap & Occupancy Grid mapping boundary interface.
@@ -91,7 +91,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `RoomMemory.kt` (111): What stood around a place where the rover once started.
 - `ThingMemory.kt` (77): Remembers recognised things (a chair, a bag) where they were seen, also when they are out of view.
 **nav**
-- `AutonomousNavigator.kt` (883): Master Autonomous Navigation Orchestrator.
+- `AutonomousNavigator.kt` (928): Master Autonomous Navigation Orchestrator.
 - `FollowMe.kt` (114): Keeps the goal of the navigator [GAP_M] behind one person.
 **nav/arbiter**
 - `CommandArbiter.kt` (177): Strict priority tiers for vehicle control commands.
@@ -101,23 +101,24 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `BackingOff.kt` (163): Wants the rover to turn on the spot where a corner would come too near to a thing, then it first goes back a few centimetres, slowly and straight, over floor it has se...
 - `BlindStarts.kt` (56): A standing camera measures no distance, so the first centimetres are driven on an allowance.
 - `DifferentialDriveController.kt` (232): Deterministic differential drive kinematic controller.
+- `LookAround.kt` (419): The camera sees only ahead.
 - `MotionIntent.kt` (56): Directional category of rover locomotion.
 - `MotorStartLearner.kt` (87): Finds the duty from which the motors really start, so that nobody has to try values by hand.
 - `RefusedWays.kt` (70): The safety gate may refuse to drive the way the navigator wants.
 - `WayChooser.kt` (270): Chooses the direction of the next decimetres, like a dynamic window planner:
 **nav/model**
 - `LocalGoal.kt` (83): Local 2D navigation goal defined in the rover's local spatial frame (meters).
-- `NavigationWorldModel.kt` (64): Aggregated navigation world model capturing spatial, perceptual, and kinematic state.
+- `NavigationWorldModel.kt` (70): Aggregated navigation world model capturing spatial, perceptual, and kinematic state.
 - `ObjectWorldProjection.kt` (167): Pure, stateless projection utility converting perception [TrackedObject]s into semantic [WorldObject] representations for the [NavigationWorldModel].
 - `WorldObject.kt` (78): Metric certainty classification for monocular distance estimates.
 **nav/planner**
-- `AStarGridPlanner.kt` (565): 2D spatial waypoint along a planned route.
+- `AStarGridPlanner.kt` (634): 2D spatial waypoint along a planned route.
 - `PathValidator.kt` (88): Result of validating an active planned path against real-time spatial map evidence.
 **nav/safety**
-- `BodyRoom.kt` (102): Whether the outline of the rover, a rectangle, has room for a motion among everything it remembers.
+- `BodyRoom.kt` (103): Whether the outline of the rover, a rectangle, has room for a motion among everything it remembers.
 - `HoldStill.kt` (80): Between driving and the E-stop:
 - `LosingSight.kt` (105): Notices that the camera is about to see nothing any more, while it still sees:
-- `NavigationSafetyGate.kt` (373): Operator text for why nothing moves, or null while motion is allowed.
+- `NavigationSafetyGate.kt` (408): Operator text for why nothing moves, or null while motion is allowed.
 - `RoverSafetyInputs.kt` (51): What the safety chain (SafetyController, CommandArbiter, NavigationSafetyGate) looks at.
 **nav/state**
 - `AutonomousNavigationStateMachine.kt` (93): Deterministic operational states of the autonomous navigation architecture.
@@ -182,7 +183,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `NetworkMonitor.kt` (79): Tracks the default network for AndroPi.
 - `PhoneTurn.kt` (44): Which way round the phone is held, from gravity:
 - `TiltFilter.kt` (38): Tilt of the phone from accelerometer and gyro together.
-- `VisibilityEstimator.kt` (211): Output of the on-device visibility heuristic.
+- `VisibilityEstimator.kt` (214): Output of the on-device visibility heuristic.
 - `YuvJpeg.kt` (144): Converts a CameraX `YUV_420_888` [ImageProxy] to JPEG bytes for `POST /api/vision/frame`.
 **sensors/base**
 - `SensorProvider.kt` (30): Universal contract for an onboard sensor provider.
@@ -236,7 +237,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `FloorShake.kt` (134): What the gyro leaves over when the phone rocks:
 - `FlowValidator.kt` (77): Validates optical flow vectors and rejects outliers, extreme jumps, and noise.
 - `FoeEstimator.kt` (20): Focus of Expansion horizontal coordinate in normalized [0, 1] frame space.
-- `GeometricVisionPipeline.kt` (909): Production-ready lightweight Camera + IMU Visual-Inertial Geometric Vision Pipeline.
+- `GeometricVisionPipeline.kt` (915): Production-ready lightweight Camera + IMU Visual-Inertial Geometric Vision Pipeline.
 - `ImuRotationCompensator.kt` (134): Disentangles camera ego-rotation from scene translation in sparse optical flow.
 - `LocalVisualOccupancyGrid.kt` (162): Geometric state of a local visual occupancy cell.
 - `LucasKanadeOpticalFlow.kt` (219): High-performance sparse Lucas-Kanade optical flow estimator with 2-level pyramid.
@@ -247,13 +248,14 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `RansacFlowFilter.kt` (121): Result of RANSAC geometric flow consensus filtering.
 - `RegionalTtcEstimator.kt` (122): Regional Time-To-Collision (TTC) estimator based on first-principles radial optical flow expansion.
 - `RobustFoeEstimator.kt` (124): Focus of Expansion (FOE) estimation using robust weighted least-squares line intersection.
-- `SceneGeometryAssessor.kt` (84): Assesses whether current monocular camera and scene geometry is reliable enough to trust.
+- `SceneGeometryAssessor.kt` (88): Assesses whether current monocular camera and scene geometry is reliable enough to trust.
 - `ShiTomasiFeatureDetector.kt` (145): Interface for 2D visual feature detection on [CameraFrame].
 - `TtcEstimator.kt` (18): Minimum Time-To-Collision in seconds across the field of view.
-- `VisionModels.kt` (131): Risk classification level for spatial sectors ahead of the rover.
+- `VisionModels.kt` (143): Risk classification level for spatial sectors ahead of the rover.
 - `VisionPipeline.kt` (33): Output packet produced by a vision pipeline execution pass.
 - `VisualImuConsistencyChecker.kt` (157): Validates consistency between camera-derived motion and phone IMU telemetry.
 - `VisualInertialMotionEstimator.kt` (276): Structured estimate produced by [VisualInertialMotionEstimator].
+- `WallFoot.kt` (116): Where upright things meet the floor, from one picture, also standing still and also when they are plain.
 
 ## Rust: `rust/robobrain/src/`
 

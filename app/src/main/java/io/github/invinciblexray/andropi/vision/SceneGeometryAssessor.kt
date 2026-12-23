@@ -10,7 +10,7 @@ import kotlin.math.abs
  */
 class SceneGeometryAssessor(
     val minTrustedInliers: Int = 12,
-    val minDegradedInliers: Int = 6,
+    val minDegradedInliers: Int = MIN_DEGRADED_INLIERS,
     val maxTrustedYawRateDps: Float = 16.0f,
     val maxTrustedTiltDeg: Float = 20.0f,
 ) {
@@ -79,5 +79,9 @@ class SceneGeometryAssessor(
             "Nominal geometry: consistent sensors, $inlierCount inliers, stable vehicle pose",
         )
     }
-}
 
+    companion object {
+        /** With fewer points than this nothing can be said about the scene. */
+        const val MIN_DEGRADED_INLIERS = 6
+    }
+}

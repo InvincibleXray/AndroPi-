@@ -146,5 +146,21 @@ class GeometricVisionPipelineTest {
         pipeline.reset()
         assertEquals(null, pipeline.lastMeasuredForwardSpeedMps)
     }
-}
 
+    @Test
+    fun turningBeforeABlankWall_theHeadingFollowsTheGyro() {
+        val localizer = io.github.invinciblexray.andropi.localization.VisualInertialLocalizer()
+        val pipeline = GeometricVisionPipeline(localizer = localizer)
+        pipeline.cameraGeometryProvider = { CameraGeometry(heightM = 0.15f, mountPitchDeg = 0f, hfovDeg = 68f, vfovDeg = 52f, isCalibrated = true) }
+        pipeline.gyroTurnProvider = { _, _ -> CameraTurn(Math.toRadians(5.0)) }
+        var last: GeometricVisionResult? = null
+        pipeline.onGeometricResult = { last = it }
+        for (seq in 1L..11L) {
+            // The box lies outside the picture: nothing but one grey.
+            val blank = makeBoxFrame(width = 320, height = 240, boxX = 900, boxY = 900, seq = seq)
+            pipeline.processFrame(blank, io.github.invinciblexray.andropi.core.ImuReading(gyroZ = 0.87f, yawRateDps = 50f, isAvailable = true, timestampNs = seq * 100_000_000L))
+        }
+        assertEquals(50f, localizer.localPoseFlow.value.yawDeg, 1f)
+        assertTrue("nothing to follow, but the turn is measured", last!!.isNothingToFollow)
+    }
+}

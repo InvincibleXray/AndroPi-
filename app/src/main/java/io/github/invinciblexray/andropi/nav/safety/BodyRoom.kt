@@ -68,9 +68,10 @@ object BodyRoom {
         return true
     }
 
+    /** Feet of walls count for every motion: what stops a turn must not be driven at to make room for it. */
     private fun near(world: NavigationWorldModel, extraM: Float): List<Pair<Float, Float>> {
         val reach = hypot(world.roverSize.widthM, world.roverSize.lengthM) / 2 + extraM
-        return world.spatialMap.solidPoints.filter { (x, y) -> hypot(x - world.pose.xM, y - world.pose.yM) < reach }
+        return (world.spatialMap.solidPoints + world.spatialMap.wallFeet).filter { (x, y) -> hypot(x - world.pose.xM, y - world.pose.yM) < reach }
     }
 
     /** What is too near already does not hold the rover fast: it only must not get nearer still. */
