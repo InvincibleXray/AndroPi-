@@ -18,6 +18,7 @@ Debug APK, Redmi Note 7 Pro, ARCore 1.58, USB. Switch adb se dabaya, camera ki h
 
 ## Bada naksha aur jaani jagah phone par (simulator ke saath, ARCore Off)
 - Goal 1.5 m: 7.6 s, 0 takkar, position ki galti 0.6 cm, 16.1 tasveer/s.
+- Aakhri build (`779819e`): goal 9 s, "Return home" 12 s, shuruaat se 19 cm par ruka (goal ki hadd 20 cm), 0 takkar, 144 % CPU. ARCore On/Off/jaldi-jaldi dobara theek, app band nahi hui.
 - Doosri jagah se, jahan goal furniture ke peeche tha: 45 s mein nahi pahuncha (raasta dhoondhta raha), 0 takkar.
 - Naksha ab poora 20 × 20 m dikhata hai (zoom 0.3×). Pehle screen par "6 × 6 m" likha aur utna hi bana tha.
 

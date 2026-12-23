@@ -18,6 +18,14 @@ Simulator, sirf camera, ek waqt mein ek drive, PC par aur kuch nahi. "Purana" = 
 - 22 drives kam hain: 22/22 aur 20/22 ka farq abhi pakka saboot nahi, ishara hai.
 - Naye mein sabse paas ki doori 3 cm (`corner`), takkar nahi.
 
+## BO motor ke saath (ek-ek baar, raat ka aakhri build)
+| Build | Pahuncha | Samay | Takkar |
+|---|---|---|---|
+| naya | 10/11 (`pillars` mein goal se 33 cm pehle ruka: mudne ki jagah nahi) | 471 s | 0 |
+| purana | 9/11 (`pillars`, `clutter` atke) | 476 s | 0 |
+
+Lagbhag barabar. `pocket` 98 → 60 s, par `open` 19 → 37 s; ek drive se kuch pakka nahi.
+
 ## Kya nahi hua
-- BO motor aur hilte phone ke saath ye tulna nahi hui.
+- Hilte phone ke saath ye tulna nahi hui.
 - Asli motor par kadam ki lambai alag hogi; wahan robot khud seekhega, par ye naapa nahi.

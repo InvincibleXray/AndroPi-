@@ -20,7 +20,7 @@
 | Khula raasta, ek dabba (sirf camera) | ✅ simulator + Redmi |
 | 11 kamre (sirf camera) | ✅ 20/20 simulator; jagah kabhi sirf 4 cm |
 | Cheez ke bagal mein mudna | ✅ simulator |
-| BO motor | ⚠️ 6/7 thande start se, `pocket` mein kabhi atakta hai |
+| BO motor | ⚠️ 11 kamre: 10/11, 0 takkar; `pillars` mein goal ke paas atakta hai |
 | Band jagah (`pocket`) | ✅ 4/4 simulator, Redmi 27 s |
 | Patle paaye (4 cm) | ⚠️ `chairs` 0/6 takkar; `twoboxes`, `pocket` mein kabhi 1–3 mm chhuna |
 | Bada ghar (10 × 8 m, naksha 20 × 20 m) | ✅ simulator: 48 m, 20/20 stop |
@@ -39,7 +39,7 @@
 1. ~~Mudne se pehle jagah banana~~ ✅ Ho gaya: [`test-results/`](test-results/2026-12-23-back-off-before-turning.md).
 2. ~~360° jaayza~~ ✅, ~~"Goal blocked"~~ ✅ [`test-results/`](test-results/2026-12-23-goal-blocked.md). **Baaki:** BO motor `pocket` mein kabhi ek jagah mudta rehta hai.
 3. **ARCore tulna haath mein phone lekar** (user ke saath, 5 minute). ARCore behtar nikle tabhi Auto.
-4. **Tang jagah mein aage-peeche** (doorway, `pocket`, BO motor bhi): kabhi 20 s se zyada lagta hai. Cheezon se doori badhana (abhi kabhi 3–8 cm). Dabbe/deewar ka door wala kinara camera ko nahi dikhta, wahin halka chhuna hota hai; kinare ki pehchan ek baar aazmayi, kaam ki nahi thi. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
+4. **Tang jagah mein aage-peeche** (doorway, `pocket`, BO motor ke saath `pillars`): kabhi 20 s se zyada lagta hai. Cheezon se doori badhana (abhi kabhi 3–8 cm). Dabbe/deewar ka door wala kinara camera ko nahi dikhta, wahin halka chhuna hota hai; kinare ki pehchan ek baar aazmayi, kaam ki nahi thi. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
 5. **Baaki dimaag Rust mein: ROKA GAYA** (user, 2026-12-23). Kharcha zyada, fayda kam (faisla-engine app CPU ka 1.9 %). User ke kahe bina shuru mat karo. Adhoora kaam local branches `worktree-agent-aef3041b9d6f06ffe` aur `worktree-agent-af252df8df9f3a7ce` mein, push nahi. "Gaadi ka prakaar" alag rakhna hai.
 6. Screen Kotlin mein hi. Poori Rust screen baad mein alag se aazma sakte hain.
 
