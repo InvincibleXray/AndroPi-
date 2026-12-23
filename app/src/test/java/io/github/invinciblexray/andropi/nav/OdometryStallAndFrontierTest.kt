@@ -410,7 +410,7 @@ class OdometryStallAndFrontierTest {
             }
         }
         val free = firstTurn(emptyList())
-        val blocked = firstTurn(listOf(0.25f to 0f))
+        val blocked = firstTurn(listOf(0.32f to 0f)) // nearer than that a corner would touch it in the turn
         assertTrue("goes on to the sides at once: $blocked, else $free", blocked <= free)
         val controller = io.github.invinciblexray.andropi.nav.control.DifferentialDriveController()
         val box = listOf(0.25f to 0f)

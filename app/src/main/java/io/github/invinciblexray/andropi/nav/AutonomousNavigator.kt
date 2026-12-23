@@ -8,6 +8,7 @@ import io.github.invinciblexray.andropi.nav.arbiter.CommandArbiter
 import io.github.invinciblexray.andropi.nav.avoidance.AvoidanceAction
 import io.github.invinciblexray.andropi.nav.avoidance.LocalObstacleAvoidance
 import io.github.invinciblexray.andropi.nav.control.BlindStarts
+import io.github.invinciblexray.andropi.nav.control.BackingOff
 import io.github.invinciblexray.andropi.nav.control.RefusedWays
 import io.github.invinciblexray.andropi.nav.control.DifferentialDriveController
 import io.github.invinciblexray.andropi.nav.control.MotorStartLearner
@@ -60,6 +61,7 @@ class AutonomousNavigator(
     private val steer = SteerInSteps()
     private val blindStarts = BlindStarts()
     private val refusedWays = RefusedWays()
+    private val backingOff = BackingOff()
     /** When the vision last called the way ahead free. */
     private var wayOpenMs = 0L
 
@@ -133,6 +135,8 @@ class AutonomousNavigator(
         ways.reset()
         blindStarts.reset()
         refusedWays.reset()
+        backingOff.reset()
+        noRoomClosedMs = null
         wayOpenMs = 0L
         steer.reset()
         // A manual stop from before must not hold the rover for ever. A button held right now goes on.
@@ -191,6 +195,13 @@ class AutonomousNavigator(
     private var lookX = 0f
     private var lookY = 0f
     private var lookGoal: LocalGoal? = null
+    /** One of the looks was not possible here for want of room to turn. */
+    private var lookHadNoRoom = false
+    private val noWayReason get() = if (lookHadNoRoom) NavigationSafetyGate.NO_ROOM_TO_TURN else SEEN_NO_WAY
+    /** When a direction was last closed for want of room to turn into it; not for ever. */
+    private var noRoomClosedMs: Long? = null
+    /** Where the last turn on the spot wanted to face. */
+    private var spotTurnHeading: Float? = null
     private val lookedEverywhere: Boolean get() = lookIndex >= LOOK_OFFSETS_DEG.size
 
     private fun isLookingAside(worldModel: NavigationWorldModel, goal: LocalGoal): Boolean =
@@ -210,6 +221,7 @@ class AutonomousNavigator(
             lookY = pose.yM
             lookIndex = 0
             lookTurning = false
+            lookHadNoRoom = false
             lookWaitStartMs = null
         }
         val goalBearingDeg = Math.toDegrees(kotlin.math.atan2((goal.targetY - pose.yM).toDouble(), (goal.targetX - pose.xM).toDouble()))
@@ -256,6 +268,7 @@ class AutonomousNavigator(
     }
 
     private fun turnOnTheSpot(headingRad: Float, worldModel: NavigationWorldModel, nowMs: Long): MotionCommand {
+        spotTurnHeading = headingRad
         val error = Math.IEEEremainder(headingRad - Math.toRadians(worldModel.pose.yawDeg.toDouble()), 2 * Math.PI)
         return MotionCommand(
             angularVelocityRadS = if (error > 0) LOOK_TURN_RAD_S else -LOOK_TURN_RAD_S,
@@ -536,7 +549,7 @@ class AutonomousNavigator(
                         NavigationState.STOPPING,
                         when {
                             look != null -> LOOKING_AROUND
-                            isWaiting && lookedEverywhere -> SEEN_NO_WAY
+                            isWaiting && lookedEverywhere -> noWayReason
                             isWaiting || reason == GOAL_BLOCKED || reason == WAY_BLOCKED -> reason
                             else -> "NO_PATH: $reason"
                         },
@@ -551,7 +564,7 @@ class AutonomousNavigator(
                     stateMachine.transition(
                         NavigationState.STOPPING,
                         if (look != null) LOOKING_AROUND
-                        else if (lookedEverywhere) SEEN_NO_WAY
+                        else if (lookedEverywhere) noWayReason
                         else "$WAITING_FOR_PERCEPTION: at nearest known-free cell, goal still behind unknown space",
                         nowMs,
                     )
@@ -618,11 +631,15 @@ class AutonomousNavigator(
                     }
                     val wayAheadClosed = (avoidanceAction as? AvoidanceAction.Stop)?.turnAllowed == true
                     val isSettled = worldModel.isStandingAllowance || !worldModel.isWayAheadUnmeasured
-                    if (!wayAheadClosed) lookWaitStartMs = null
                     // Something measured stands ahead: slowly past it, on places seen free, instead of
                     // standing until the whole way straight ahead is free.
                     if (wayAheadClosed && worldModel.isKnownThingAhead && !isRefused) effectiveSpeedLimit = FRONTIER_CREEP_SPEED_MPS
-                    val drive = if (activeOrReplannedPath != null && !activeOrReplannedPath.isEmpty && effectiveSpeedLimit > 0.0f) {
+                    if (noRoomClosedMs?.let { nowMs - it !in 0..RefusedWays.CLOSED_MS } == true) {
+                        ways.reopen()
+                        noRoomClosedMs = null
+                    }
+                    val mayDrive = activeOrReplannedPath != null && !activeOrReplannedPath.isEmpty && effectiveSpeedLimit > 0.0f
+                    val drive = if (activeOrReplannedPath != null && mayDrive) {
                         // The path is checked and keeps clear of everything; only past something close it takes a look at every curve.
                         if (wayAheadClosed || ways.isGoingAround(worldModel.pose)) driveAlong(activeOrReplannedPath, worldModel, currentGoal, effectiveSpeedLimit, nowMs)
                         else controller.computeMotion(
@@ -634,6 +651,7 @@ class AutonomousNavigator(
                         isMeasuredFree = isOpen && !worldModel.isStandingAllowance,
                     )
                     if (drive != null) {
+                        if (!wayAheadClosed) lookWaitStartMs = null
                         if (wayAheadClosed && drive.linearVelocityMps > 0f) {
                             lookWaitStartMs = null
                             stateMachine.transition(NavigationState.AVOIDING, PASSING, nowMs)
@@ -648,18 +666,50 @@ class AutonomousNavigator(
                         } else null
                         if (turn != null) {
                             lookWaitStartMs = null
-                        } else if (wayAheadClosed) {
+                        } else if (wayAheadClosed || mayDrive) {
                             // Already facing the path and yet not free, with nothing in the map to go around:
                             // standing here would never show more. Look to the sides.
                             turn = lookAround(worldModel, currentGoal, nowMs)
                             if (turn != null) stateMachine.transition(NavigationState.STOPPING, LOOKING_AROUND, nowMs)
-                            else if (lookedEverywhere) stateMachine.transition(NavigationState.STOPPING, SEEN_NO_WAY, nowMs)
+                            else if (lookedEverywhere) stateMachine.transition(NavigationState.STOPPING, noWayReason, nowMs)
+                        } else {
+                            lookWaitStartMs = null
                         }
                         autonomousProposed = turn ?: MotionCommand.STOP.copy(
                             source = if (isWaiting) WAITING_FOR_PERCEPTION else "STOPPED_${stateMachine.currentState}",
                         )
                     }
                 }
+            }
+            // The path follower turns on the spot too, without a heading of its own.
+            if (autonomousProposed.source != "TURN_TO_PATH") {
+                spotTurnHeading = Math.toRadians(worldModel.pose.yawDeg.toDouble()).toFloat() + kotlin.math.sign(autonomousProposed.angularVelocityRadS) * NO_ROOM_TURN_RAD
+            }
+            autonomousProposed = backingOff.check(autonomousProposed, worldModel, nowMs)
+            when (backingOff.doing) {
+                BackingOff.Doing.SETTLING -> stateMachine.transition(NavigationState.AVOIDING, BACKING_OFF, nowMs)
+                BackingOff.Doing.GOING_BACK -> {
+                    refusedWays.wentBack(worldModel.pose)
+                    ways.wentBack(worldModel.pose)
+                    stateMachine.transition(NavigationState.AVOIDING, BACKING_OFF, nowMs)
+                }
+                BackingOff.Doing.GOING_ON -> stateMachine.transition(NavigationState.AVOIDING, GOING_ON, nowMs)
+                BackingOff.Doing.NO_ROOM -> {
+                    stateMachine.transition(NavigationState.STOPPING, NavigationSafetyGate.NO_ROOM_TO_TURN, nowMs)
+                    if (backingOff.needsOtherWay(nowMs)) {
+                        if (lookTurning) {
+                            // This look cannot be had from here: go on with the next one.
+                            lookTurning = false
+                            lookHadNoRoom = true
+                            lookIndex++
+                            lookWaitStartMs = nowMs
+                        } else {
+                            spotTurnHeading?.let { ways.close(it, worldModel.pose) }
+                            noRoomClosedMs = nowMs
+                        }
+                    }
+                }
+                BackingOff.Doing.NOTHING -> Unit
             }
         } else if (currentGoal == null && stateMachine.currentState == NavigationState.READY) {
             stateMachine.transition(NavigationState.IDLE, "No active goal", nowMs)
@@ -693,7 +743,10 @@ class AutonomousNavigator(
             nowMs = nowMs,
         )
         _lastSafetyVerdict.value = verdict
-        refusedWays.note(worldModel.pose, NavigationSafetyGate.TOO_CLOSE_BESIDE in verdict.reasons, nowMs)
+        // Also a curve whose speed something else took, and for whose turn there is no room.
+        val isRefused = NavigationSafetyGate.TOO_CLOSE_BESIDE in verdict.reasons ||
+            arbitrated.command.linearVelocityMps > 0f && NavigationSafetyGate.NO_ROOM_TO_TURN in verdict.reasons
+        if (backingOff.doing == BackingOff.Doing.NOTHING) refusedWays.note(worldModel.pose, isRefused, nowMs)
 
         // 5. Transmit Safe Command to ESP32 (only if transport is connected)
         var sentOk = false
@@ -802,6 +855,10 @@ class AutonomousNavigator(
         /** At creep speed 7 cm; the way ahead had been seen free for half a metre. */
         const val WAY_OPEN_MS = 400L
         const val PASSING = "Slowly past something close"
+        const val BACKING_OFF = "Slowly back a little, to have room to turn"
+        const val GOING_ON = "Slowly on a little, to have room to turn"
+        /** 30 degrees: a turn is checked so far ahead. */
+        private const val NO_ROOM_TURN_RAD = 0.52f
         const val LOOKING_AROUND = "Turning on the spot to see more of the way to the goal"
         const val LOOK_WAIT_MS = 1_000L
         /** Nothing within this distance of the middle of the rover, or there is nothing else to see. */

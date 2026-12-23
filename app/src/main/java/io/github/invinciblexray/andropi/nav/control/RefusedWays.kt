@@ -35,6 +35,12 @@ class RefusedWays {
         return closed.any { differenceDeg(it.yawDeg, pose.yawDeg) <= SAME_HEADING_DEG }
     }
 
+    /** It only goes back to have room for turning: that is no new place, and the way stays closed. */
+    fun wentBack(pose: LocalPose) {
+        placeX = pose.xM
+        placeY = pose.yM
+    }
+
     /** What became of this tick's command. */
     fun note(pose: LocalPose, isRefused: Boolean, nowMs: Long) {
         val since = sinceMs

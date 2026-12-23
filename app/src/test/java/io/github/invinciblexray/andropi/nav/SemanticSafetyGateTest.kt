@@ -50,7 +50,9 @@ class SemanticSafetyGateTest {
 
     private fun model(vararg objects: WorldObject) = NavigationWorldModel(
         pose = LocalPose.ORIGIN.copy(trackingState = TrackingQuality.TRACKING),
-        spatialMap = LocalSpatialMap(),
+        spatialMap = LocalSpatialMap().apply {
+            for (gx in 0 until gridWidth) for (gy in 0 until gridHeight) updateCell(gx, gy, io.github.invinciblexray.andropi.mapping.MapCellState.FREE, 0.9f, 1L)
+        },
         geometryTrust = io.github.invinciblexray.andropi.vision.GeometryTrustLevel.TRUSTED,
         timestampMs = now,
         semanticObjects = objects.toList(),

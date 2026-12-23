@@ -92,6 +92,26 @@ class WayChooser {
         return best
     }
 
+    /** There is no room to turn into [headingRad] here. */
+    fun close(headingRad: Float, pose: LocalPose) {
+        if (!isSamePlace(pose)) {
+            closed.clear()
+            placeX = pose.xM
+            placeY = pose.yM
+        }
+        lastHeading = null
+        if (closed.none { abs(turn(it, headingRad)) < CLOSED_WITHIN_RAD / 2 }) closed.add(headingRad)
+    }
+
+    /** Every direction may be tried again: what stood there may be gone from the map by now. */
+    fun reopen() = closed.clear()
+
+    /** It only goes back to have room for turning: what is closed stays closed. */
+    fun wentBack(pose: LocalPose) {
+        placeX = pose.xM
+        placeY = pose.yM
+    }
+
     /** The straight way was closed here a moment ago: following the path would turn the rover back to it. */
     fun isGoingAround(pose: LocalPose): Boolean = closed.isNotEmpty() && isSamePlace(pose)
 

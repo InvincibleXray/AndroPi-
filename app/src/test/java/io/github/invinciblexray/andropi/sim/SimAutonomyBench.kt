@@ -306,6 +306,7 @@ class SimAutonomyBench {
                 when (name) {
                     "still" -> drive(rig, 40, 0f, 0f)
                     "forward" -> drive(rig, 35, 0.25f, 0f)
+                    "back" -> drive(rig, 35, -0.12f, 0f)
                     "turn" -> drive(rig, 40, 0f, 0.6f)
                     "arc" -> drive(rig, 40, 0.2f, 0.4f)
                     "goal" -> goal(rig, 1.5f, 0f)
@@ -543,6 +544,8 @@ class SimAutonomyBench {
         // Distance driven but not counted by the app, by what the app thought it saw.
         val lost = HashMap<String, Double>()
         var besideStops = 0
+        var backTicks = 0
+        var noRoomTicks = 0
         var before = start
         var appBefore = origin
         while (rig.navigator.activeGoal.value != null && i < limit) {
@@ -553,6 +556,9 @@ class SimAutonomyBench {
             lost.merge("${rig.geo?.motionState}/${if (rig.pipeline.lastMeasuredForwardSpeedMps == null) "unmeasured" else "measured"}", short, Double::plus)
             before = now; appBefore = app
             if (rig.navigator.lastSafetyVerdict.value?.reasons?.contains(NavigationSafetyGate.TOO_CLOSE_BESIDE) == true) besideStops++
+            rig.navigator.stateMachine.snapshot.value.reason.let {
+                if (it == AutonomousNavigator.BACKING_OFF) backTicks++ else if (it == NavigationSafetyGate.NO_ROOM_TO_TURN) noRoomTicks++
+            }
             if (now.collided) hits++
             nearest = minOf(nearest, gap(now))
             val moves = abs(now.json["v"]!!.jsonPrimitive.double) > 0.02 || abs(now.json["w"]!!.jsonPrimitive.double) > 0.1
@@ -575,7 +581,7 @@ class SimAutonomyBench {
         repeat(8) { rig.tick() }
         say("end ${line(rig, start, i + 8)}")
         summary(rig, start, origin.xM, origin.yM, origin.yawDeg)
-        say("lost distance: ${lost.entries.sortedByDescending { it.value }.joinToString { "${it.key} ${f(it.value)}" }}; ticks held beside something: $besideStops")
+        say("lost distance: ${lost.entries.sortedByDescending { it.value }.joinToString { "${it.key} ${f(it.value)}" }}; ticks held beside something: $besideStops, going back: $backTicks, no room to turn: $noRoomTicks")
         val end = rig.truth()
         val c = cos(start.theta); val s = sin(start.theta)
         val miss = hypot(end.x - (start.x + x * c - y * s), end.y - (start.y + x * s + y * c))

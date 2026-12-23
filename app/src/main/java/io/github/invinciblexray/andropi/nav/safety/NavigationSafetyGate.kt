@@ -228,10 +228,28 @@ class NavigationSafetyGate(
             gateReasons.add(TOO_CLOSE_BESIDE)
         }
 
+        // 7c. Backwards only over floor seen free: no sensor looks there. The operator decides in Manual.
+        var safeAngular = proposed.angularVelocityRadS
+        if (!proposed.source.contains("MANUAL", ignoreCase = true)) {
+            if (safeLinear < 0f && !BodyRoom.isBackFree(worldModel)) {
+                safeLinear = 0f
+                action = SafetyGateAction.STOP
+                gateReasons.add(NOT_FREE_BEHIND)
+            }
+            // 7d. What is left is a turn on the spot, also when 7b took the speed out of a curve.
+            if (safeAngular != 0f && kotlin.math.abs(safeLinear) < SPOT_MPS && BodyRoom.turnTouches(safeAngular, worldModel)) {
+                safeLinear = 0f
+                safeAngular = 0f
+                action = SafetyGateAction.STOP
+                gateReasons.add(NO_ROOM_TO_TURN)
+            }
+        }
+
         // 8. Nominal clear / clamped result
         return SafetyGateVerdict(
             safeCommand = proposed.copy(
                 linearVelocityMps = safeLinear,
+                angularVelocityRadS = safeAngular,
                 timestampNs = nowMs * 1_000_000L,
             ),
             action = action,
@@ -263,6 +281,10 @@ class NavigationSafetyGate(
 
     companion object {
         const val TOO_CLOSE_BESIDE = "Too close to something beside the rover"
+        const val NO_ROOM_TO_TURN = "No room to turn on the spot beside something"
+        const val NOT_FREE_BEHIND = "Behind the rover is not known to be free"
+        /** Below this forward speed the firmware turns on the spot. */
+        private const val SPOT_MPS = 0.05f
         private const val LOOK_AHEAD_S = 0.6f
         private const val LOOK_AHEAD_STEPS = 4
     }

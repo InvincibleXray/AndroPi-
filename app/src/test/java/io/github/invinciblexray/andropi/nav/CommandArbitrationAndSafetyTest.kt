@@ -236,10 +236,10 @@ class CommandArbitrationAndSafetyTest {
     }
 
     @Test
-    fun aCurveTowardsSomethingBeside_turnsOnTheSpotInstead() {
+    fun aCurveTowardsSomethingBeside_isStopped_andDoesNotBecomeATurnIntoIt() {
         val safe = vetBeside(0.10f to 0.23f, v = 0.18f, w = 0.8f)
         assertEquals(0f, safe.linearVelocityMps, 0f)
-        assertEquals(0.8f, safe.angularVelocityRadS, 0f)
+        assertEquals("a corner would reach it", 0f, safe.angularVelocityRadS, 0f)
     }
 
     @Test
@@ -268,6 +268,9 @@ class CommandArbitrationAndSafetyTest {
     @Test
     fun manualDrivingAndReversing_areNotTouchedByTheSideCheck() {
         assertEquals(0.18f, vetBeside(0.10f to 0.20f, v = 0.18f, w = 0.8f, source = "OPERATOR_MANUAL").linearVelocityMps, 0f)
+        assertEquals(-0.18f, vetBeside(0.10f to 0.20f, v = -0.18f, w = 0f, source = "OPERATOR_MANUAL").linearVelocityMps, 0f)
+        assertEquals("by itself never back into the unknown", 0f, vetBeside(0.10f to 0.20f, v = -0.18f, w = 0f).linearVelocityMps, 0f)
+        for (gx in 0 until emptyMap.gridWidth) for (gy in 0 until emptyMap.gridHeight) emptyMap.updateCell(gx, gy, io.github.invinciblexray.andropi.mapping.MapCellState.FREE, 0.9f, 1L)
         assertEquals(-0.18f, vetBeside(0.10f to 0.20f, v = -0.18f, w = 0f).linearVelocityMps, 0f)
     }
 }

@@ -1,0 +1,101 @@
+package io.github.invinciblexray.andropi.nav.safety
+
+import io.github.invinciblexray.andropi.core.model.RoverSize
+import io.github.invinciblexray.andropi.mapping.LocalSpatialMap
+import io.github.invinciblexray.andropi.mapping.MapCellState
+import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.sin
+
+/**
+ * Whether the outline of the rover, a rectangle, has room for a motion among everything it remembers.
+ * Beside a thing it may stand nearer than its corners reach when it turns on the spot (measured: 4 mm
+ * were left), and the camera sees nothing behind it.
+ */
+object BodyRoom {
+    /** The next step of a turn on the spot, with what it swings on after the command. */
+    private const val TURN_AHEAD_DEG = 30
+    private const val TURN_STEP_DEG = 5
+    private const val BACK_STEP_M = 0.02f
+    /** So far back there must be room before the rover moves backwards at all. */
+    const val BACK_AHEAD_M = 0.06f
+    /** Nearer than before by more than this counts as nearer. */
+    private const val NEARER_M = 0.002f
+
+    /** True when turning on the spot to the side of [w] brings a corner too near to a remembered thing. */
+    fun turnTouches(w: Float, world: NavigationWorldModel, marginM: Float = RoverSize.PLACE_ERROR_M): Boolean {
+        if (w == 0f) return false
+        val near = near(world, marginM)
+        if (near.isEmpty()) return false
+        val yaw = Math.toRadians(world.pose.yawDeg.toDouble()).toFloat()
+        val side = if (w > 0) 1 else -1
+        return (TURN_STEP_DEG..TURN_AHEAD_DEG step TURN_STEP_DEG).any { deg ->
+            comesNearer(near, world, world.pose.xM, world.pose.yM, yaw + side * Math.toRadians(deg.toDouble()).toFloat(), yaw, marginM)
+        }
+    }
+
+    /**
+     * True when straight back, [BACK_AHEAD_M] far, everything under the rover was seen free and it comes
+     * nearer to nothing it remembers. Unknown is not free.
+     */
+    fun isBackFree(world: NavigationWorldModel, marginM: Float = RoverSize.PLACE_ERROR_M): Boolean = isStraightFree(world, -1, marginM)
+
+    /** The same straight ahead. */
+    fun isAheadFree(world: NavigationWorldModel, marginM: Float = RoverSize.PLACE_ERROR_M): Boolean = isStraightFree(world, 1, marginM)
+
+    private fun isStraightFree(world: NavigationWorldModel, way: Int, marginM: Float): Boolean {
+        val yaw = Math.toRadians(world.pose.yawDeg.toDouble()).toFloat()
+        val near = near(world, marginM + BACK_AHEAD_M)
+        val halfL = world.roverSize.lengthM / 2
+        val halfW = world.roverSize.widthM / 2
+        // Closer together than a cell of the map is wide, so that none is left out.
+        val probes = ceil(world.roverSize.widthM / (world.spatialMap.resolutionM / 2)).toInt().coerceAtLeast(2)
+        var gone = BACK_STEP_M
+        while (gone <= BACK_AHEAD_M + 0.001f) {
+            val x = world.pose.xM + way * gone * cos(yaw)
+            val y = world.pose.yM + way * gone * sin(yaw)
+            for (i in 0..probes) {
+                val side = -halfW + 2 * halfW * i / probes
+                if (!isFree(x + way * halfL * cos(yaw) - side * sin(yaw), y + way * halfL * sin(yaw) + side * cos(yaw), world.spatialMap)) return false
+            }
+            if (comesNearer(near, world, x, y, yaw, yaw, marginM)) return false
+            gone += BACK_STEP_M
+        }
+        return true
+    }
+
+    private fun near(world: NavigationWorldModel, extraM: Float): List<Pair<Float, Float>> {
+        val reach = hypot(world.roverSize.widthM, world.roverSize.lengthM) / 2 + extraM
+        return world.spatialMap.solidPoints.filter { (x, y) -> hypot(x - world.pose.xM, y - world.pose.yM) < reach }
+    }
+
+    /** What is too near already does not hold the rover fast: it only must not get nearer still. */
+    private fun comesNearer(
+        near: List<Pair<Float, Float>>, world: NavigationWorldModel, x: Float, y: Float, yaw: Float, yawNow: Float, marginM: Float,
+    ): Boolean = near.any { (px, py) ->
+        val now = gap(px, py, world.pose.xM, world.pose.yM, yawNow, world.roverSize)
+        val then = gap(px, py, x, y, yaw, world.roverSize)
+        // Under its middle nothing can stand, the rover is there itself. Nearer to the edge the size may be guessed.
+        val isUnderIt = now < -RoverSize.PLACE_ERROR_M && hypot(px - world.pose.xM, py - world.pose.yM) < minOf(world.roverSize.widthM, world.roverSize.lengthM) / 2
+        !isUnderIt && then < marginM && then < now - NEARER_M
+    }
+
+    /** From the outline of a rover at ([x], [y]) to a point; negative inside. */
+    internal fun gap(px: Float, py: Float, x: Float, y: Float, yaw: Float, size: RoverSize): Float {
+        val dx = px - x
+        val dy = py - y
+        val ahead = abs(dx * cos(yaw) + dy * sin(yaw)) - size.lengthM / 2
+        val aside = abs(-dx * sin(yaw) + dy * cos(yaw)) - size.widthM / 2
+        return if (ahead > 0 || aside > 0) hypot(max(ahead, 0f), max(aside, 0f)) else max(ahead, aside)
+    }
+
+    private fun isFree(x: Float, y: Float, map: LocalSpatialMap): Boolean {
+        val gx = Math.round(x / map.resolutionM) + map.gridWidth / 2
+        val gy = Math.round(y / map.resolutionM) + map.gridHeight / 2
+        return gx in 0 until map.gridWidth && gy in 0 until map.gridHeight && map.cells[gx][gy].state == MapCellState.FREE
+    }
+}

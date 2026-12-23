@@ -41,7 +41,7 @@ class RoverSafetyInputsTest {
     ): SafetyGateVerdict {
         val i = RoverSafetyInputs.select(simulator, hasGoal, badWorld, tiltedPhone, 0.02f, rover)
         val state = SafetyController(MockTransport()).evaluate(rover, i.phone, i.visibilityScore, connected, now)
-        return NavigationSafetyGate().vetCommand(MotionCommand(linearVelocityMps = v), i.worldModel, state, connected, now)
+        return NavigationSafetyGate().vetCommand(MotionCommand(linearVelocityMps = v, source = if (hasGoal) "AUTONOMOUS_NAV" else "OPERATOR_MANUAL"), i.worldModel, state, connected, now)
     }
 
     @Test

@@ -1,0 +1,187 @@
+package io.github.invinciblexray.andropi.nav.safety
+
+import io.github.invinciblexray.andropi.core.model.MotionCommand
+import io.github.invinciblexray.andropi.core.model.RoverSize
+import io.github.invinciblexray.andropi.core.model.SafetyState
+import io.github.invinciblexray.andropi.localization.LocalPose
+import io.github.invinciblexray.andropi.localization.TrackingQuality
+import io.github.invinciblexray.andropi.mapping.LocalSpatialMap
+import io.github.invinciblexray.andropi.mapping.MapCellState
+import io.github.invinciblexray.andropi.nav.control.BackingOff
+import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
+import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BodyRoomTest {
+    private val now = System.currentTimeMillis()
+    private val size = RoverSize(widthM = 0.16f, lengthM = 0.22f)
+
+    private fun world(vararg things: Pair<Float, Float>, free: Boolean = true, x: Float = 0f, yawDeg: Float = 0f, atMs: Long = now) = NavigationWorldModel(
+        LocalPose(xM = x, yawDeg = yawDeg, trackingState = TrackingQuality.TRACKING),
+        LocalSpatialMap().apply {
+            if (free) for (gx in 10..58) for (gy in 10..50) updateCell(gx, gy, MapCellState.FREE, 0.9f, 1L)
+            obstaclePoints = things.toList()
+        },
+        geometryTrust = GeometryTrustLevel.TRUSTED, roverSize = size, timestampMs = atMs,
+    )
+
+    private fun vet(c: MotionCommand, w: NavigationWorldModel) =
+        NavigationSafetyGate().vetCommand(c, w, SafetyState.NOMINAL.copy(evaluatedAtMs = now, telemetryTimestampMs = now), true, now)
+
+    private fun auto(v: Float, w: Float) = MotionCommand(linearVelocityMps = v, angularVelocityRadS = w, source = "AUTONOMOUS_NAV")
+
+    /** Where the box stood in the recorded drive that touched it. */
+    private val beside = Pair(0.074f, 0.126f)
+
+    @Test
+    fun gap_isMeasuredFromTheRectangle() {
+        assertEquals(0.04f, BodyRoom.gap(0f, 0.12f, 0f, 0f, 0f, size), 1e-4f)
+        assertEquals(0.05f, BodyRoom.gap(0.14f, 0.12f, 0f, 0f, 0f, size), 1e-4f)
+        assertTrue(BodyRoom.gap(0.05f, 0f, 0f, 0f, 0f, size) < 0f)
+        assertEquals("turned by a quarter", 0.01f, BodyRoom.gap(0f, 0.12f, 0f, 0f, Math.PI.toFloat() / 2, size), 1e-4f)
+    }
+
+    @Test
+    fun turningACornerIntoAThing_isRefused_turningAwayAndDrivingOnAreNot() {
+        assertTrue(BodyRoom.turnTouches(0.6f, world(beside)))
+        val into = vet(auto(0f, 0.6f), world(beside))
+        assertEquals(0f, into.safeCommand.angularVelocityRadS)
+        assertTrue(NavigationSafetyGate.NO_ROOM_TO_TURN in into.reasons)
+
+        assertEquals(0.6f, vet(auto(0f, 0.6f), world()).safeCommand.angularVelocityRadS)
+        assertEquals("nothing near", 0.6f, vet(auto(0f, 0.6f), world(Pair(0.3f, 0.2f))).safeCommand.angularVelocityRadS)
+        assertEquals("ahead of the corner: turning away", -0.6f, vet(auto(0f, -0.6f), world(Pair(0.10f, 0.115f))).safeCommand.angularVelocityRadS)
+        assertEquals("straight past it", 0.12f, vet(auto(0.12f, 0f), world(Pair(-0.05f, 0.12f))).safeCommand.linearVelocityMps)
+    }
+
+    /** A curve that the gate stops must not go on as a turn on the spot beside the thing. */
+    @Test
+    fun aCurveThatIsStopped_doesNotBecomeATurnIntoTheThing() {
+        val v = vet(auto(0.2f, 1.5f), world(beside))
+        assertEquals(0f, v.safeCommand.linearVelocityMps)
+        assertEquals(0f, v.safeCommand.angularVelocityRadS)
+    }
+
+    @Test
+    fun backwards_onlyOverFloorSeenFree_andNotIntoAThing() {
+        assertEquals(-0.12f, vet(auto(-0.12f, 0f), world()).safeCommand.linearVelocityMps)
+        assertEquals("unknown", 0f, vet(auto(-0.12f, 0f), world(free = false)).safeCommand.linearVelocityMps)
+        assertEquals("a thing behind", 0f, vet(auto(-0.12f, 0f), world(Pair(-0.17f, 0f))).safeCommand.linearVelocityMps)
+        val manual = MotionCommand(linearVelocityMps = -0.2f, source = "OPERATOR_MANUAL")
+        assertEquals("the operator sees more", -0.2f, vet(manual, world(free = false)).safeCommand.linearVelocityMps)
+    }
+
+    @Test
+    fun goesBackUntilThereIsRoom_thenTurns() {
+        val backing = BackingOff()
+        var x = 0f
+        var t = now
+        var turned = false
+        for (i in 0 until 40) {
+            t += 100
+            val c = backing.check(auto(0f, 0.6f), world(Pair(0.09f, 0.115f), x = x, atMs = t), t)
+            if (c.angularVelocityRadS != 0f) { turned = true; break }
+            assertTrue("only back", c.linearVelocityMps < 0f)
+            x += c.linearVelocityMps * 0.1f
+        }
+        assertTrue("turned after going back ${-x} m", turned)
+        assertTrue("went back ${-x} m", -x in 0.03f..BackingOff.MAX_BACK_M + 0.02f)
+    }
+
+    @Test
+    fun neverToAndFroWithoutEnd_andNotBackIntoTheUnknown() {
+        val blocked = BackingOff().check(auto(0f, 0.6f), world(beside, free = false), now)
+        assertEquals(0f, blocked.linearVelocityMps)
+        assertEquals(0f, blocked.angularVelocityRadS)
+
+        val backing = BackingOff()
+        var t = now
+        var backTicks = 0
+        // The camera sees no motion: wheels that slip, or a floor without a pattern.
+        repeat(600) { t += 100; if (backing.check(auto(0f, 0.6f), world(beside, atMs = t), t).linearVelocityMps < 0f) backTicks++ }
+        assertTrue("$backTicks ticks blind", backTicks in 3..9)
+    }
+
+    /** Along a wall no place is better than the one before. */
+    @Test
+    fun alongAWall_notFurtherBackThanTheLimit_inAll() {
+        val wall = (-20..20).map { Pair(it * 0.05f, 0.115f) }.toTypedArray()
+        val backing = BackingOff()
+        var x = 0f
+        var t = now
+        var backM = 0f
+        var onM = 0f
+        repeat(600) { i ->
+            t += 100
+            // Now and then a picture is missing and it wants to stand.
+            val c = backing.check(if (i % 15 == 7) MotionCommand.STOP else auto(0f, 0.6f), world(*wall, x = x, atMs = t), t)
+            x += c.linearVelocityMps * 0.1f
+            if (c.linearVelocityMps < 0f) backM -= c.linearVelocityMps * 0.1f else onM += c.linearVelocityMps * 0.1f
+        }
+        assertTrue("went back $backM m", backM in 0.03f..BackingOff.MAX_BACK_M + 0.02f)
+        assertTrue("then on $onM m, once", onM in 0.03f..BackingOff.MAX_ON_M + 0.02f)
+    }
+
+    /** Recorded: beside points that were not there, nothing known behind, half a metre free ahead. It stood for ever. */
+    @Test
+    fun noRoomBehind_goesOnAhead_untilItCanTurn_butNotIntoTheUnknownOrAThing() {
+        fun w(x: Float, t: Long, vararg more: Pair<Float, Float>, unknownFromM: Float = 9f) = world(beside, *more, x = x, atMs = t).apply {
+            for (cell in spatialMap.cells.flatten()) if (cell.mapXM < -0.08f || cell.mapXM > unknownFromM) cell.state = MapCellState.UNCERTAIN
+        }
+        val backing = BackingOff()
+        var x = 0f
+        var t = now
+        var turned = false
+        for (i in 0 until 60) {
+            t += 100
+            val c = backing.check(auto(0f, 0.6f), w(x, t), t)
+            if (c.angularVelocityRadS != 0f) { turned = true; break }
+            assertTrue("only ahead", c.linearVelocityMps > 0f)
+            assertEquals(BackingOff.Doing.GOING_ON, backing.doing)
+            x += c.linearVelocityMps * 0.1f
+        }
+        assertTrue("turned after $x m", turned && x in 0.05f..BackingOff.MAX_ON_M + 0.02f)
+
+        assertEquals("unknown ahead", 0f, BackingOff().check(auto(0f, 0.6f), w(0f, now, unknownFromM = 0.12f), now).linearVelocityMps)
+        assertEquals("a thing ahead", 0f, BackingOff().check(auto(0f, 0.6f), w(0f, now, Pair(0.17f, 0f)), now).linearVelocityMps)
+    }
+
+    @Test
+    fun standsFirst_whenItWasTurningAMomentAgo() {
+        val backing = BackingOff()
+        backing.check(auto(0f, 0.6f), world(), now)
+        assertEquals(0f, backing.check(auto(0f, 0.6f), world(beside, atMs = now + 100), now + 100).linearVelocityMps)
+        assertEquals(BackingOff.Doing.SETTLING, backing.doing)
+        assertTrue(backing.check(auto(0f, 0.6f), world(beside, atMs = now + 500), now + 500).linearVelocityMps < 0f)
+    }
+
+    /** A cell nobody has seen, between two that are free. */
+    @Test
+    fun oneUnknownCellBehind_isEnoughToStay() {
+        for (left in listOf(-0.1f, 0f, 0.1f)) {
+            val w = world().copy(roverSize = RoverSize())
+            assertTrue(BodyRoom.isBackFree(w))
+            for (cell in w.spatialMap.cells.flatten()) {
+                if (kotlin.math.abs(cell.mapYM - left) < 0.01f && cell.mapXM < -0.2f) cell.state = MapCellState.UNCERTAIN
+            }
+            assertFalse("unknown at $left", BodyRoom.isBackFree(w))
+        }
+    }
+
+    /** A point where the rover itself stands is an error of the map: it must not hold the rover for ever. */
+    @Test
+    fun aPointInsideTheOutline_doesNotForbidTurning_oneAtItsEdgeDoes() {
+        assertFalse(BodyRoom.turnTouches(0.6f, world(Pair(0.045f, 0.02f))))
+        assertTrue("a centimetre of error", BodyRoom.turnTouches(0.6f, world(Pair(0.10f, 0f))))
+    }
+
+    @Test
+    fun otherCommandsPassUnchanged() {
+        val backing = BackingOff()
+        for (c in listOf(auto(0.2f, 0.5f), auto(0f, 0f), MotionCommand.STOP)) assertEquals(c, backing.check(c, world(beside), now))
+        assertFalse(backing.doing == BackingOff.Doing.GOING_BACK)
+    }
+}
