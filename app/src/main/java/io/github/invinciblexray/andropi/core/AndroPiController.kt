@@ -148,7 +148,13 @@ class AndroPiController(private val appContext: Context) {
 
   // Localization & Spatial Mapping
   val localizer = io.github.invinciblexray.andropi.localization.VisualInertialLocalizer()
-  val spatialMapper = io.github.invinciblexray.andropi.mapping.LocalSpatialMapper()
+  val spatialMapper = io.github.invinciblexray.andropi.mapping.LocalSpatialMapper.forHouse()
+
+  /** Floor driven over before, and how far the position has drifted since. */
+  val knownPlaces = io.github.invinciblexray.andropi.localization.KnownPlaces(
+    io.github.invinciblexray.andropi.rust.NativePlaces,
+    java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "AndroPiPlaces").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } },
+  )
 
   // Autonomous Navigation, Safety & Motor Transport
   val usbTransport = io.github.invinciblexray.andropi.esp32.transport.UsbTransport(bridge, scope)
@@ -180,7 +186,7 @@ class AndroPiController(private val appContext: Context) {
   private val motorStart = io.github.invinciblexray.andropi.nav.control.MotorStartLearner(
     NodeSettings.MIN_DRIVE_PWM, NodeSettings.MAX_DRIVE_MIN_PWM,
   )
-  val navigator = io.github.invinciblexray.andropi.nav.AutonomousNavigator(commandSender = commandSender, motorStart = motorStart)
+  val navigator = io.github.invinciblexray.andropi.nav.AutonomousNavigator(commandSender = commandSender, motorStart = motorStart).also { it.places = knownPlaces }
 
   /** Optional rover sensors (firmware auto-detect, protocol 1.2) + phone IMU, for the SENSORS card. */
   val sensorRegistry = io.github.invinciblexray.andropi.robot.sensors.SensorRegistry()
@@ -189,6 +195,7 @@ class AndroPiController(private val appContext: Context) {
   val geometricVisionPipeline = io.github.invinciblexray.andropi.vision.GeometricVisionPipeline(
     localizer = localizer,
     spatialMapper = spatialMapper,
+    places = knownPlaces,
   )
   @Volatile private var latestGeoResult: io.github.invinciblexray.andropi.vision.GeometricVisionResult? = null
   /** Wall-clock time the latest geometric result was produced (0 = never). Used as the world-model age. */
@@ -664,6 +671,7 @@ class AndroPiController(private val appContext: Context) {
     synchronized(visionLock) {
       geometricVisionPipeline.reset()
       localizer.resetOrigin()
+      knownPlaces.clear()
       spatialMapper.clear()
       leaveRoom()
       selfCalibration.distance.clear()
@@ -689,6 +697,7 @@ class AndroPiController(private val appContext: Context) {
     thingMemory.clear()
     synchronized(visionLock) {
       localizer.resetOrigin()
+      knownPlaces.clear()
       spatialMapper.clear()
       leaveRoom()
       if (visionSimulated) simCamera.markOrigin()

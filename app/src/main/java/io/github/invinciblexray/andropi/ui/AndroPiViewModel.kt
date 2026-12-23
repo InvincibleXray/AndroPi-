@@ -207,8 +207,8 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
     _message.value = "Stopped following"
   }
 
-  /** Back to where the map started. */
-  fun returnHome() = setLocalGoal(0f, 0f)
+  /** Back to where the map started, as far as known floor tells where that is by now. */
+  fun returnHome() = controller.knownPlaces.where(0f, 0f, 0).let { (x, y) -> setLocalGoal(x, y) }
 
   fun setLocalGoal(xM: Float, yM: Float) {
     controller.stopFollowing()
