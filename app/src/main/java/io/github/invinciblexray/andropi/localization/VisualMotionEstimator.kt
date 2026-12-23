@@ -237,6 +237,8 @@ class VisualMotionEstimator(
     private val uncalibratedTranslationConfidenceScale: Float = 0.35f,
 ) {
 
+    private val bridge = StepBridge()
+
     /** Watches while driving straight whether the assumed camera tilt fits what the floor does. */
     val tiltLearner = TiltLearner()
 
@@ -276,6 +278,7 @@ class VisualMotionEstimator(
         if (inliers.size < minInliersForMotion || motionState == MotionState.VISUAL_TRACKING_LOST || motionState == MotionState.UNKNOWN) {
             lastGroundPlaneResult = null
             lastMeasuredForwardSpeedMps = null
+            bridge.reset()
             return VisualRelativeMotion(
                 timestampNs = timestampNs,
                 deltaXM = 0f,
@@ -333,10 +336,11 @@ class VisualMotionEstimator(
             // Vision classified the scene as static (no flow): zero displacement is observed,
             // independent of metric scale.
             deltaX = 0f
+            bridge.standing(ground?.forwardDisplacementM ?: 0f, boundedDt)
             transConf = 0.90f
             scaleState = groundScaleState
         } else if (ground != null) {
-            deltaX = ground.forwardDisplacementM
+            deltaX = ground.forwardDisplacementM + bridge.measured(ground.forwardDisplacementM, boundedDt)
             val calibrationFactor = if (ground.isGeometryCalibrated) 1.0f else uncalibratedTranslationConfidenceScale
             val trustFactor = if (geometryTrust == GeometryTrustLevel.TRUSTED) 1.0f else 0.6f
             val directionConflict =
@@ -348,6 +352,7 @@ class VisualMotionEstimator(
         } else {
             // Translation could not be measured: unknown, NOT a nominal crawl.
             deltaX = 0f
+            bridge.notMeasured(boundedDt)
             transConf = 0f
             scaleState = MonocularScaleState.SCALE_UNKNOWN
         }
