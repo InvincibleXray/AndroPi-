@@ -5,14 +5,14 @@
 >
 > **Is file ko ~150 line se bada mat hone do.** Session ke ant mein section 1, 2 aur 6 badlo. Test ka nateeja yahan nahi, `test-results/` ki nayi file mein.
 
-**Last updated:** 2026-12-23 · **By:** Claude Code
+**Last updated:** 2026-12-24 · **By:** Claude Code
 
 ---
 
 ## 1. Abhi kahan hain
 
 - **Robot abhi nahi hai, sirf phone** (Redmi Note 7 Pro, USB). Sab simulator mein, BO motor wala chhota robot maan kar (user, 2026-12-22).
-- **Sabse nayi APK:** `releases/andropi-sim-15/AndroPi-debug.apk`. Purani APK asli robot par mat chalao.
+- **Sabse nayi APK:** `releases/andropi-sim-17/AndroPi-debug.apk` (local, GitHub release nahi). Purani APK asli robot par mat chalao.
 - **Firmware 1.2 abhi compile/flash nahi hua** (user Arduino IDE se karega). Physical gate ek bhi pass nahi.
 
 | Hissa | Haalat |
@@ -22,7 +22,11 @@
 | Cheez ke bagal mein mudna | ✅ simulator |
 | BO motor | ⚠️ 6/7 thande start se, `pocket` mein kabhi atakta hai |
 | Band jagah (`pocket`) | ✅ 4/4 simulator, Redmi 27 s |
-| Patle paaye (4 cm) | ❌ camera ko nahi dikhte, ek takkar |
+| Patle paaye (4 cm) | ⚠️ `chairs` 0/6 takkar; `twoboxes`, `pocket` mein kabhi 1–3 mm chhuna |
+| Bada ghar (10 × 8 m, naksha 20 × 20 m) | ✅ simulator: 48 m, 20/20 stop |
+| Jaani jagah + loop closure (Rust) | ✅ simulator |
+| Seekhna: jhukav, doori, motor start, mudna, gyro | ✅ simulator; asli gyro par nahi |
+| ARCore Off/On | ⚠️ Redmi par chalta hai, tulna baaki |
 | Darje wala E-STOP | ✅ simulator + Redmi |
 | Return home | ✅ simulator + Redmi |
 | Follow me | ⚠️ sirf unit test, asli insaan ke saath nahi |
@@ -34,8 +38,8 @@
 
 1. ~~Mudne se pehle jagah banana~~ ✅ Ho gaya: [`test-results/`](test-results/2026-12-23-back-off-before-turning.md).
 2. ~~360° jaayza~~ ✅, ~~"Goal blocked"~~ ✅ [`test-results/`](test-results/2026-12-23-goal-blocked.md). **Baaki:** BO motor `pocket` mein kabhi ek jagah mudta rehta hai.
-3. **Patle paaye:** kinaron se pehchan (arXiv 1708.04006).
-4. **Rust SLAM:** loop closure aur 3 m se bada naksha. `apex-solver` aazmao; ARCore sirf tulna ke liye. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Kornia SLAM aazmaya, ek camera par nahi chala ([`github-repos`](test-results/2026-12-23-github-repos.md)); loop closure apni odometry ke upar khud likhna hai. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32), aur `dlltool` NDK ke `llvm-dlltool` se.
+3. **ARCore tulna haath mein phone lekar** (user ke saath, 5 minute). ARCore behtar nikle tabhi Auto.
+4. **Tang jagah mein aage-peeche** (doorway, `pocket`, BO motor bhi): kabhi 20 s se zyada lagta hai. Cheezon se doori badhana (abhi kabhi 3–8 cm). Dabbe/deewar ka door wala kinara camera ko nahi dikhta, wahin halka chhuna hota hai; kinare ki pehchan ek baar aazmayi, kaam ki nahi thi. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
 5. **Baaki dimaag Rust mein: ROKA GAYA** (user, 2026-12-23). Kharcha zyada, fayda kam (faisla-engine app CPU ka 1.9 %). User ke kahe bina shuru mat karo. Adhoora kaam local branches `worktree-agent-aef3041b9d6f06ffe` aur `worktree-agent-af252df8df9f3a7ce` mein, push nahi. "Gaadi ka prakaar" alag rakhna hai.
 6. Screen Kotlin mein hi. Poori Rust screen baad mein alag se aazma sakte hain.
 
@@ -85,10 +89,11 @@ Logs: F7 ke baad app se export karke agent ko do.
 
 ## 6. Pichhla session
 
-### 2026-12-23 (f) — Claude Code
-- **"Goal blocked" ki wajahein theek:** simulator ka galat naap, kinare ke jhoothe point, `WayChooser` ko deewarein, BO motor ki shuruaati power. Commits `0defd30` se `8a7169a`.
-- App tests 752, simulator 99, 0 fail. APK sim-15 Redmi par lagi aur jaanchi.
-- Aazmakar hataya: raaste ko cheezon se khiskana; suraksha doori 7.5 cm.
-- Baaki Rust conversion user ne roka. Report: [`reports/RUST_AND_ENGINE_REVIEW_2026-12-23.md`](reports/RUST_AND_ENGINE_REVIEW_2026-12-23.md).
+### 2026-12-24 (raat) — Claude Code + Helium (Antigravity)
+- **User ki raat wali list:** ghar jitna naksha, jaani jagah ki pehchan, loop closure (dono Rust), bada ghar simulator mein, ARCore Off/On, seekhna: mudne ka kadam aur gyro. Sab `main` par.
+- Ek-ek test: [`known-places`](test-results/2026-12-24-known-places.md), [`legs-and-corners`](test-results/2026-12-24-legs-and-corners.md), [`turn-steps`](test-results/2026-12-24-turn-steps.md), [`gyro-learning`](test-results/2026-12-24-gyro-learning.md), [`arcore-off-on`](test-results/2026-12-24-arcore-off-on.md).
+- App tests 835, Rust 15, simulator ke kamre 16, 0 fail.
+- Aazmakar hataya: kinare dhoondhna (`EdgeFinder`: 138 sahi, 396 chhoote, 81 galat), naksha ki aadhi copy.
+- **ARCore Auto nahi bana:** pehle tulna chahiye, uske liye user ka haath aur roshni.
 - Physical: kuch nahi (robot nahi hai).
-- **Next:** patle paaye.
+- **Next:** user ke saath ARCore tulna (tareeka `arcore-off-on` mein), phir section 2.

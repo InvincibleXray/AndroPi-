@@ -396,3 +396,15 @@ User: saare sudhaar + Rust raat bhar mein, test ke saath. Sab local commit, **pu
 - App tests 738, 0 fail. APK sim-14 Redmi par lagi hai.
 - Physical: kuch nahi (robot nahi hai).
 - **Next:** "Goal blocked" ka 30 s, phir patle paaye.
+
+---
+
+## HANDOFF se hataye gaye session (2026-12-24)
+
+### 2026-12-23 (f) — Claude Code
+- **"Goal blocked" ki wajahein theek:** simulator ka galat naap, kinare ke jhoothe point, `WayChooser` ko deewarein, BO motor ki shuruaati power. Commits `0defd30` se `8a7169a`.
+- App tests 752, simulator 99, 0 fail. APK sim-15 Redmi par lagi aur jaanchi.
+- Aazmakar hataya: raaste ko cheezon se khiskana; suraksha doori 7.5 cm.
+- Baaki Rust conversion user ne roka. Report: [`reports/RUST_AND_ENGINE_REVIEW_2026-12-23.md`](reports/RUST_AND_ENGINE_REVIEW_2026-12-23.md).
+- Physical: kuch nahi (robot nahi hai).
+- **Next:** patle paaye.

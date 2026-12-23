@@ -25,14 +25,14 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 **control/safety**
 - `SafetyController.kt` (303): Deterministic Safety Controller (The Ultimate Hardware Gatekeeper).
 **core**
-- `AndroPiController.kt` (1699): The unified orchestrator for the AndroPi Android Node.
+- `AndroPiController.kt` (1809): The unified orchestrator for the AndroPi Android Node.
 - `AndroPiService.kt` (261): Foreground service that keeps AndroPi collecting, streaming video, and running perception continuously with the screen off or on.
 - `Logbook.kt` (118): Bounded, in-memory event log surfaced on the Logs screen.
 - `ModelTypes.kt` (186): Normalized 2D bounding box where coordinates are in [0.0, 1.0].
 - `NodeStatus.kt` (274): Whether a given sensor can be read at all.
 - `SafetyMirror.kt` (89): Local safety mirror — a secondary indicator, never an authority.
-- `SelfCalibration.kt` (75): What the rover found out about itself while driving.
-- `SettingsStore.kt` (402): Camera streaming and analysis resolution presets.
+- `SelfCalibration.kt` (97): What the rover found out about itself while driving.
+- `SettingsStore.kt` (411): Camera streaming and analysis resolution presets.
 - `TelemetryAssembler.kt` (138): Assembles pure Phone Telemetry into a [TelemetryFrame].
 - `Units.kt` (82): Unit conversions, math, and time formatting shared by sensors, perception, and networking.
 **core/config**
@@ -72,26 +72,30 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `HardwareTypes.kt` (201): High-level device classification for targeted hardware adaptation.
 **localization**
 - `DistanceScaleLearner.kt` (78): Compares the distance the camera measured on the floor with what a range sensor at the front says, while the rover drives straight at something.
+- `GyroLearner.kt` (138): Finds out how wrong the gyro always is:
+- `KnownPlaces.kt` (310): A place and a heading (radians, left positive).
 - `LandmarkManager.kt` (218): Compact visual landmark with local 2D map position and a 16-byte binary patch descriptor.
 - `LocalPose.kt` (119): Observable scale validity state for monocular visual motion estimation.
 - `LocalRelocalizer.kt` (125): Outcome of a local relocalization attempt against stored keyframes.
 - `LocalizationProvider.kt` (17): Robot localization & odometry estimation boundary interface.
+- `PoseComparison.kt` (93): Holds two measurements of the same way against each other:
 - `PoseComplementaryFilter.kt` (228): Lightweight 2D complementary filter fusing visual relative motion with phone IMU gyroscope angular rates, zero-velocity detection, and pose-jump protection.
+- `StepBridge.kt` (58): The way driven during short gaps in the measuring.
 - `TiltLearner.kt` (129): Finds out how far off the assumed tilt of the camera is, from the floor alone.
 - `VisualInertialLocalizer.kt` (167): Concrete visual-inertial localizer implementing [LocalizationProvider].
-- `VisualMotionEstimator.kt` (375): One frame-to-frame ground-plane odometry measurement.
+- `VisualMotionEstimator.kt` (380): One frame-to-frame ground-plane odometry measurement.
 **mapping**
 - `LocalMapModels.kt` (59): State of a single spatial grid cell in the local map.
-- `LocalSpatialMap.kt` (350): Bounded 2D spatial grid map with temporal decay and bounded keyframe storage.
-- `LocalSpatialMapper.kt` (244): Concrete local spatial mapper implementing [MappingEngine].
+- `LocalSpatialMap.kt` (357): Bounded 2D spatial grid map with temporal decay and bounded keyframe storage.
+- `LocalSpatialMapper.kt` (250): Concrete local spatial mapper implementing [MappingEngine].
 - `MapCoordinateTransformer.kt` (98): 2D rigid-body coordinate transformer that converts egocentric polar sector observations and body-frame positions into persistent local map coordinates.
 - `MappingEngine.kt` (18): 2D Local Costmap & Occupancy Grid mapping boundary interface.
-- `ObstacleMemory.kt` (239): A point that stands above the floor, as measured from the camera:
+- `ObstacleMemory.kt` (277): A point that stands above the floor, as measured from the camera:
 - `PlaceView.kt` (85): A small grey picture of what the camera sees from one place, to recognise the place again.
 - `RoomMemory.kt` (111): What stood around a place where the rover once started.
 - `ThingMemory.kt` (77): Remembers recognised things (a chair, a bag) where they were seen, also when they are out of view.
 **nav**
-- `AutonomousNavigator.kt` (929): Master Autonomous Navigation Orchestrator.
+- `AutonomousNavigator.kt` (959): Master Autonomous Navigation Orchestrator.
 - `FollowMe.kt` (114): Keeps the goal of the navigator [GAP_M] behind one person.
 **nav/arbiter**
 - `CommandArbiter.kt` (177): Strict priority tiers for vehicle control commands.
@@ -101,24 +105,27 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `BackingOff.kt` (163): Wants the rover to turn on the spot where a corner would come too near to a thing, then it first goes back a few centimetres, slowly and straight, over floor it has se...
 - `BlindStarts.kt` (56): A standing camera measures no distance, so the first centimetres are driven on an allowance.
 - `DifferentialDriveController.kt` (232): Deterministic differential drive kinematic controller.
-- `LookAround.kt` (419): The camera sees only ahead.
+- `LookAround.kt` (426): The camera sees only ahead.
 - `MotionIntent.kt` (56): Directional category of rover locomotion.
 - `MotorStartLearner.kt` (110): Finds the duty from which the motors really start, so that nobody has to try values by hand.
 - `RefusedWays.kt` (70): The safety gate may refuse to drive the way the navigator wants.
+- `TurnSteps.kt` (208): Turns on the spot in short timed steps, pausing until the heading settles.
 - `WayChooser.kt` (288): Chooses the direction of the next decimetres, like a dynamic window planner:
 **nav/model**
-- `LocalGoal.kt` (83): Local 2D navigation goal defined in the rover's local spatial frame (meters).
+- `LocalGoal.kt` (85): Local 2D navigation goal defined in the rover's local spatial frame (meters).
 - `NavigationWorldModel.kt` (70): Aggregated navigation world model capturing spatial, perceptual, and kinematic state.
 - `ObjectWorldProjection.kt` (167): Pure, stateless projection utility converting perception [TrackedObject]s into semantic [WorldObject] representations for the [NavigationWorldModel].
 - `WorldObject.kt` (78): Metric certainty classification for monocular distance estimates.
 **nav/planner**
 - `AStarGridPlanner.kt` (634): 2D spatial waypoint along a planned route.
+- `FarWay.kt` (80): Leads to a far goal over the places driven before.
 - `PathValidator.kt` (88): Result of validating an active planned path against real-time spatial map evidence.
+- `WayBack.kt` (215): Steering target along a route, with progress index and distance off route in metres.
 **nav/safety**
-- `BodyRoom.kt` (103): Whether the outline of the rover, a rectangle, has room for a motion among everything it remembers.
+- `BodyRoom.kt` (118): Whether the outline of the rover, a rectangle, has room for a motion among everything it remembers.
 - `HoldStill.kt` (80): Between driving and the E-stop:
 - `LosingSight.kt` (105): Notices that the camera is about to see nothing any more, while it still sees:
-- `NavigationSafetyGate.kt` (408): Operator text for why nothing moves, or null while motion is allowed.
+- `NavigationSafetyGate.kt` (411): Operator text for why nothing moves, or null while motion is allowed.
 - `RoverSafetyInputs.kt` (51): What the safety chain (SafetyController, CommandArbiter, NavigationSafetyGate) looks at.
 **nav/state**
 - `AutonomousNavigationStateMachine.kt` (93): Deterministic operational states of the autonomous navigation architecture.
@@ -170,13 +177,17 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 **root**
 - `RootDiagnostics.kt` (44): Non-invasive capability boundary for optional advanced root diagnostics.
 **rust**
-- `NativeBrain.kt` (183): The computing for the way, the map and the place of the rover in Rust (`rust/robobrain`).
+- `NativeBrain.kt` (185): The computing for the way, the map and the place of the rover in Rust (`rust/robobrain`).
 - `NativeBrainCheck.kt` (233): Does the same made-up tasks with the Rust versions and the Kotlin ones, through the same functions the app uses, and compares every number, see [NativeBrain].
+- `NativePlaces.kt` (41): The computing of [KnownPlaces] in Rust (`floor_match.rs`, `pose_graph.rs`).
 - `RustComparison.kt` (46): Compares the Rust versions with the Kotlin ones once, before Rust is used.
 **sensors**
+- `ArCoreCamera.kt` (971): ARCore camera pose expressed in AndroPi's horizontal floor frame relative to the first tracking frame after [ArCoreCamera.start]:
 - `BatteryMonitor.kt` (80): Phone battery → the backend's `battery` field.
-- `CameraController.kt` (557): Owns the unified CameraX pipeline for AndroPi:
+- `CameraController.kt` (574): Owns the unified CameraX pipeline for AndroPi:
+- `CameraTiming.kt` (50): Where the time of the camera thread goes:
 - `DeviceHealth.kt` (96): Monitors handset hardware resources:
+- `FrameCadence.kt` (38): Chooses which pictures of the camera are used, so that on average as many come through as were asked for.
 - `GyroYawTrack.kt` (95): Adds up every gyro sample into a heading, so that the turn between two camera pictures is known exactly, also when pictures are skipped or the turn rate changes betwee...
 - `ImuSensor.kt` (447): Phone IMU → the backend's `imu_*` fields.
 - `LocationSource.kt` (149): GPS → `latitude` / `longitude` (+ `speed` when the fix carries it).
@@ -206,12 +217,12 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `SimCameraLink.kt` (226): One picture from the simulated rover's camera, with the motion sensor reading of the same moment.
 **ui**
 - `AndroPiScreen.kt` (164): App shell (landscape):
-- `AndroPiViewModel.kt` (604): ViewModel powering the unified Rover Brain Android interface.
+- `AndroPiViewModel.kt` (613): ViewModel powering the unified Rover Brain Android interface.
 - `MainActivity.kt` (78): Main Activity for AndroPi.
 **ui/components**
 - `CameraPreviewView.kt` (500): Camera Preview View with:
 - `DisplayState.kt` (28): For values that change many times a second and are only looked at.
-- `LocalMapView.kt` (582): Tactical 2D Local Spatial Map Display.
+- `LocalMapView.kt` (597): Tactical 2D Local Spatial Map Display.
 - `RoverOperatorCards.kt` (522): Manual drive:
 - `RoverSensorsCard.kt` (155): Rover sensors:
 - `SimCameraView.kt` (52): Simulator mode:
@@ -223,7 +234,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `DriveScreen.kt` (301): The one warning worth showing next to the drive buttons:
 - `LogsScreen.kt` (273): Records pictures, sensors and decisions of a drive, to look at and run again on a PC.
 - `SensorsScreen.kt` (169): SensorsScreen
-- `SettingsScreen.kt` (797): Camera mount geometry + rover kinematics (sent to the ESP32 as CONFIG) and the performance profile.
+- `SettingsScreen.kt` (809): Camera mount geometry + rover kinematics (sent to the ESP32 as CONFIG) and the performance profile.
 - `StatusStrip.kt` (171): One subsystem's honest state.
 **ui/theme**
 - `Color.kt` (48): 
@@ -238,8 +249,9 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `FloorShake.kt` (134): What the gyro leaves over when the phone rocks:
 - `FlowValidator.kt` (77): Validates optical flow vectors and rejects outliers, extreme jumps, and noise.
 - `FoeEstimator.kt` (20): Focus of Expansion horizontal coordinate in normalized [0, 1] frame space.
-- `GeometricVisionPipeline.kt` (920): Production-ready lightweight Camera + IMU Visual-Inertial Geometric Vision Pipeline.
+- `GeometricVisionPipeline.kt` (969): Production-ready lightweight Camera + IMU Visual-Inertial Geometric Vision Pipeline.
 - `ImuRotationCompensator.kt` (134): Disentangles camera ego-rotation from scene translation in sparse optical flow.
+- `LegFinder.kt` (803): One upright thin leg seen in a camera picture.
 - `LocalVisualOccupancyGrid.kt` (162): Geometric state of a local visual occupancy cell.
 - `LucasKanadeOpticalFlow.kt` (219): High-performance sparse Lucas-Kanade optical flow estimator with 2-level pyramid.
 - `NativeVision.kt` (116): The heavy loops of the vision in Rust (`rust/robobrain`).
@@ -256,19 +268,22 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `VisionPipeline.kt` (33): Output packet produced by a vision pipeline execution pass.
 - `VisualImuConsistencyChecker.kt` (157): Validates consistency between camera-derived motion and phone IMU telemetry.
 - `VisualInertialMotionEstimator.kt` (276): Structured estimate produced by [VisualInertialMotionEstimator].
-- `WallFoot.kt` (116): Where upright things meet the floor, from one picture, also standing still and also when they are plain.
+- `WallFoot.kt` (140): Where upright things meet the floor, from one picture, also standing still and also when they are plain.
 
 ## Rust: `rust/robobrain/src/`
 
 **.**
 - `brain.rs` (278): The functions Kotlin calls for the way, the map and the place of the rover (`NativeBrain`).
-- `jni.rs` (200): The functions Kotlin calls for the vision (`NativeVision`), and the way to Java's arrays.
-- `lib.rs` (15): The computing of the rover's brain:
+- `floor_match.rs` (2603): Floor texture matching for drift correction on a small robot with a forward-looking phone camera.
+- `jni.rs` (204): The functions Kotlin calls for the vision (`NativeVision`), and the way to Java's arrays.
+- `lib.rs` (19): The computing of the rover's brain:
 - `locate.rs` (339): Where the rover is:
-- `map.rs` (261): Puts one picture into the map, see `LocalSpatialMapper.updateFromVision` and `ObstacleMemory.floorSeen`.
+- `map.rs` (271): Puts one picture into the map, see `LocalSpatialMapper.updateFromVision` and `ObstacleMemory.floorSeen`.
 - `math.rs` (119): Numbers the way Java makes them, so that Rust and Kotlin agree to the last bit.
 - `picture.rs` (246): Corners, grain and small pictures.
+- `places.rs` (95): What Kotlin calls to know a place again by its floor (`NativePlaces`), and to spread what was wrong over the way driven.
 - `plan.rs` (387): Finds the way through the map, see `AStarGridPlanner`.
+- `pose_graph.rs` (1458): 2D pose graph optimisation on SE(2) with node 0 fixed, robust loop rejection, and a block-sparse Cholesky solver ordered by greedy minimum degree.
 - `track.rs` (226): Follows points from one picture to the next (Lucas-Kanade), see `LucasKanadeOpticalFlow` and `SmallImage.coarse`.
 - `ways.rs` (194): Tries out the directions of the next decimetres in the map, see `WayChooser`.
 
@@ -300,8 +315,8 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `main.js` (31): 
 - `physics.js` (276): The rover from above, wheels included:
 - `server.js` (515): Changes with every start:
-- `simulator.js` (403): Another room; the rover starts anew in it.
-- `world.js` (62): Four legs of 4 cm, `s` metres apart.
+- `simulator.js` (404): Another room; the rover starts anew in it.
+- `world.js` (82): Four legs of 4 cm, `s` metres apart.
 
 ## Tools: `tools/`
 

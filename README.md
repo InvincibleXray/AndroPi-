@@ -89,7 +89,7 @@ AGENTS.md                Instructions for AI coding agents
 
 ## ⚠️ Status
 
-- App unit tests: **821 passing**; autonomous driving works in the simulator, also with the app on a real phone ([results](test-results/README.md)). However, **autonomous driving on the ground has not been physically verified yet**. Motor commands have only been checked on the bench (wheels in the air).
+- App unit tests: **835 passing**; autonomous driving works in the simulator, also with the app on a real phone ([results](test-results/README.md)). However, **autonomous driving on the ground has not been physically verified yet**. Motor commands have only been checked on the bench (wheels in the air).
 - Firmware 1.2 (sensor auto-detection) has not been tested on hardware yet.
 - On the first runs, keep the robot at the **lowest speed** with a hand on **E-STOP**.
 

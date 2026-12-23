@@ -6,6 +6,9 @@ Har test ki ek file: **kya jaancha, kya dikkat mili, kya nahi, aur asli number.*
 
 | Tareekh | Test | Nateeja |
 |---|---|---|
+| 2026-12-24 | [Gyro ki galti khud seekhna](2026-12-24-gyro-learning.md) | ✅ galat gyro ke saath position 53–56 → 5–18 cm; ek doosre raaste par 13 → 20 cm kharab |
+| 2026-12-24 | [ARCore Off/On, bada naksha phone par](2026-12-24-arcore-off-on.md) | ⚠️ Redmi par chalta hai; tulna abhi nahi hui (raat, andhera) |
+| 2026-12-24 | [Mudne ka kadam seekhna](2026-12-24-turn-steps.md) | ✅ 11 kamre do baar: 22/22, purana 20/22; tez nahi hua |
 | 2026-12-24 | [Purani jagah ki pehchan, loop closure, bada ghar](2026-12-24-known-places.md) | ✅ 48 m drive: galti 2.39 m tak → 3.8 cm se kam; seedha ghar 70 → 26 cm |
 | 2026-12-24 | [Patle paaye aur deewar ke kone](2026-12-24-legs-and-corners.md) | ⚠️ `chairs` 1/6 → 0/6 takkar; `pocket` 1/14 barabar; 38 drives mein 37 pahunchi, 2 halke chhuna |
 | 2026-12-23 | [Doori kam kyun naapi jaati thi](2026-12-23-position-gaps.md) | ✅ 45 drives, aakhri galti 3.2 → 2.0 cm |
