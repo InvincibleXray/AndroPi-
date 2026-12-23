@@ -20,7 +20,7 @@ class HoldStill {
     private val starts = ArrayDeque<Long>()
 
     /** How long this stop has lasted, or null when there is none. */
-    fun lastsMs(nowMs: Long): Long? = sinceMs?.let { nowMs - it }
+    fun lastsMs(nowMs: Long): Long? = sinceMs?.let { (nowMs - it).coerceAtLeast(0L) }
 
     /** More than one of these stops lately. */
     val isRepeated: Boolean get() = starts.size > 1
@@ -39,7 +39,7 @@ class HoldStill {
                 sinceMs = nowMs
                 starts.addLast(nowMs)
             }
-            while (starts.isNotEmpty() && nowMs - starts.first() > REPEATED_WITHIN_MS) starts.removeFirst()
+            while (starts.isNotEmpty() && nowMs - starts.first() !in 0..REPEATED_WITHIN_MS) starts.removeFirst()
             cause = safety.reasons.lastOrNull().orEmpty()
             clearSinceMs = null
             return safety
@@ -48,7 +48,7 @@ class HoldStill {
         if (!isVerified) clearSinceMs = null
         else {
             val since = clearSinceMs
-            if (since == null) {
+            if (since == null || nowMs < since) { // the phone's clock may be set back
                 clearSinceMs = nowMs
                 newTelemetry = 0
                 newPictures = 0

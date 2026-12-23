@@ -32,7 +32,7 @@ Ek **vision-based autonomous ground robot**:
 | Path | Kya hai | Status |
 |---|---|---|
 | `app/` + root Gradle files | **AndroPi Android app** (Kotlin, Compose, package `io.github.invinciblexray.andropi`) | **ACTIVE — yahi code badalna hai** |
-| `rust/` | Vision ke bhaari loops Rust mein (`rust/README.md`); Kotlin wale barabar ke versions app mein hain | ACTIVE |
+| `rust/` | Vision, planner, naksha aur localization ka hisaab Rust mein (`rust/README.md`); Kotlin wale barabar ke versions app mein hain. Yaad rakhna, safety gate, arbiter aur PathValidator Kotlin mein | ACTIVE |
 | `esp32_controller/firmware/` | **V1 ESP32 firmware** (Wi-Fi password `secrets.h` mein, gitignored) | **ACTIVE — firmware changes yahan** |
 | `simulator/` | PC par nakli ESP32 + 3D kamra (Node + Three.js); chalana: `simulator/README.md` | ACTIVE — firmware ka behaviour badlo to yahan bhi badlo |
 | `README.md`, `.github/workflows/android-release.yml` | GitHub README + `v*` tag par APK release banane wala workflow | GitHub |
@@ -94,17 +94,21 @@ Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
 2. **Unknown space = not safe.** Koi shortcut jo unknown ko FREE maane, forbidden.
 3. **Predicted motion ≠ measured motion.** Bheji gayi motor command ko kabhi measured displacement mat maano.
 4. **AI kabhi safety gate bypass nahi karega.** Har motion command Arbiter + `NavigationSafetyGate` se guzarti hai.
-5. **Stale data, tracking loss, invalid perception, link failure → STOP.**
+5. **Stale data, tracking loss, invalid perception, link failure → STOP.** Turant, hamesha. Poora E-STOP kab, rule 13 mein.
 6. **ESP32 watchdog hamesha ON.** Valid command na aaye to motors stop.
 7. **Autonomous ground runs tabhi jab HANDOFF ke physical gates pass ho.** Tab tak autonomous sirf bench par (pahiye hawa mein) ya bahut dheemi speed par haath ready rakhkar.
 8. **Manual PWM mapping 64/128/255 (Phase 3D.1) preserve karo** jab tak user na bole.
 9. **Simulator kabhi chupke se nahi judega:** Simulator mode default OFF; ON mein sirf `sim:true` peer aur USB band, OFF mein `sim:true` peer reject. Asli firmware `sim` kabhi na bheje. Simulator mein pass hona physical gate ka pass **nahi** hai.
    - **Ek chhoot (user, 2026-12-19):** sirf Simulator mode + Manual mein phone ka camera/tilt nahi dekha jaata (phone robot par nahi hota); uski jagah nakli robot ki telemetry. E-STOP, link, stale telemetry, range aur rover tilt waise hi rokte hain. Asli robot par ye chhoot **kabhi nahi** (`nav/safety/RoverSafetyInputs.kt`).
    - **Simulator mode + Autonomous (2026-12-20):** koi chhoot nahi. Saari camera/tracking checks chalti hain, par simulator ke camera aur gyro par (TCP 8091, sirf `sim:true`). Video 5 fps se kam ya picture 0.5 s se purani ho to STOP.
-10. **E-STOP sirf operator kholta hai** (2026-12-20): app restart, reconnect ya koi purana command use kabhi nahi kholta, aur Clear ke baad robot tabhi chalega jab naya command diya jaye.
+10. **E-STOP sirf operator kholta hai** (2026-12-20): app restart, reconnect ya koi purana command use kabhi nahi kholta, aur Clear ke baad robot tabhi chalega jab naya command diya jaye. App sirf wahi latch khud khol sakti hai jo usne khud, taaza telemetry dekh kar lagaya; reconnect ke baad mila har latch operator ka maana jaata hai.
 11. **Manual drive = dabaye rakho** (2026-12-20): button chhodte hi STOP; command 600 ms mein khud khatam ho jaata hai.
 12. **Goal anjaan jagah ho sakta hai, raasta kabhi nahi** (user, 2026-12-20): planner sirf dekhi hui FREE cells se jaata hai. Sirf paas ka hissa saaf dikhe to raftaar 0.12 m/s.
-13. **Dhundhli tasveer** (user, 2026-12-22): turant ruko (mudna aur peeche bhi nahi); 1 s tak aisi rahe to E-STOP.
+13. **Darje wala E-STOP** (user ne E-STOP badalne ki khuli chhoot di, 2026-12-23; pehle: dhundhli tasveer 1 s par E-STOP, baaki turant E-STOP):
+    - **Turant ruko, goal rahe** (mudna aur peeche bhi nahi): dhundhli tasveer (< 0.10), rover ka data der se (is link ki aadat ke hisaab se 0.4–1.0 s, kabhi 1.0 s se zyada nahi), jhukav > 25°.
+    - **E-STOP** (goal mit jaata hai): wahi gadbad 3 s chale, ya 1 s mein 3 alag jhuki readings, ya jhukav > 40°, ya link toota, ya operator. Gadbad aati-jaati rahe (3 s kabhi poore na hon) to 10 s baad goal mit jaata hai.
+    - **Dobara chalna** tabhi jab kam se kam 0.3 s tak naya data + nayi tasveerein + position theek hon; gadbad baar-baar aaye to intezaar doguna (2.4 s tak). 1 s se lambe ruke ke baad dabaya hua button chhod kar dobara dabana padta hai.
+    - Seekhi hui koi cheez E-STOP khol nahi sakti aur 1.0 s / 3 s ki seema badha nahi sakti.
 
 ## 7. Working rules for agents
 

@@ -44,6 +44,7 @@ class SafetyController(
     /** Since when every tilt reading was too great, and when the too great ones came. */
     private var tiltedSinceMs: Long? = null
     private var lastTiltReadingMs: Long? = null
+    private var lastTiltSeenMs = 0L
     private val tilted = ArrayDeque<Long>()
 
     private val rhythm = LinkRhythm()
@@ -147,6 +148,12 @@ class SafetyController(
             val readAtMs = if (!isEsp32Stale && esp32?.chassisImuPitchDeg != null) esp32.timestampMs else phone?.imu?.timestamp ?: 0L
             val isNew = readAtMs != lastTiltReadingMs
             lastTiltReadingMs = readAtMs
+            // After a gap in the readings (or with the clock set back) this is a new story.
+            if (nowMs - lastTiltSeenMs !in 0..TILT_WITHIN_MS) {
+                tilted.clear()
+                tiltedSinceMs = null
+            }
+            if (isNew) lastTiltSeenMs = nowMs
             while (tilted.isNotEmpty() && nowMs - tilted.first() > TILT_WITHIN_MS) tilted.removeFirst()
             if (tilt > config.maxTiltDeg) {
                 if (isNew) tilted.addLast(nowMs)

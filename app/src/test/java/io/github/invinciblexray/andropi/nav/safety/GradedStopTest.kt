@@ -4,6 +4,7 @@ import io.github.invinciblexray.andropi.control.safety.LinkRhythm
 import io.github.invinciblexray.andropi.control.safety.SafetyController
 import io.github.invinciblexray.andropi.core.model.Esp32SensorState
 import io.github.invinciblexray.andropi.core.model.MotionCommand
+import io.github.invinciblexray.andropi.core.model.SafetyState
 import io.github.invinciblexray.andropi.esp32.transport.MockTransport
 import io.github.invinciblexray.andropi.localization.LocalPose
 import io.github.invinciblexray.andropi.localization.TrackingQuality
@@ -178,6 +179,58 @@ class GradedStopTest {
         navigator.setManualCommand(null)
         held(3, "OPERATOR_MANUAL")
         assertTrue("a new press drives", out.linearVelocityMps < 0f)
+    }
+
+    @Test
+    fun buttonPressedDuringALongerStop_mustBePressedAgain() = runBlocking {
+        repeat(12) { tick(visibility = 0.03f) }
+        suspend fun press(ticks: Int, visibility: Float) = repeat(ticks) {
+            navigator.setManualCommand(MotionCommand(linearVelocityMps = -0.2f, source = "OPERATOR_MANUAL"), holdMs = 600L, nowMs = now)
+            tick(visibility = visibility)
+            assertTrue(stands)
+        }
+        press(10, 0.03f)
+        press(40, 0.5f)
+    }
+
+    @Test
+    fun backendsStop_staysThroughAStop() = runBlocking {
+        setOff()
+        navigator.setManualCommand(MotionCommand.STOP.copy(source = AutonomousNavigator.REMOTE_MANUAL), holdMs = null, nowMs = now)
+        repeat(3) { tick(); assertTrue(stands) }
+        repeat(15) { tick(visibility = 0.03f) }
+        repeat(40) { tick(); assertTrue("the backend said STOP", stands) }
+        assertNotNull(navigator.pendingManualCommand)
+    }
+
+    @Test
+    fun flickeringPicture_takesTheGoalAwayInTheEnd() = runBlocking {
+        setOff()
+        repeat(150) { tick(visibility = if (it % 3 == 0) 0.5f else 0.05f) }
+        assertNull(navigator.activeGoal.value)
+        assertTrue("Follow me gives up too", navigator.isHeldTooLong)
+        repeat(60) { tick(); assertTrue(stands) }
+        assertFalse(navigator.isHeldTooLong)
+    }
+
+    @Test
+    fun clockSetBack_doesNotKeepTheRoverStandingForever() {
+        val clear = SafetyState.NOMINAL
+        val hold = HoldStill()
+        hold.next(clear.copy(holdStill = true, telemetryTimestampMs = 100_000L), true, 100_000L, 100_000L)
+        for (t in listOf(100_100L, 100_200L)) hold.next(clear.copy(telemetryTimestampMs = t), true, t, t)
+        var t = 40_000L // a minute back
+        var ticks = 0
+        while (hold.next(clear.copy(telemetryTimestampMs = t), true, t, t).holdStill && ticks++ < 20) t += 100
+        assertTrue("$ticks", ticks in 3..5)
+    }
+
+    @Test
+    fun tiltFromBeforeAGap_doesNotCount() {
+        fun tilt(deg: Float, atMs: Long) = safety.evaluate(Esp32SensorState(timestampMs = atMs, chassisImuPitchDeg = deg, chassisImuRollDeg = 0f), null, 0.5f, true, atMs)
+        assertTrue(tilt(26f, now + 100).holdStill)
+        val later = tilt(26f, now + 60_000)
+        assertTrue(later.holdStill && !later.isEmergencyStop)
     }
 
     @Test

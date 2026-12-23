@@ -1389,12 +1389,13 @@ class AndroPiController(private val appContext: Context) {
   private fun followStep(worldModel: io.github.invinciblexray.andropi.nav.model.NavigationWorldModel, nowMs: Long) {
     if (!followMe.isActive) return
     val nav = navigator.stateMachine.snapshot.value
-    val gaveUp = nav.state == io.github.invinciblexray.andropi.nav.state.NavigationState.ESTOP ||
+    val gaveUp = navigator.isHeldTooLong ||
+      nav.state == io.github.invinciblexray.andropi.nav.state.NavigationState.ESTOP ||
       nav.state == io.github.invinciblexray.andropi.nav.state.NavigationState.LINK_LOST ||
       (navigator.activeGoal.value == null && nav.state == io.github.invinciblexray.andropi.nav.state.NavigationState.LOCALIZATION_LOST)
     if (gaveUp) {
       stopFollowing()
-      logbook.warn(TAG, "Follow me ended: ${nav.reason}")
+      logbook.warn(TAG, "Follow me ended: ${if (navigator.isHeldTooLong) "the rover had to hold still for too long" else nav.reason}")
       return
     }
     when (val step = followMe.step(worldModel.semanticObjects, worldModel.pose, nowMs)) {
@@ -1476,12 +1477,15 @@ class AndroPiController(private val appContext: Context) {
           visionProblem = geo?.problem,
         )
         val seenNow = if (simView != null) simView.visibility else _status.value.camera.let { c -> c.visibility.takeIf { c.isActive } }
-        navigator.losingSight.look(seenNow?.score, seenNow?.timestamp ?: 0L)
-        val worldModel = if (navigator.activeGoal.value == null) seenWorld else navigator.losingSight.applyTo(
-          seenWorld,
-          droveForward = commandSender.lastSentMotion?.let { io.github.invinciblexray.andropi.nav.safety.LosingSight.isDrivingForward(it.linearMps, it.angularRadS) } == true,
-          nowMs = now,
-        )
+        // Like everything extra in this loop it must never stop the loop: that carries every stop.
+        val worldModel = runCatching {
+          navigator.losingSight.look(seenNow?.score, seenNow?.timestamp ?: 0L)
+          if (navigator.activeGoal.value == null) seenWorld else navigator.losingSight.applyTo(
+            seenWorld,
+            droveForward = commandSender.lastSentMotion?.let { io.github.invinciblexray.andropi.nav.safety.LosingSight.isDrivingForward(it.linearMps, it.angularRadS) } == true,
+            nowMs = now,
+          )
+        }.getOrDefault(seenWorld)
 
         _worldModel.value = worldModel
         _semanticObjects.value = semantic

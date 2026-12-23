@@ -13,7 +13,7 @@ import kotlin.math.sin
  * and more of the picture. Once blind, the rover may not even turn, so it has to turn away before.
  *
  * It learns how clear pictures usually are in this place. Only for autonomous driving, and only stricter: it
- * closes the way ahead (turning stays possible), it never opens anything.
+ * closes the way ahead (turning stays possible), it never opens anything. Reset comes from other threads.
  */
 class LosingSight {
     private class Spot(val x: Float, val y: Float, val untilMs: Long)
@@ -32,6 +32,7 @@ class LosingSight {
     val limit: Float get() = minOf(HIGHEST_LIMIT, (level ?: 1f) * PART_OF_USUAL).coerceAtLeast(LOWEST_LIMIT)
 
     /** One picture's visibility; the same [pictureMs] again is not a new picture. */
+    @Synchronized
     fun look(score: Float?, pictureMs: Long) {
         if (score == null || pictureMs == lastMs) return
         val dt = (pictureMs - lastMs).coerceIn(0L, 1_000L)
@@ -50,6 +51,7 @@ class LosingSight {
      * [world] with the way ahead closed while sight is going. The place is remembered for a while as a hint for
      * choosing ways, when the rover got there by [droveForward]; it is no measurement and is not kept with the room.
      */
+    @Synchronized
     fun applyTo(world: NavigationWorldModel, droveForward: Boolean, nowMs: Long): NavigationWorldModel {
         if (isLosing && isNew && droveForward) spots += ahead(world.pose, nowMs + REMEMBER_MS)
         isNew = false
@@ -64,6 +66,7 @@ class LosingSight {
     }
 
     /** Another place or another camera. */
+    @Synchronized
     fun reset() {
         level = null
         isLosing = false

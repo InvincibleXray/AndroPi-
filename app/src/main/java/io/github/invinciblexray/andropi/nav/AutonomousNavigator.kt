@@ -97,7 +97,11 @@ class AutonomousNavigator(
 
     /** Fed with every picture by the loop that builds the world model. */
     val losingSight = LosingSight()
-    private var isManualDropped = false
+
+    /** The goal is gone because short troubles never ended; whoever sets goals by himself has to give up too. */
+    @Volatile
+    var isHeldTooLong = false
+        private set
 
     val pendingManualCommand: MotionCommand? get() = manualSlot?.command
 
@@ -424,11 +428,16 @@ class AutonomousNavigator(
         @Suppress("NAME_SHADOWING")
         val safetyState = hold.next(safetyState, recoveryPrerequisitesVerified, worldModel.timestampMs, nowMs)
         val heldMs = hold.lastsMs(nowMs)
-        if (heldMs == null) isManualDropped = false
-        else if (heldMs >= HOLD_KEEPS_BUTTON_MS && !isManualDropped) {
-            // Nobody expects a button to work again after so long: it has to be pressed anew.
+        if (heldMs != null && heldMs >= HOLD_KEEPS_BUTTON_MS && manualSlot?.expiresAtMs != null) {
+            // Nobody expects a button to work again after so long: it has to be pressed anew. A command that does
+            // not expire is the backend's STOP, and that must stay.
             dropManualCommand()
-            isManualDropped = true
+        }
+        isHeldTooLong = heldMs != null && heldMs >= HOLD_KEEPS_GOAL_MS
+        if (isHeldTooLong && _activeGoal.value != null) {
+            // Trouble that comes and goes never lasts long enough for an E-stop. Nobody expects the rover to set
+            // off minutes later, and somebody may have moved it.
+            clearGoal(HELD_TOO_LONG)
         }
         // Standing still here says nothing about the motors; but trouble without end must not hide that they fail.
         if (heldMs != null && !hold.isRepeated) resetStallWindow()
@@ -763,6 +772,9 @@ class AutonomousNavigator(
 
         /** A button held through a stop that lasted this long must be let go before it drives again. */
         const val HOLD_KEEPS_BUTTON_MS = 1_000L
+        /** Trouble without an end takes the goal away too. */
+        const val HOLD_KEEPS_GOAL_MS = 10_000L
+        const val HELD_TOO_LONG = "Goal dropped: the rover had to hold still for too long"
 
         /** Latched telemetry this soon after Clear was sent before the rover handled it. */
         const val CLEAR_SETTLE_MS = 1_000L
