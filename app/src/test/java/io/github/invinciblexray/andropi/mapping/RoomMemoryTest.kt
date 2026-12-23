@@ -101,7 +101,7 @@ class RoomMemoryTest {
         assertEquals(1, memory.earlierPositions().size)
         assertTrue("not a measurement", memory.positions(pose, 0L).isEmpty())
         assertNull("does not stop the rover", memory.nearestAheadM(pose, 0f, 0L))
-        repeat(3) { memory.floorSeen(pose, listOf(ObstaclePoint(1.0f, 0f))) }
+        repeat(3) { memory.floorSeen(pose, listOf(-0.08f, 0f, 0.08f).map { ObstaclePoint(1.0f, it) }) }
         assertTrue(memory.earlierPositions().isEmpty())
     }
 }

@@ -84,4 +84,15 @@ class WallFootTest {
         assertEquals("that column and the ones beside it", all.filterIndexed { i, _ -> i !in 4..6 }, found)
         assertEquals("points on the floor before the wall say nothing", all, WallFoot.find(frame, g, 0f, 0.9f, tracked = listOf(column * 5.5f to h - 5f)).feet)
     }
+
+    /** Recorded: the corner of a plain wall has points on it, so its last 8 cm were unknown, and the rover turned into them. */
+    @Test
+    fun whereThePatternIsOnTheSameWall_itIsToldApart_butNotLost() {
+        val (frame, g) = picture(0.6f)
+        val all = WallFoot.find(frame, g, 0f, 0.9f).feet
+        val seen = WallFoot.find(frame, g, 0f, 0.9f, tracked = listOf(3f to h / 2f + 20f))
+        assertEquals("the outermost columns", all.take(2), seen.joined)
+        assertEquals(all.drop(2), seen.feet)
+        assertTrue("with nothing plain beside it, it stays out", WallFoot.find(frame, g, 0f, 0.9f, tracked = (0 until w step 10).map { it.toFloat() to h / 2f + 20f }).joined.isEmpty())
+    }
 }

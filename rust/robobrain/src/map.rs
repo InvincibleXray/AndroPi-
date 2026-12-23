@@ -241,20 +241,30 @@ impl Map {
     }
 }
 
-/// How many lines of sight to the floor went through each remembered place.
-pub fn seen_through(places: &[f32], floor: &[f32], rover: (f32, f32), yaw_deg: f32, camera_ahead_m: f32, cell_m: f32, near_m: f32) -> Vec<i32> {
+/// How many lines of sight to the floor went through each remembered place, then to the left and to the right of it:
+/// through is nearer than `near_m`, beside is `side_m.0` to `side_m.1` away. Three numbers for every place.
+pub fn seen_through(places: &[f32], floor: &[f32], rover: (f32, f32), yaw_deg: f32, camera_ahead_m: f32, cell_m: f32, near_m: f32, side_m: (f32, f32)) -> Vec<i32> {
     let a = radians(yaw_deg as f64);
     let (cos, sin) = (a.cos(), a.sin());
     places
         .chunks_exact(2)
-        .map(|c| {
+        .flat_map(|c| {
             let (dx, dy) = ((c[0] - rover.0) as f64, (c[1] - rover.1) as f64);
             let from_camera = (dx * cos + dy * sin) as f32 - camera_ahead_m;
             let left = (-dx * sin + dy * cos) as f32;
+            let mut counts = [0; 3];
             if from_camera <= 0.0 {
-                return 0;
+                return counts;
             }
-            floor.chunks_exact(2).filter(|p| from_camera < p[0] - cell_m && (p[1] * from_camera / p[0] - left).abs() <= near_m).count() as i32
+            for p in floor.chunks_exact(2).filter(|p| from_camera < p[0] - cell_m) {
+                let beside = p[1] * from_camera / p[0] - left;
+                if beside.abs() <= near_m {
+                    counts[0] += 1;
+                } else if beside.abs() >= side_m.0 && beside.abs() <= side_m.1 {
+                    counts[if beside > 0.0 { 1 } else { 2 }] += 1;
+                }
+            }
+            counts
         })
         .collect()
 }

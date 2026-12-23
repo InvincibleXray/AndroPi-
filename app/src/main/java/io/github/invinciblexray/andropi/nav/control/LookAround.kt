@@ -59,6 +59,8 @@ class LookAround {
     private var lastFeet: Any? = null
     /** One a square of [SPOT_GRID_M], the oldest. */
     private val spots = HashMap<Pair<Int, Int>, Spot>()
+    /** [WallFoot.Seen.joined], kept by the same rules, but no way is judged by them. */
+    private val ends = HashMap<Pair<Int, Int>, Spot>()
     private val lookedOut = ArrayList<Pair<Float, Float>>()
 
     /** One of the looks was not possible here for want of room to turn. */
@@ -73,6 +75,7 @@ class LookAround {
     fun reset() {
         goal = null
         spots.clear()
+        ends.clear()
         lookedOut.clear()
         startAt(LocalPose.ORIGIN)
     }
@@ -204,10 +207,14 @@ class LookAround {
                 val seen = picture.feet.associateBy { cellOf(pose, it.xM, it.yM) }
                 for ((at, spot) in spots) if (spot.isMeasured && at !in seen && isMissing(spot, picture, pose)) spot.missed++
                 seen.values.forEach { add(pose, it.xM, it.yM, world.timestampMs, isMeasured = true) }
+                val joined = picture.joined.associateBy { cellOf(pose, it.xM, it.yM) }
+                for ((at, spot) in ends) if (at !in joined && isMissing(spot, picture, pose)) spot.missed++
+                joined.values.forEach { add(pose, it.xM, it.yM, world.timestampMs, isMeasured = true, spots = ends) }
             }
         }
         // It has been there itself, so nothing stands there.
-        spots.values.removeAll { hypot(it.x - world.pose.xM, it.y - world.pose.yM) < BEEN_THERE_M }
+        for (all in listOf(spots, ends)) all.values.removeAll { hypot(it.x - world.pose.xM, it.y - world.pose.yM) < BEEN_THERE_M }
+        world.spatialMap.wallEnds = ends.values.filter { it.isSure }.map { Pair(it.x, it.y) }
         world.spatialMap.deadEnds = spots.values.filter { it.isSure }.map { Pair(it.x, it.y) }
         world.spatialMap.wallFeet = spots.values.filter { it.isSure && it.isMeasured }.map { Pair(it.x, it.y) }
     }
@@ -336,7 +343,7 @@ class LookAround {
     private fun cellOf(pose: LocalPose, aheadM: Float, leftM: Float): Pair<Int, Int> =
         onMap(pose, aheadM, leftM).let { (x, y) -> Pair(Math.round(x / SPOT_GRID_M), Math.round(y / SPOT_GRID_M)) }
 
-    private fun add(pose: LocalPose, aheadM: Float, leftM: Float, nowMs: Long, isMeasured: Boolean) {
+    private fun add(pose: LocalPose, aheadM: Float, leftM: Float, nowMs: Long, isMeasured: Boolean, spots: HashMap<Pair<Int, Int>, Spot> = this.spots) {
         val at = cellOf(pose, aheadM, leftM)
         val known = spots[at]
         if (known == null || isMeasured && !known.isMeasured) {

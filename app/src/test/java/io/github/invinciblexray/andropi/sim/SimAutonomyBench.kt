@@ -373,7 +373,37 @@ class SimAutonomyBench {
             // How much nearer the dropped box really is than the nearest remembered place of it.
             val world = File("$file.world.json").takeIf { it.exists() }?.let { Json.parseToJsonElement(it.readText()).jsonObject["obstacles"]!!.jsonArray.last().jsonObject }
             val tooFar = ArrayList<Double>()
+            // ANDROPI_SIM_REPLAY_NEAR="25,28": what it remembered beside the rover in these seconds (ahead,left in cm), and what really stood there.
+            val look = io.github.invinciblexray.andropi.nav.control.LookAround()
+            val near = System.getenv("ANDROPI_SIM_REPLAY_NEAR")?.split(",")?.map { it.toDouble() }
+            val things = if (near == null) emptyList() else Json.parseToJsonElement(File("$file.world.json").readText()).jsonObject["obstacles"]!!.jsonArray.map { it.jsonObject }
             r.onTick = { t, localizer, mapper ->
+                val sec = (t.ms - r.ticks[0].ms) / 1000.0
+                // With a place of the simulator behind it ("0,60,1.6,1.4"): what it remembers within 25 cm of there.
+                if (near != null && near.size > 3 && sec >= near[0] && sec <= near[1]) {
+                    val first = r.ticks[0]
+                    val a = Math.toRadians(first.yawDeg.toDouble())
+                    fun there(all: List<Pair<Float, Float>>) = all.map { (x, y) -> Pair(first.x + x * cos(a) - y * sin(a), first.y + x * sin(a) + y * cos(a)) }
+                        .filter { hypot(it.first - near[2], it.second - near[3]) < 0.25 }.joinToString(" ") { "%.2f,%.2f".format(Locale.US, it.first, it.second) }
+                    val map = mapper.spatialMap.snapshot()
+                    look.applyTo(NavigationWorldModel(localizer.localPoseFlow.value, map, wallFeet = r.lastSeen?.wallFeet, wallFeetPose = r.lastSeen?.localPose))
+                    println("  THERE %.1f rover %.2f %.2f %.0f knows [%s] hidden [%s] feet [%s] ends [%s]".format(Locale.US, sec, t.x, t.y, t.yawDeg, there(map.obstaclePoints), there(map.hiddenPoints), there(map.wallFeet), there(map.wallEnds)))
+                } else if (near != null && sec >= near[0] && sec <= near[1]) {
+                    val p = localizer.localPoseFlow.value
+                    fun body(x: Double, y: Double, px: Double, py: Double, yawDeg: Float): Pair<Double, Double> {
+                        val a = Math.toRadians(yawDeg.toDouble())
+                        return Pair((x - px) * cos(a) + (y - py) * sin(a), -(x - px) * sin(a) + (y - py) * cos(a))
+                    }
+                    fun cm(all: List<Pair<Double, Double>>) = all.filter { hypot(it.first, it.second) < 0.32 }.joinToString(" ") { "%.0f,%.0f".format(Locale.US, it.first * 100, it.second * 100) }
+                    fun remembered(all: List<Pair<Float, Float>>) = cm(all.map { (x, y) -> body(x.toDouble(), y.toDouble(), p.xM.toDouble(), p.yM.toDouble(), p.yawDeg) })
+                    val now = System.currentTimeMillis()
+                    val real = things.flatMap { o ->
+                        fun n(k: String) = o[k]?.jsonPrimitive?.double ?: 0.0
+                        val a = if ("r" in o) n("r") else n("w") / 2; val b = if ("r" in o) n("r") else n("d") / 2
+                        (0..20).flatMap { i -> val u = -1 + i / 10.0; listOf(Pair(u * a, b), Pair(u * a, -b), Pair(a, u * b), Pair(-a, u * b)) }.map { body(n("x") + it.first, n("y") + it.second, t.x.toDouble(), t.y.toDouble(), t.yawDeg) }
+                    }.distinctBy { Pair(Math.round(it.first * 25), Math.round(it.second * 25)) }
+                    println("  NEAR %.1f knows [%s] hidden [%s] real [%s]".format(Locale.US, sec, remembered(mapper.spatialMap.obstaclePoints), remembered(mapper.spatialMap.hiddenPoints), cm(real)))
+                }
                 fun d(k: String) = world!![k]!!.jsonPrimitive.double
                 if (world != null && "w" in world) {
                     val dx = d("x") - t.x; val dy = d("y") - t.y

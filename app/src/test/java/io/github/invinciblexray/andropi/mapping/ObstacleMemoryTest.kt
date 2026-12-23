@@ -41,7 +41,7 @@ class ObstacleMemoryTest {
     @Test
     fun `floor seen behind it removes it, floor seen only up to it does not`() {
         seeBox()
-        fun floorAt(ahead: Float) = List(9) { ObstaclePoint(ahead, (-0.16f + it * 0.04f) * ahead / 0.45f) }
+        fun floorAt(ahead: Float) = List(17) { ObstaclePoint(ahead, (-0.16f + it * 0.02f) * ahead / 0.45f) }
         repeat(5) { memory.floorSeen(start, floorAt(0.45f)) }
         assertNotNull(memory.nearestAheadM(start, 0f, 1_000L))
         repeat(5) { memory.floorSeen(start, floorAt(0.8f)) }
@@ -102,11 +102,55 @@ class ObstacleMemoryTest {
         val memory = ObstacleMemory().apply { cameraAheadM = 0f }
         repeat(4) { memory.add(listOf(ObstaclePoint(0.55f, 0f), ObstaclePoint(0.55f, 0f)), start, 0L) }
         fun known() = (memory.positions(start, 0L) + memory.hiddenPositions(start, 0L)).map { it.first }.sorted()
-        assertEquals(listOf(0.55f, 0.65f, 0.75f), known().map { Math.round(it * 100) / 100f })
+        assertEquals(listOf(0.55f, 0.60f, 0.65f, 0.75f), known().map { Math.round(it * 100) / 100f })
         assertEquals("only the front was measured", 1, memory.positions(start, 0L).size)
         // From the side the camera looks behind it.
         val beside = start.copy(xM = 0.70f, yM = -0.5f, yawDeg = 90f)
-        memory.floorSeen(beside, List(3) { ObstaclePoint(0.8f, -0.05f) })
-        assertEquals(listOf(0.55f, 0.65f), known().map { Math.round(it * 100) / 100f })
+        repeat(2) { memory.floorSeen(beside, listOf(-0.15f, -0.08f, -0.01f).map { ObstaclePoint(0.8f, it) }) }
+        assertEquals(listOf(0.55f, 0.60f, 0.65f), known().map { Math.round(it * 100) / 100f })
+    }
+
+    @Test
+    fun `a thin leg counts from the second picture on, with nothing supposed behind it`() {
+        val leg = listOf(ObstaclePoint(0.60f, 0.10f))
+        memory.addLegs(leg, start, 0L)
+        assertTrue("one picture", memory.positions(start, 1L).isEmpty())
+        memory.addLegs(leg, start, 60L)
+        val (x, y) = memory.positions(start, 61L).single()
+        assertEquals(0.60f, x, 0.001f)
+        assertEquals(0.10f, y, 0.001f)
+        assertTrue(memory.hiddenPositions(start, 61L).isEmpty())
+    }
+
+    @Test
+    fun `a thin wall keeps its far side when floor is seen past it, and loses it with the wall`() {
+        seeBox()
+        fun back() = memory.hiddenPositions(start, 1_000L).filter { it.first in 0.59f..0.64f }
+        val front = memory.positions(start, 1_000L).map { it.first }.average().toFloat()
+        assertTrue("5 cm behind the front", back().any { kotlin.math.abs(it.first - front - 0.05f) < 0.01f })
+        val beside = start.copy(xM = 0.75f, yM = -0.6f, yawDeg = 90f)
+        repeat(3) { memory.floorSeen(beside, List(3) { ObstaclePoint(0.95f, -0.05f + it * 0.05f) }) }
+        assertTrue("floor behind it was seen", back().isNotEmpty())
+        repeat(5) { memory.floorSeen(start, List(17) { ObstaclePoint(1.2f, (-0.16f + it * 0.02f) * 1.2f / 0.45f) }) }
+        assertTrue("the wall itself is gone", memory.positions(start, 1_000L).isEmpty())
+        assertTrue(back().isEmpty())
+    }
+
+    /** Recorded: the end of a wall was known to 2 cm and forgotten within a second, because floor was seen past it; then the rover turned into it. */
+    @Test
+    fun `floor seen past an edge or round a leg does not make it forgotten, floor all over the place does`() {
+        // Where lines of sight cross the distance of the thing (0.50 m), seen on floor 1 m away.
+        fun see(vararg across: Float) = repeat(20) { memory.floorSeen(start, across.map { ObstaclePoint(1.0f, it / 0.50f) }) }
+        repeat(4) { memory.add(listOf(ObstaclePoint(0.50f, 0f), ObstaclePoint(0.50f, 0f)), start, 0L) }
+        val ahead = memory.cameraAheadM
+        assertEquals(0.50f + ahead, memory.positions(start, 1L).single().first, 0.001f)
+        see(0.005f, 0.02f, 0.04f, 0.055f)
+        assertEquals("the edge, wrong by 2 cm", 1, memory.positions(start, 1L).size)
+        see(-0.05f, -0.03f, 0.03f, 0.05f)
+        assertTrue("now floor was seen on both sides and through it", memory.positions(start, 1L).isEmpty())
+
+        repeat(4) { memory.add(listOf(ObstaclePoint(0.50f, 0f), ObstaclePoint(0.50f, 0f)), start, 0L) }
+        see(-0.05f, -0.025f, 0.025f, 0.05f)
+        assertEquals("a leg of 4 cm hides the floor right behind it", 1, memory.positions(start, 1L).size)
     }
 }

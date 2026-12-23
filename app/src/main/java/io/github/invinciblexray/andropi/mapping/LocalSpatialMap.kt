@@ -65,6 +65,9 @@ class LocalSpatialMap(
     /** Feet of walls seen in several pictures of this drive. No corner turns into them; ways go by [deadEnds]. */
     var wallFeet: List<Pair<Float, Float>> = emptyList()
 
+    /** Where such a wall most likely goes on up to its corner. Only the body of the rover keeps clear of it, no way is chosen by it. */
+    var wallEnds: List<Pair<Float, Float>> = emptyList()
+
     /** How far the middle of the rover keeps from [obstaclePoints], see [RoverSize.clearanceM]. */
     var clearanceM = RoverSize().clearanceM
 
@@ -310,6 +313,7 @@ class LocalSpatialMap(
         copy.earlierPoints = earlierPoints
         copy.deadEnds = deadEnds
         copy.wallFeet = wallFeet
+        copy.wallEnds = wallEnds
         copy.hiddenPoints = hiddenPoints
         copy.clearanceM = clearanceM
         copy.keyframes.addAll(keyframes)
@@ -330,6 +334,7 @@ class LocalSpatialMap(
         earlierPoints = emptyList()
         deadEnds = emptyList()
         wallFeet = emptyList()
+        wallEnds = emptyList()
         hiddenPoints = emptyList()
         keyframes.clear()
         nextKeyframeId = 1

@@ -35,12 +35,17 @@ object WallFoot {
     /** Above this it is not plain enough to say that it goes on down to the edge of the picture. */
     private const val MOST_PATTERN_TO_EDGE = 2.3f
     private const val FOLLOW = 0.1f
+    /** One point with a pattern takes three columns out. */
+    private const val MOST_JOINED = 4
+    private const val IN_LINE_M = 0.06f
 
     /**
      * What one picture says. [feet]: where walls meet the floor. [bare]: the end of the measured floor in every column
      * that showed no wall up to there. A column in neither says nothing: then a wall seen before still stands.
+     * [joined]: left out of [feet] because of a pattern, but in one line with them, so most likely the same wall up to
+     * its corner. Only for keeping the body of the rover clear.
      */
-    data class Seen(val feet: List<Point2D>, val bare: List<Point2D>) {
+    data class Seen(val feet: List<Point2D>, val bare: List<Point2D>, val joined: List<Point2D> = emptyList()) {
         companion object {
             val NOTHING = Seen(emptyList(), emptyList())
         }
@@ -77,6 +82,8 @@ object WallFoot {
 
         val found = ArrayList<Point2D>()
         val bare = ArrayList<Point2D>()
+        val plain = arrayOfNulls<Point2D>(COLUMNS)
+        val patterned = arrayOfNulls<Point2D>(COLUMNS)
         for (column in 0 until COLUMNS) {
             val from = column * w / COLUMNS
             val to = (column + 1) * w / COLUMNS
@@ -101,15 +108,32 @@ object WallFoot {
             if (row >= h && pattern > MOST_PATTERN_TO_EDGE) continue
             val foot = if (row < h) row - STEP_PX else h - 1
             val aside = to - from
-            if (tracked.any { (px, py) -> py > horizon && py < foot - STEP_PX && px >= from - aside && px < to + aside }) continue
+            val hasPattern = tracked.any { (px, py) -> py > horizon && py < foot - STEP_PX && px >= from - aside && px < to + aside }
             val v = (foot - h / 2f) / fy
             val u = ((from + to) / 2f - w / 2f) / fx
             val down = sin(pitch) + v * cos(pitch)
             val far = if (down > 0f) geometry.heightM / down else Float.MAX_VALUE
             val ahead = geometry.aheadM + far * (cos(pitch) - v * sin(pitch))
-            if (ahead <= withinM) found += Point2D(ahead, -u * far)
-            else bare += Point2D(withinM, -u * (withinM - geometry.aheadM) / cos(pitch))
+            if (hasPattern) {
+                if (ahead <= withinM) patterned[column] = Point2D(ahead, -u * far)
+            } else if (ahead <= withinM) {
+                plain[column] = Point2D(ahead, -u * far).also { found += it }
+            } else bare += Point2D(withinM, -u * (withinM - geometry.aheadM) / cos(pitch))
         }
-        return Seen(found, bare)
+        return Seen(found, bare, joined(plain, patterned))
+    }
+
+    /** Those of [patterned] that go on in the line of the two nearest [plain] ones, up to [MOST_JOINED] columns from them. */
+    private fun joined(plain: Array<Point2D?>, patterned: Array<Point2D?>): List<Point2D> = (0 until COLUMNS).mapNotNull { column ->
+        val foot = patterned[column] ?: return@mapNotNull null
+        foot.takeIf {
+            listOf(-1, 1).any { side ->
+                val near = (1..MOST_JOINED).map { column + side * it }.firstOrNull { it !in 0 until COLUMNS || patterned[it] == null }
+                val a = near?.let { plain.getOrNull(it) } ?: return@any false
+                val b = plain.getOrNull(near + side) ?: return@any false
+                val across = (b.yM - a.yM).takeIf { abs(it) > 0.005f } ?: return@any false
+                abs(a.xM + (b.xM - a.xM) / across * (foot.yM - a.yM) - foot.xM) < IN_LINE_M
+            }
+        }
     }
 }

@@ -28,11 +28,20 @@ class ObstacleMemory {
     private class Cell(var points: Int, var pictures: Int, var lastSeenMs: Long) {
         var sumX = 0.0
         var sumY = 0.0
-        /** Floor points seen through this place since something was last measured in it. */
-        var seenThrough = 0
+        /** Lines of sight to the floor behind it since something was last measured here: through this place, left and right of it. */
+        val seenPast = IntArray(3)
+        /**
+         * Only floor seen on both sides too tells that nothing stands here. Past the edge of a box floor is always seen
+         * within a few centimetres of its last place, and round a thin leg on both sides: that made the rover forget what it then touched.
+         */
+        val isSeenThrough get() = seenPast[0] >= MIN_SEEN_THROUGH && seenPast[1] >= MIN_SEEN_BESIDE && seenPast[2] >= MIN_SEEN_BESIDE
         /** Where in the cell things were measured, not just its middle. */
         val x get() = (sumX / points).toFloat()
         val y get() = (sumY / points).toFloat()
+        /** Straight behind what was measured, as the rover looked: sums like [sumX]. No points: nothing is supposed there. */
+        var backPoints = 0
+        var backX = 0.0
+        var backY = 0.0
         /** Known from an earlier run, not measured in this one. */
         var earlier = false
     }
@@ -56,25 +65,35 @@ class ObstacleMemory {
     /** Adds what one picture showed, taken at [pose]; distances are from the lens. */
     @Synchronized
     fun add(points: List<ObstaclePoint>, pose: LocalPose, nowMs: Long) {
-        place(points, cameraAheadM, pose, nowMs)
+        place(points, cameraAheadM, pose, nowMs, hasBack = true)
         // Only the front of things: what is seen behind something else has its own front elsewhere.
         val near = points.filter { it.aheadM in MIN_RANGE_M..MAX_RANGE_M }.groupBy { floor(it.leftM / CELL_M).toInt() }.values.flatMap { strip ->
             val front = strip.minOf { it.aheadM }
             strip.filter { it.aheadM <= front + CELL_M }
         }
+        // Each depth by itself: where both fall into one place a single picture is enough, which errs on the careful side.
         for (depth in HIDDEN_DEPTHS_M) put(
             hidden, near.map { ObstaclePoint(it.aheadM + depth, it.leftM) }, cameraAheadM, pose, nowMs,
         )
         hidden.values.removeAll { c -> isOutdated(c, pose, nowMs) }
     }
 
-    private fun place(points: List<ObstaclePoint>, sensorAheadM: Float, pose: LocalPose, nowMs: Long) {
-        put(cells, points.filter { it.aheadM in MIN_RANGE_M..MAX_RANGE_M }, sensorAheadM, pose, nowMs)
+    /**
+     * Thin legs seen in one picture, [legs] from the middle of the rover. They hold only a few points to follow, so
+     * [add] learns of them late or never. Nothing is supposed behind them: a leg is as deep as it is wide.
+     */
+    @Synchronized
+    fun addLegs(legs: List<ObstaclePoint>, pose: LocalPose, nowMs: Long) =
+        place(legs.flatMap { leg -> List(MIN_POINTS / MIN_PICTURES) { leg } }, 0f, pose, nowMs, maxRangeM = MAX_LEG_RANGE_M)
+
+    private fun place(points: List<ObstaclePoint>, sensorAheadM: Float, pose: LocalPose, nowMs: Long, hasBack: Boolean = false, maxRangeM: Float = MAX_RANGE_M) {
+        put(cells, points.filter { it.aheadM in MIN_RANGE_M..maxRangeM }, sensorAheadM, pose, nowMs, hasBack)
         for ((k, cell) in cells) if (cell.pictures >= LASTING_PICTURES) lasting[k] = cell
         cells.values.removeAll { c -> isOutdated(c, pose, nowMs) }
     }
 
-    private fun put(cells: HashMap<Long, Cell>, points: List<ObstaclePoint>, sensorAheadM: Float, pose: LocalPose, nowMs: Long) {
+    private fun put(cells: HashMap<Long, Cell>, points: List<ObstaclePoint>, sensorAheadM: Float, pose: LocalPose, nowMs: Long, hasBack: Boolean = false) {
+        val yaw = Math.toRadians(pose.yawDeg.toDouble())
         val inPicture = HashSet<Long>()
         for (p in points) {
             val (x, y) = toMap(p.aheadM + sensorAheadM, p.leftM, pose)
@@ -83,9 +102,14 @@ class ObstacleMemory {
             cell.points++
             cell.sumX += x
             cell.sumY += y
+            if (hasBack) {
+                cell.backPoints++
+                cell.backX += x + THINNEST_M * cos(yaw)
+                cell.backY += y + THINNEST_M * sin(yaw)
+            }
             if (inPicture.add(k)) cell.pictures++
             cell.lastSeenMs = nowMs
-            cell.seenThrough = 0
+            cell.seenPast.fill(0)
         }
     }
 
@@ -128,21 +152,24 @@ class ObstacleMemory {
         // The same cell must not count one picture twice, also when it stands in two of the lists.
         val all = LinkedHashSet<Cell>().apply { addAll(cells.values); addAll(hidden.values); addAll(lasting.values) }
         countSeenThrough(all, pose, floor)
-        for (list in listOf(cells, hidden, lasting)) list.values.removeAll { it.seenThrough >= MIN_SEEN_THROUGH }
+        for (list in listOf(cells, hidden, lasting)) list.values.removeAll { it.isSeenThrough }
     }
 
     private fun countSeenThrough(places: Collection<Cell>, pose: LocalPose, floor: List<ObstaclePoint>) {
         if (places.isEmpty() || floor.isEmpty()) return
-        val counts = NativeBrain.seenThrough(NativeBrain.flat(places.map { Pair(it.x, it.y) }), flat(floor), pose, cameraAheadM, CELL_M, SEEN_THROUGH_M)
+        val counts = NativeBrain.seenThrough(NativeBrain.flat(places.map { Pair(it.x, it.y) }), flat(floor), pose, cameraAheadM, CELL_M, SEEN_THROUGH_M, SEEN_BESIDE_M.start, SEEN_BESIDE_M.endInclusive)
         for ((i, c) in places.withIndex()) {
             if (counts != null) {
-                c.seenThrough += counts[i].toInt()
+                for (k in 0..2) c.seenPast[k] += counts[3 * i + k].toInt()
                 continue
             }
             val (ahead, left) = toBody(c, pose, 0f)
             val fromCamera = ahead - cameraAheadM
-            if (fromCamera > 0f) c.seenThrough += floor.count { p ->
-                fromCamera < p.aheadM - CELL_M && kotlin.math.abs(p.leftM * fromCamera / p.aheadM - left) <= SEEN_THROUGH_M
+            if (fromCamera > 0f) for (p in floor) {
+                if (fromCamera >= p.aheadM - CELL_M) continue
+                val beside = p.leftM * fromCamera / p.aheadM - left
+                if (kotlin.math.abs(beside) <= SEEN_THROUGH_M) c.seenPast[0]++
+                else if (kotlin.math.abs(beside) in SEEN_BESIDE_M) c.seenPast[if (beside > 0f) 1 else 2]++
             }
         }
     }
@@ -173,7 +200,11 @@ class ObstacleMemory {
     @Synchronized
     fun hiddenPositions(pose: LocalPose, nowMs: Long): List<Pair<Float, Float>> =
         hidden.filterKeys { k -> cells[k]?.let(::isSolid) != true }.values
-            .filter { c -> isSolid(c) && !isOutdated(c, pose, nowMs) }.map { Pair(it.x, it.y) }
+            .filter { c -> isSolid(c) && !isOutdated(c, pose, nowMs) }.map { Pair(it.x, it.y) } + backs(pose, nowMs)
+
+    /** The far side of thin walls: floor seen past them removes [hidden], and the rover cut the corner it did not know of. */
+    private fun backs(pose: LocalPose, nowMs: Long) = cells.values.filter { c -> c.backPoints > 0 && isSolid(c) && !isOutdated(c, pose, nowMs) }
+        .map { Pair((it.backX / it.backPoints).toFloat(), (it.backY / it.backPoints).toFloat()) }
 
     @Synchronized
     fun clear() {
@@ -216,9 +247,13 @@ class ObstacleMemory {
         const val MIN_RANGE_M = 0.05f
         /** Further off the measured distance came out up to a third short, and stood in free space. */
         const val MAX_RANGE_M = 0.80f
+        /** The foot of a leg is measured by the height of the lens, not by motion: right to a centimetre still at 1 m. */
+        const val MAX_LEG_RANGE_M = 1.25f
         const val MIN_POINTS = 4
         /** Straight behind the front of a thing: along the line of sight it would seem wider than it is. */
         val HIDDEN_DEPTHS_M = floatArrayOf(0.10f, 0.20f)
+        /** Nothing measured is taken for thinner than this. */
+        const val THINNEST_M = 0.05f
         /** Only what is in the way now: the beam is wide, further off it says little about where. */
         const val MAX_SONAR_M = 0.60f
         /** Readings (10 per second) with an unchanged heading before one counts. */
@@ -227,8 +262,11 @@ class ObstacleMemory {
         /** Seen in this many pictures, a thing is worth remembering for the next run. */
         const val LASTING_PICTURES = 8
         /** A line of sight this near to a place goes through it. */
-        const val SEEN_THROUGH_M = 0.03f
-        const val MIN_SEEN_THROUGH = 3
+        const val SEEN_THROUGH_M = 0.01f
+        const val MIN_SEEN_THROUGH = 2
+        /** Further off than an edge is wrong by, see [Cell.isSeenThrough]. */
+        val SEEN_BESIDE_M = 0.03f..0.06f
+        const val MIN_SEEN_BESIDE = 1
         const val FAR_M = 3.0f
         const val FORGET_MS = 30_000L
         /** Well measured: the rover often comes back to its other side later than after half a minute. */

@@ -170,15 +170,15 @@ pub extern "system" fn Java_io_github_invinciblexray_andropi_rust_NativeBrain_ma
     })
 }
 
-/// How many lines of sight to the floor went through each place.
+/// How many lines of sight to the floor went through each place, left and right of it.
 #[no_mangle]
 pub extern "system" fn Java_io_github_invinciblexray_andropi_rust_NativeBrain_seenThrough0(
     env: Env, _this: Object, places: Object, floor: Object, numbers: Object,
 ) -> Object {
     answer(env, |java| {
         let (places, floor) = (finite(java.floats(places)?)?, finite(java.floats(floor)?)?);
-        let mut n = Numbers::of(java, numbers, 6)?;
-        let counts = seen_through(&places, &floor, n.pair(), n.f32(), n.f32(), n.f32(), n.f32());
+        let mut n = Numbers::of(java, numbers, 8)?;
+        let counts = seen_through(&places, &floor, n.pair(), n.f32(), n.f32(), n.f32(), n.f32(), n.pair());
         Some(java.new_doubles(&counts.iter().map(|&c| c as f64).collect::<Vec<_>>()))
     })
 }

@@ -288,8 +288,9 @@ class NavigationSafetyGate(
         )
     }
 
-    /** True when the next moments of this motion bring the rover nearer than its half width to a remembered obstacle. */
+    /** True when the next moments of this motion bring the rover nearer than its half width, or in a curve one of its corners, to a remembered obstacle. */
     internal fun wouldTouch(v: Float, w: Float, worldModel: NavigationWorldModel): Boolean {
+        if (kotlin.math.abs(w) > STRAIGHT_RAD_S && BodyRoom.curveTouches(v, w, worldModel, LOOK_AHEAD_S, LOOK_AHEAD_STEPS)) return true
         // The same width as for the way ahead: with more, the rover would face an open way and not be allowed to take it.
         val keepM = worldModel.roverSize.halfWidthM
         val pose = worldModel.pose
@@ -322,6 +323,8 @@ class NavigationSafetyGate(
         private const val SPOT_MPS = 0.05f
         private const val LOOK_AHEAD_S = 0.6f
         private const val LOOK_AHEAD_STEPS = 4
+        /** Slower turning than this is driving straight on. */
+        private const val STRAIGHT_RAD_S = 0.1f
     }
 
     /** Result of the semantic corridor check for a forward command. */

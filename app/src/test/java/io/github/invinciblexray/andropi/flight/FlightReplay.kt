@@ -28,6 +28,10 @@ class FlightReplay {
     /** Called for each tick of the recording, with what this code knows at that moment. */
     var onTick: ((FlightTick, VisualInertialLocalizer, LocalSpatialMapper) -> Unit)? = null
 
+    /** What the last picture showed. */
+    var lastSeen: GeometricVisionResult? = null
+        private set
+
     /** Changes the camera geometry of the recording: what if the app had been told something else? */
     var geometry: (io.github.invinciblexray.andropi.core.model.CameraGeometry) -> io.github.invinciblexray.andropi.core.model.CameraGeometry = { it }
 
@@ -49,7 +53,7 @@ class FlightReplay {
             now?.command?.let { it.copy(ageMs = if (it.ageMs >= STOP_SETTLED_MS) A_MINUTE_MS else -A_MINUTE_MS).toMotion(System.currentTimeMillis()) }
         }
         pipeline.gyroTurnProvider = { from, to -> now?.turns?.firstOrNull { it.fromNs == from && it.toNs == to }?.toTurn() }
-        pipeline.onGeometricResult = { result = it }
+        pipeline.onGeometricResult = { result = it; lastSeen = it }
         FlightFormat.read(input) { entry, jpeg ->
             when (entry.type) {
                 FlightEntry.START -> start = entry
@@ -63,6 +67,7 @@ class FlightReplay {
                     y.rewind()
                     now = f
                     result = null
+                    lastSeen = null
                     pipeline.processFrame(CameraFrame(f.seq, f.tNs, f.w, f.h, rotationDegrees = f.rotation, yBuffer = y), f.imu?.toReading())
                     val phone = f.result
                     val pc = result?.let { FlightTap.result(it, localizer.localPoseFlow.value, pipeline.lastMeasuredForwardSpeedMps) }

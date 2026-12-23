@@ -48,7 +48,7 @@ class NativeBrainTest {
     fun aValueThatIsNoNumber_isRefused_andKotlinDoesIt() {
         NativeBrain.using(rust = true) {
             val refused = NativeBrain.refused
-            assertNull(NativeBrain.seenThrough(floatArrayOf(Float.NaN, 0f), floatArrayOf(1f, 0f), LocalPose.ORIGIN, 0f, 0.1f, 0.03f))
+            assertNull(NativeBrain.seenThrough(floatArrayOf(Float.NaN, 0f), floatArrayOf(1f, 0f), LocalPose.ORIGIN, 0f, 0.1f, 0.01f, 0.03f, 0.06f))
             assertEquals(refused + 1, NativeBrain.refused)
         }
     }

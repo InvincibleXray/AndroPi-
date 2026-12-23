@@ -39,6 +39,21 @@ object BodyRoom {
     }
 
     /**
+     * True when driving on in this curve for [sec] brings a corner too near to a remembered thing. A corner reaches
+     * further than half the width, which is all that is kept free beside a straight way.
+     */
+    fun curveTouches(v: Float, w: Float, world: NavigationWorldModel, sec: Float, steps: Int, marginM: Float = RoverSize.PLACE_ERROR_M): Boolean {
+        val near = near(world, marginM + v * sec)
+        if (near.isEmpty()) return false
+        val yaw = Math.toRadians(world.pose.yawDeg.toDouble()).toFloat()
+        return (1..steps).any { step ->
+            val t = sec * step / steps
+            val middle = yaw + w * t / 2
+            comesNearer(near, world, world.pose.xM + v * t * cos(middle), world.pose.yM + v * t * sin(middle), yaw + w * t, yaw, marginM)
+        }
+    }
+
+    /**
      * True when straight back, [BACK_AHEAD_M] far, everything under the rover was seen free and it comes
      * nearer to nothing it remembers. Unknown is not free.
      */
@@ -71,7 +86,7 @@ object BodyRoom {
     /** Feet of walls count for every motion: what stops a turn must not be driven at to make room for it. */
     private fun near(world: NavigationWorldModel, extraM: Float): List<Pair<Float, Float>> {
         val reach = hypot(world.roverSize.widthM, world.roverSize.lengthM) / 2 + extraM
-        return (world.spatialMap.solidPoints + world.spatialMap.wallFeet).filter { (x, y) -> hypot(x - world.pose.xM, y - world.pose.yM) < reach }
+        return (world.spatialMap.solidPoints + world.spatialMap.wallFeet + world.spatialMap.wallEnds).filter { (x, y) -> hypot(x - world.pose.xM, y - world.pose.yM) < reach }
     }
 
     /** What is too near already does not hold the rover fast: it only must not get nearer still. */

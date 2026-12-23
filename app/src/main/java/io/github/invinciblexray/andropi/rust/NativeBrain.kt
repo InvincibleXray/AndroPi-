@@ -129,10 +129,12 @@ internal object NativeBrain {
         ),
     ))
 
-    /** How many lines of sight to the places [floor] went through each of [places]. */
-    fun seenThrough(places: FloatArray, floor: FloatArray, pose: LocalPose, cameraAheadM: Float, cellM: Float, nearM: Float): DoubleArray? =
+    /** How many lines of sight to the places [floor] went through each of [places] (nearer than [nearM]), left and right of it ([sideFromM] to [sideToM]). */
+    fun seenThrough(
+        places: FloatArray, floor: FloatArray, pose: LocalPose, cameraAheadM: Float, cellM: Float, nearM: Float, sideFromM: Float, sideToM: Float,
+    ): DoubleArray? =
         if (!isAvailable) null else answer(seenThrough0(
-            places, floor, doubleArrayOf(pose.xM.toDouble(), pose.yM.toDouble(), pose.yawDeg.toDouble(), cameraAheadM.toDouble(), cellM.toDouble(), nearM.toDouble()),
+            places, floor, doubleArrayOf(pose.xM.toDouble(), pose.yM.toDouble(), pose.yawDeg.toDouble(), cameraAheadM.toDouble(), cellM.toDouble(), nearM.toDouble(), sideFromM.toDouble(), sideToM.toDouble()),
         ))
 
     /** Step over the floor, points that agree, points, spread, confidence, then angle and step of single points; empty = not measured. */

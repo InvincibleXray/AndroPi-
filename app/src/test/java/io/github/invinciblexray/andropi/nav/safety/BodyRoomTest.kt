@@ -57,6 +57,17 @@ class BodyRoomTest {
         assertEquals("straight past it", 0.12f, vet(auto(0.12f, 0f), world(Pair(-0.05f, 0.12f))).safeCommand.linearVelocityMps)
     }
 
+    /** The middle of the rover keeps half its width from the thing all the way; its corner does not. */
+    @Test
+    fun aCurveThatBringsOnlyACornerNear_isRefused_straightOnAndAwayAreNot() {
+        val end = Pair(0.05f, 0.135f)
+        val into = vet(auto(0.10f, 1.0f), world(end))
+        assertEquals(0f, into.safeCommand.linearVelocityMps)
+        assertTrue(NavigationSafetyGate.TOO_CLOSE_BESIDE in into.reasons)
+        assertEquals("straight on", 0.10f, vet(auto(0.10f, 0f), world(end)).safeCommand.linearVelocityMps)
+        assertEquals("nothing there", 0.10f, vet(auto(0.10f, 1.0f), world()).safeCommand.linearVelocityMps)
+    }
+
     /** A curve that the gate stops must not go on as a turn on the spot beside the thing. */
     @Test
     fun aCurveThatIsStopped_doesNotBecomeATurnIntoTheThing() {

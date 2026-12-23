@@ -559,6 +559,12 @@ class GeometricVisionPipeline(
             memory.add(floor.obstacles, localPose, startTimeMs)
         }
 
+        val steady = geoNow?.takeIf { it.isCalibrated && gyroTurn != null && abs(gyroTurn.yawRad) < WALL_FEET_TURN_RAD }
+        if (localPose != null && memory != null && steady != null) {
+            val legs = LegFinder.find(frame, steady, pitchNowDeg, ObstacleMemory.MAX_LEG_RANGE_M)
+            if (legs.isNotEmpty()) memory.addLegs(legs.map { ObstaclePoint(it.foot.xM, it.foot.yM) }, localPose, startTimeMs)
+        }
+
         val mapState = if (localPose != null && spatialMapper != null) {
             spatialMapper.updateFromVision(
                 occupancyCells = if (isTurningFast) emptyList() else occupancyGrid.cells,
@@ -570,7 +576,7 @@ class GeometricVisionPipeline(
             )
         } else null
 
-        val wallFeet = geoNow?.takeIf { it.isCalibrated && gyroTurn != null && abs(gyroTurn.yawRad) < WALL_FEET_TURN_RAD }?.let { WallFoot.find(frame, it, pitchNowDeg, WALL_FEET_M, rawVectors.map { v -> v.currX to v.currY }) }
+        val wallFeet = steady?.let { WallFoot.find(frame, it, pitchNowDeg, WALL_FEET_M, rawVectors.map { v -> v.currX to v.currY }) }
         val elapsedMs = System.currentTimeMillis() - startTimeMs
 
         // Step 15: Notify diagnostics callback with enriched Phase 4 & 5 metrics
