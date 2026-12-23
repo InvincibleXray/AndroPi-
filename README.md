@@ -20,7 +20,7 @@
 
 | Feature | Details |
 |---|---|
-| 📷 Vision navigation | Camera2/CameraX + optical flow + ground-plane geometry → local occupancy map (24×24 cells, 0.25 m) |
+| 📷 Vision navigation | Camera2/CameraX + optical flow + ground-plane geometry → local occupancy map (10 cm cells, 3 m around the start) |
 | 🧭 Autonomous goals | A* planner + frontier creep + pure-pursuit controller → `DRIVE{v, w}` command |
 | 🧠 Object detection | YOLO (TFLite) + ByteTracker; a person or object in the driving corridor → slow down / stop |
 | 🛡️ Safety layers | Tilt check, link watchdog, stale-perception stop, E-stop latch, directional proximity block (forward blocked, reversing still allowed) |
@@ -78,14 +78,18 @@ New release: push a `vX.Y.Z` tag → GitHub Actions runs the tests, builds the A
 ```
 app/                     Android app (Kotlin, Jetpack Compose)
 esp32_controller/        ESP32 firmware (Arduino) + wiring doc
+rust/                    Vision, planner, map and localization in Rust
+simulator/               Simulated rover and room for the PC (Node + Three.js)
+test-results/            One page per test, with the measured numbers (Hinglish)
 reports/                 Analysis, fix and review reports (Hinglish)
+CODE_MAP.md              Every source file in one line
 CONTEXT.md / HANDOFF.md  Project rules, decisions, current status (also used by AI agents)
 AGENTS.md                Instructions for AI coding agents
 ```
 
 ## ⚠️ Status
 
-- App unit tests: **481 passing**. However, **autonomous driving on the ground has not been physically verified yet**. Motor commands have only been checked on the bench (wheels in the air).
+- App unit tests: **718 passing**; autonomous driving works in the simulator, also with the app on a real phone ([results](test-results/README.md)). However, **autonomous driving on the ground has not been physically verified yet**. Motor commands have only been checked on the bench (wheels in the air).
 - Firmware 1.2 (sensor auto-detection) has not been tested on hardware yet.
 - On the first runs, keep the robot at the **lowest speed** with a hand on **E-STOP**.
 
@@ -93,4 +97,4 @@ Details: [`HANDOFF.md`](HANDOFF.md) and [`reports/`](reports/).
 
 ## 📄 License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE). Use it, change it, build on it. If you pass it on, keep the [`NOTICE`](NOTICE) file with it: that is the credit for this work.

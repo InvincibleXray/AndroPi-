@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+message: "If you use AndroPi in your work, please credit it like this."
+title: "AndroPi: an Android phone as the brain of a small robot"
+type: software
+authors:
+  - alias: InvincibleXray
+repository-code: "https://github.com/InvincibleXray/AndroPi-"
+license: Apache-2.0
