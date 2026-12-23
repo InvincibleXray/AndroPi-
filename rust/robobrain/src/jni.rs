@@ -1,4 +1,4 @@
-//! The functions Kotlin calls (`NativeVision`). Arrays are copied in and out, so nothing here holds on
+//! The functions Kotlin calls for the vision (`NativeVision`), and the way to Java's arrays. Arrays are copied in and out, so nothing here holds on
 //! to memory of the app, and wrong sizes or a panic give `null`: Kotlin then does the work itself.
 
 use crate::picture::{average5, corners, noise, small, Corners, SCALE};
@@ -6,23 +6,30 @@ use crate::track::{coarse, track, Picture, Settings, Small};
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-type Env = *mut *const [*const c_void; 233];
-type Object = *mut c_void;
+pub type Env = *mut *const [*const c_void; 233];
+pub type Object = *mut c_void;
 
 // Places in the function table of the Java Native Interface (JNI specification, chapter 4).
 const GET_ARRAY_LENGTH: usize = 171;
 const NEW_BYTE_ARRAY: usize = 176;
 const NEW_FLOAT_ARRAY: usize = 181;
+const NEW_DOUBLE_ARRAY: usize = 182;
 const GET_BYTE_ARRAY_REGION: usize = 200;
+const GET_INT_ARRAY_REGION: usize = 203;
+const GET_LONG_ARRAY_REGION: usize = 204;
 const GET_FLOAT_ARRAY_REGION: usize = 205;
+const GET_DOUBLE_ARRAY_REGION: usize = 206;
 const SET_BYTE_ARRAY_REGION: usize = 208;
+const SET_INT_ARRAY_REGION: usize = 211;
+const SET_LONG_ARRAY_REGION: usize = 212;
 const SET_FLOAT_ARRAY_REGION: usize = 213;
+const SET_DOUBLE_ARRAY_REGION: usize = 214;
 
 type Length = unsafe extern "system" fn(Env, Object) -> i32;
 type NewArray = unsafe extern "system" fn(Env, i32) -> Object;
 type Region = unsafe extern "system" fn(Env, Object, i32, i32, *mut c_void);
 
-struct Java(Env);
+pub struct Java(Env);
 
 impl Java {
     /// # Safety
@@ -43,12 +50,45 @@ impl Java {
         }
     }
 
-    fn bytes(&self, array: Object) -> Option<Vec<u8>> {
+    pub fn bytes(&self, array: Object) -> Option<Vec<u8>> {
         self.read(array, GET_BYTE_ARRAY_REGION)
     }
 
-    fn floats(&self, array: Object) -> Option<Vec<f32>> {
+    pub fn floats(&self, array: Object) -> Option<Vec<f32>> {
         self.read(array, GET_FLOAT_ARRAY_REGION)
+    }
+
+    pub fn doubles(&self, array: Object) -> Option<Vec<f64>> {
+        self.read(array, GET_DOUBLE_ARRAY_REGION)
+    }
+
+    pub fn ints(&self, array: Object) -> Option<Vec<i32>> {
+        self.read(array, GET_INT_ARRAY_REGION)
+    }
+
+    pub fn longs(&self, array: Object) -> Option<Vec<i64>> {
+        self.read(array, GET_LONG_ARRAY_REGION)
+    }
+
+    /// Writes over an array of Kotlin that has this very length.
+    fn put<T>(&self, array: Object, values: &[T], region: usize) {
+        unsafe { self.function::<Region>(region)(self.0, array, 0, values.len() as i32, values.as_ptr().cast_mut().cast()) }
+    }
+
+    pub fn put_bytes(&self, array: Object, values: &[u8]) {
+        self.put(array, values, SET_BYTE_ARRAY_REGION);
+    }
+
+    pub fn put_ints(&self, array: Object, values: &[i32]) {
+        self.put(array, values, SET_INT_ARRAY_REGION);
+    }
+
+    pub fn put_longs(&self, array: Object, values: &[i64]) {
+        self.put(array, values, SET_LONG_ARRAY_REGION);
+    }
+
+    pub fn put_floats(&self, array: Object, values: &[f32]) {
+        self.put(array, values, SET_FLOAT_ARRAY_REGION);
     }
 
     fn write<T>(&self, values: &[T], new: usize, region: usize) -> Object {
@@ -64,9 +104,13 @@ impl Java {
     fn new_floats(&self, values: &[f32]) -> Object {
         self.write(values, NEW_FLOAT_ARRAY, SET_FLOAT_ARRAY_REGION)
     }
+
+    pub fn new_doubles(&self, values: &[f64]) -> Object {
+        self.write(values, NEW_DOUBLE_ARRAY, SET_DOUBLE_ARRAY_REGION)
+    }
 }
 
-fn answer(env: Env, work: impl FnOnce(&Java) -> Option<Object>) -> Object {
+pub fn answer(env: Env, work: impl FnOnce(&Java) -> Option<Object>) -> Object {
     let java = Java(env);
     catch_unwind(AssertUnwindSafe(|| work(&java))).ok().flatten().unwrap_or(std::ptr::null_mut())
 }

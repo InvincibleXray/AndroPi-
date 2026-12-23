@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.localization
 
+import io.github.invinciblexray.andropi.rust.NativeBrain
 import io.github.invinciblexray.andropi.core.model.CameraFrame
 import io.github.invinciblexray.andropi.vision.FlowVector
 import kotlin.math.cos
@@ -52,6 +53,10 @@ class LandmarkManager(
         timestampNs: Long,
     ): List<Landmark> {
         if (inliers.isEmpty()) return landmarks
+        if (updateInRust(inliers, currentPose, frame, timestampNs)) {
+            pruneIfNeeded()
+            return landmarks
+        }
 
         val cosYaw = cos(Math.toRadians(currentPose.yawDeg.toDouble())).toFloat()
         val sinYaw = sin(Math.toRadians(currentPose.yawDeg.toDouble())).toFloat()
@@ -103,6 +108,51 @@ class LandmarkManager(
 
         pruneIfNeeded()
         return landmarks
+    }
+
+    /** The same in Rust; false when nothing was done. */
+    private fun updateInRust(inliers: List<FlowVector>, pose: LocalPose, frame: CameraFrame?, timestampNs: Long): Boolean {
+        if (!NativeBrain.isAvailable) return false
+        // Only new landmarks need the picture.
+        val picture = frame.takeIf { landmarks.size < maxCapacity }
+        if (picture != null && (picture.luma == null || picture.yPixelStride != 1)) return false
+        val known = FloatArray(landmarks.size * 3)
+        landmarks.forEachIndexed { i, l ->
+            known[3 * i] = l.imageX
+            known[3 * i + 1] = l.imageY
+            known[3 * i + 2] = l.quality
+        }
+        val points = FloatArray(inliers.size * 5)
+        inliers.forEachIndexed { i, v ->
+            points[5 * i] = v.prevX
+            points[5 * i + 1] = v.prevY
+            points[5 * i + 2] = v.currX
+            points[5 * i + 3] = v.currY
+            points[5 * i + 4] = v.confidence
+        }
+        val r = NativeBrain.landmarks(known, points, picture?.luma, picture?.width ?: 0, picture?.height ?: 0, pose, maxCapacity, nominalGroundDistanceM) ?: return false
+        for (i in 0 until r.size / NativeBrain.LANDMARK_SIZE) {
+            val at = i * NativeBrain.LANDMARK_SIZE
+            val isSeen = r[at + 3] != 0.0
+            if (i < landmarks.size) {
+                if (!isSeen) continue
+                val l = landmarks[i]
+                l.imageX = r[at].toFloat()
+                l.imageY = r[at + 1].toFloat()
+                l.quality = r[at + 2].toFloat()
+                l.observationCount++
+                l.lastSeenTimestampNs = timestampNs
+            } else {
+                landmarks.add(
+                    Landmark(
+                        id = nextLandmarkId++, mapXM = r[at + 4].toFloat(), mapYM = r[at + 5].toFloat(), imageX = r[at].toFloat(), imageY = r[at + 1].toFloat(),
+                        descriptor = ByteArray(16) { r[at + 6 + it].toInt().toByte() },
+                        observationCount = if (isSeen) 2 else 1, quality = r[at + 2].toFloat(), lastSeenTimestampNs = timestampNs,
+                    )
+                )
+            }
+        }
+        return true
     }
 
     /**

@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.nav.control
 
+import io.github.invinciblexray.andropi.rust.NativeBrain
 import io.github.invinciblexray.andropi.localization.LocalPose
 import io.github.invinciblexray.andropi.mapping.LocalSpatialMap
 import io.github.invinciblexray.andropi.mapping.MapCellState
@@ -48,6 +49,13 @@ class WayChooser {
         }
         val yaw = Math.toRadians(pose.yawDeg.toDouble()).toFloat()
         if (!mayDrive && !isSettled) return lastHeading?.takeIf { abs(turn(it, yaw)) >= MIN_SPOT_TURN_RAD }?.let { Choice(it, drive = false) }
+        val flatPath = FloatArray(path.waypoints.size * 2) { i -> path.waypoints[i / 2].let { if (i % 2 == 0) it.xM else it.yM } }
+        NativeBrain.choose(map, flatPath, closed.toFloatArray(), pose, yaw, halfWidthM, mayDrive, lastHeading)?.let { r ->
+            if (r.isFacing) return null
+            if (r.closesYaw) closed.add(yaw)
+            lastHeading = r.headingRad
+            return r.headingRad?.let { Choice(it, r.drive) }
+        }
         val (wayX, wayY) = pointAlong(path, pose)
         val bearing = atan2(wayY - pose.yM, wayX - pose.xM)
         val end = path.waypoints.last()

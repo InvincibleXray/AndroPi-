@@ -1,6 +1,7 @@
 package io.github.invinciblexray.andropi.vision
 
 import io.github.invinciblexray.andropi.core.model.CameraFrame
+import io.github.invinciblexray.andropi.rust.RustComparison
 
 /**
  * The heavy loops of the vision in Rust (`rust/robobrain`). They give bit for bit the same numbers as the
@@ -25,33 +26,19 @@ internal object NativeVision {
         e.message ?: e.javaClass.simpleName
     }
 
-    private enum class Check { NOT_YET, RUNNING, SAME, DIFFERENT }
-
-    @Volatile
-    private var check = Check.NOT_YET
+    private val comparison = RustComparison("NativeVision") { NativeVisionCheck.run().let { it.isSame to it.text } }
 
     /** What the comparison on this phone said, with the time both versions took. */
-    @Volatile
-    var report: String = ""
-        private set
+    val report: String get() = comparison.report
+
+    /** For tests and replays only: waits until the comparison is done, see [RustComparison]. */
+    fun awaitComparison(): Boolean = problem == null && comparison.await()
 
     val isAvailable: Boolean
         get() {
             if (!isOn || problem != null) return false
-            if (check == Check.NOT_YET) compareOnce()
-            return check == Check.SAME
+            return comparison.hasPassed()
         }
-
-    private fun compareOnce() {
-        synchronized(this) {
-            if (check != Check.NOT_YET) return
-            check = Check.RUNNING // from here on the Kotlin versions run, also those that are compared
-        }
-        val result = runCatching { NativeVisionCheck.run() }
-        report = result.getOrNull()?.text ?: "Rust vision not used, the comparison failed: ${result.exceptionOrNull()}"
-        check = if (result.getOrNull()?.isSame == true) Check.SAME else Check.DIFFERENT
-        android.util.Log.i("NativeVision", report)
-    }
 
     fun corners(
         luma: ByteArray, width: Int, height: Int, maxFeatures: Int, minQuality: Float, minDistance: Int, patchRadius: Int, borderMargin: Int, sampleStep: Int,

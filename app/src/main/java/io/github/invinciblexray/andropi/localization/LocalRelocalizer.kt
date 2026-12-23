@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.localization
 
+import io.github.invinciblexray.andropi.rust.NativeBrain
 import io.github.invinciblexray.andropi.mapping.Keyframe
 import kotlin.math.hypot
 
@@ -39,7 +40,12 @@ class LocalRelocalizer(
         var bestMatchCount = 0
         var bestKeyframe: Keyframe? = null
 
-        for (i in keyframes.indices) {
+        val inRust = searchInRust(visibleLandmarks, keyframes)
+        if (inRust != null && inRust.isNotEmpty()) {
+            bestKeyframe = keyframes[inRust[0].toInt()]
+            bestMatchCount = inRust[1].toInt()
+        }
+        if (inRust == null) for (i in keyframes.indices) {
             val kf = keyframes[i]
             var matches = 0
 
@@ -95,6 +101,12 @@ class LocalRelocalizer(
             matchedLandmarksCount = bestMatchCount,
             matchConfidence = matchConfidence,
         )
+    }
+
+    private fun searchInRust(visible: List<Landmark>, keyframes: List<Keyframe>): DoubleArray? {
+        if (!NativeBrain.isAvailable || visible.any { it.descriptor.size != 16 } || keyframes.any { k -> k.landmarks.any { it.descriptor.size != 16 } }) return null
+        fun bytes(landmarks: List<Landmark>) = ByteArray(landmarks.size * 16) { landmarks[it / 16].descriptor[it % 16] }
+        return NativeBrain.keyframe(bytes(visible), bytes(keyframes.flatMap { it.landmarks }), IntArray(keyframes.size) { keyframes[it].landmarks.size }, maxHammingDistance, minMatchingLandmarks)
     }
 
     /**

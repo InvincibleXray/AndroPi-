@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.mapping
 
+import io.github.invinciblexray.andropi.rust.NativeBrain
 import io.github.invinciblexray.andropi.core.model.RoverSize
 import io.github.invinciblexray.andropi.localization.LocalPose
 import kotlin.math.cos
@@ -9,6 +10,9 @@ import kotlin.math.sin
 
 /** A point that stands above the floor, as measured from the camera: [aheadM] forward, [leftM] to the left. */
 data class ObstaclePoint(val aheadM: Float, val leftM: Float)
+
+/** ahead, left, ahead, left ... */
+internal fun flat(points: List<ObstaclePoint>) = FloatArray(points.size * 2) { i -> points[i / 2].let { if (i % 2 == 0) it.aheadM else it.leftM } }
 
 /**
  * Remembers where something was seen standing on the floor.
@@ -121,19 +125,26 @@ class ObstacleMemory {
      */
     @Synchronized
     fun floorSeen(pose: LocalPose, floor: List<ObstaclePoint>) {
-        fun goneNow(c: Cell): Boolean {
+        // The same cell must not count one picture twice, also when it stands in two of the lists.
+        val all = LinkedHashSet<Cell>().apply { addAll(cells.values); addAll(hidden.values); addAll(lasting.values) }
+        countSeenThrough(all, pose, floor)
+        for (list in listOf(cells, hidden, lasting)) list.values.removeAll { it.seenThrough >= MIN_SEEN_THROUGH }
+    }
+
+    private fun countSeenThrough(places: Collection<Cell>, pose: LocalPose, floor: List<ObstaclePoint>) {
+        if (places.isEmpty() || floor.isEmpty()) return
+        val counts = NativeBrain.seenThrough(NativeBrain.flat(places.map { Pair(it.x, it.y) }), flat(floor), pose, cameraAheadM, CELL_M, SEEN_THROUGH_M)
+        for ((i, c) in places.withIndex()) {
+            if (counts != null) {
+                c.seenThrough += counts[i].toInt()
+                continue
+            }
             val (ahead, left) = toBody(c, pose, 0f)
             val fromCamera = ahead - cameraAheadM
             if (fromCamera > 0f) c.seenThrough += floor.count { p ->
                 fromCamera < p.aheadM - CELL_M && kotlin.math.abs(p.leftM * fromCamera / p.aheadM - left) <= SEEN_THROUGH_M
             }
-            return c.seenThrough >= MIN_SEEN_THROUGH
         }
-        val shown = cells.values.toSet()
-        cells.values.removeAll { goneNow(it) }
-        hidden.values.removeAll { goneNow(it) }
-        // The same cell must not count one picture twice.
-        lasting.values.removeAll { if (it in shown) it.seenThrough >= MIN_SEEN_THROUGH else goneNow(it) }
     }
 
     /** What an earlier run found around this place, in the map of this one. */

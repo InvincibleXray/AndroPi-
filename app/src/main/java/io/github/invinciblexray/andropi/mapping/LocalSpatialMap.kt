@@ -15,7 +15,7 @@ class LocalSpatialMap(
     val resolutionM: Float = CELL_M,
     private val maxKeyframes: Int = 12,
     private val confidenceDecayPerSec: Float = 0.92f,
-    private val minConfidenceThreshold: Float = 0.20f,
+    internal val minConfidenceThreshold: Float = 0.20f,
 ) {
     // Pre-allocated cells
     val cells: Array<Array<LocalMapCell>> = Array(gridWidth) { gx ->
@@ -144,6 +144,21 @@ class LocalSpatialMap(
         cell.lastUpdatedMs = timestampMs
     }
 
+    /** State of every cell as its number in [MapCellState], x + y * [gridWidth]. */
+    fun states() = ByteArray(gridWidth * gridHeight) { cells[it % gridWidth][it / gridWidth].state.ordinal.toByte() }
+
+    fun confidences() = FloatArray(gridWidth * gridHeight) { cells[it % gridWidth][it / gridWidth].confidence }
+
+    /** Takes over what was worked out from [states] and [confidences]; [touched]: 1 for cells updated at [nowMs]. */
+    internal fun takeOver(states: ByteArray, confidence: FloatArray, touched: ByteArray, nowMs: Long) {
+        for (i in states.indices) {
+            val cell = cells[i % gridWidth][i / gridWidth]
+            cell.state = STATES[states[i].toInt()]
+            cell.confidence = confidence[i]
+            if (touched[i].toInt() != 0) cell.lastUpdatedMs = nowMs
+        }
+    }
+
     /** Nothing is known about this cell any more. */
     fun forgetCell(gridX: Int, gridY: Int) {
         cells[gridX][gridY].state = MapCellState.UNCERTAIN
@@ -154,16 +169,19 @@ class LocalSpatialMap(
      * Applies temporal decay across all cells.
      */
     fun decay(nowMs: Long) {
-        if (lastDecayTimeMs <= 0L) {
-            lastDecayTimeMs = nowMs
-            return
-        }
-        val dtSec = ((nowMs - lastDecayTimeMs) / 1000.0f).coerceIn(0.0f, 10.0f)
+        fadeSinceLast(nowMs)?.let(::fade)
+    }
+
+    /** What is left of the confidence after the time since the last call, null when none has passed. */
+    internal fun fadeSinceLast(nowMs: Long): Float? {
+        val last = lastDecayTimeMs
         lastDecayTimeMs = nowMs
-        if (dtSec <= 0f) return
+        if (last <= 0L) return null
+        val dtSec = ((nowMs - last) / 1000.0f).coerceIn(0.0f, 10.0f)
+        return if (dtSec <= 0f) null else Math.pow(confidenceDecayPerSec.toDouble(), dtSec.toDouble()).toFloat()
+    }
 
-        val decayFactor = Math.pow(confidenceDecayPerSec.toDouble(), dtSec.toDouble()).toFloat()
-
+    internal fun fade(decayFactor: Float) {
         for (x in 0 until gridWidth) {
             for (y in 0 until gridHeight) {
                 val cell = cells[x][y]
@@ -222,7 +240,6 @@ class LocalSpatialMap(
         var free = 0
         var uncertain = 0
         var totalConf = 0.0f
-        var nonUncertainCount = 0
 
         for (x in 0 until gridWidth) {
             for (y in 0 until gridHeight) {
@@ -231,18 +248,21 @@ class LocalSpatialMap(
                     MapCellState.OCCUPIED -> {
                         occupied++
                         totalConf += cell.confidence
-                        nonUncertainCount++
                     }
                     MapCellState.FREE -> {
                         free++
                         totalConf += cell.confidence
-                        nonUncertainCount++
                     }
                     MapCellState.UNCERTAIN -> uncertain++
                 }
             }
         }
 
+        return summaryOf(nowMs, isRelocalized, occupied, free, uncertain, totalConf)
+    }
+
+    internal fun summaryOf(nowMs: Long, isRelocalized: Boolean, occupied: Int, free: Int, uncertain: Int, totalConf: Float): LocalMapState {
+        val nonUncertainCount = occupied + free
         val mapConf = if (nonUncertainCount > 0) (totalConf / nonUncertainCount).coerceIn(0f, 1f) else 0.0f
 
         return LocalMapState(
@@ -313,6 +333,7 @@ class LocalSpatialMap(
         const val GRID_CELLS = 60
         /** This near to the rover, places only have to be no nearer to a thing than the rover is now. */
         const val WAY_OUT_M = 0.30f
+        private val STATES = MapCellState.values()
     }
 }
 

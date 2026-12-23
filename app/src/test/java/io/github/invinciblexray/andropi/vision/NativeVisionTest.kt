@@ -113,7 +113,7 @@ class NativeVisionTest {
     @Test
     fun theCheckOnThePhone_comparesAndAllowsTheLibrary() {
         assumeTrue(NativeVision.problem == null)
-        assertTrue(NativeVision.isAvailable)
+        assertTrue(NativeVision.awaitComparison() && NativeVision.isAvailable)
         println(NativeVision.report)
         assertTrue(NativeVision.report, NativeVision.report.startsWith("Rust vision in use"))
     }

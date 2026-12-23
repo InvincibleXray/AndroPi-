@@ -35,13 +35,19 @@ class FlightReplay {
     var tiltErrorDeg: Float? = null
 
     fun run(input: InputStream): FlightReplay {
+        // Rust, where there is a library, from the first picture on.
+        io.github.invinciblexray.andropi.vision.NativeVision.awaitComparison()
+        io.github.invinciblexray.andropi.rust.NativeBrain.awaitComparison()
         val localizer = VisualInertialLocalizer()
         val mapper = LocalSpatialMapper()
         val pipeline = GeometricVisionPipeline(localizer = localizer, spatialMapper = mapper)
         var now: FlightFrame? = null
         var result: GeometricVisionResult? = null
         pipeline.cameraGeometryProvider = { now?.camera?.toGeometry()?.let(geometry) }
-        pipeline.commandedMotionProvider = { now?.command?.toMotion(System.currentTimeMillis()) }
+        // Whether a stop has settled must not depend on how fast this PC is: then two runs would differ.
+        pipeline.commandedMotionProvider = {
+            now?.command?.let { it.copy(ageMs = if (it.ageMs >= STOP_SETTLED_MS) A_MINUTE_MS else -A_MINUTE_MS).toMotion(System.currentTimeMillis()) }
+        }
         pipeline.gyroTurnProvider = { from, to -> now?.turns?.firstOrNull { it.fromNs == from && it.toNs == to }?.toTurn() }
         pipeline.onGeometricResult = { result = it }
         FlightFormat.read(input) { entry, jpeg ->
@@ -98,5 +104,11 @@ class FlightReplay {
             compared.count { it.phone.trust == it.pc.trust }.toDouble() / compared.size,
             compared.count { it.phone.corridor == it.pc.corridor }.toDouble() / compared.size,
         )
+    }
+
+    private companion object {
+        /** As in PoseComplementaryFilter. */
+        const val STOP_SETTLED_MS = 300L
+        const val A_MINUTE_MS = 60_000L
     }
 }

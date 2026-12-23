@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.nav.planner
 
+import io.github.invinciblexray.andropi.rust.NativeBrain
 import io.github.invinciblexray.andropi.mapping.LocalSpatialMap
 import io.github.invinciblexray.andropi.mapping.MapCellState
 import io.github.invinciblexray.andropi.nav.model.LocalGoal
@@ -118,6 +119,8 @@ class AStarGridPlanner(
             )
         }
 
+        inRust(worldModel, goal, withEarlier, partly = false, lastEnd = null, startTime)?.let { return it }
+
         // Build footprint-inflated collision grid
         val inflatedBlocked = buildInflatedCollisionGrid(worldModel, withEarlier = withEarlier)
 
@@ -132,7 +135,7 @@ class AStarGridPlanner(
         val elapsed = System.currentTimeMillis() - startTime
         if (goalNode == null) {
             return PlanningResult.Failure(
-                if (iterations >= maxIterations) "A* exceeded search budget ($maxIterations steps)" else "No collision-free path exists to goal",
+                if (iterations >= maxIterations) searchTooLong() else NO_WAY,
                 expandedNodes = iterations,
                 planningTimeMs = elapsed,
             )
@@ -198,6 +201,7 @@ class AStarGridPlanner(
         if (goalGx !in 0 until w || goalGy !in 0 until h) {
             return PlanningResult.Failure("Goal ($goalGx, $goalGy) outside map bounds")
         }
+        inRust(worldModel, goal, withEarlier, partly = true, lastEnd, startTime)?.let { return it }
         if (map.cells[goalGx][goalGy].state == MapCellState.OCCUPIED) {
             return PlanningResult.Failure(GOAL_ON_OBSTACLE)
         }
@@ -272,7 +276,7 @@ class AStarGridPlanner(
         // 4. Require real progress.
         if (bestIdx == idx(startGx, startGy)) {
             return PlanningResult.Failure(
-                if (goalSeemsTooClose) GOAL_NEAR_OBSTACLE else "WAITING_FOR_PERCEPTION: no reachable known-FREE cell closer to the goal",
+                if (goalSeemsTooClose) GOAL_NEAR_OBSTACLE else WAITING,
                 expandedNodes = expanded,
                 planningTimeMs = elapsed,
             )
@@ -294,6 +298,38 @@ class AStarGridPlanner(
             planningTimeMs = elapsed,
         )
     }
+
+    private fun searchTooLong() = "A* exceeded search budget ($maxIterations steps)"
+
+    /** The same search in Rust, or null when it has to be done here. */
+    private fun inRust(
+        worldModel: NavigationWorldModel, goal: LocalGoal, withEarlier: Boolean, partly: Boolean, lastEnd: Waypoint?, startTime: Long,
+    ): PlanningResult? {
+        val map = worldModel.spatialMap
+        val r = NativeBrain.plan(
+            partly, map, withEarlier, worldModel.pose, goal.targetX, goal.targetY, goal.positionToleranceM,
+            inflationCells(worldModel), maxIterations, lastEnd?.let { Pair(it.xM, it.yM) },
+        ) ?: return null
+        val elapsed = System.currentTimeMillis() - startTime
+        val reason = when (r.code) {
+            NativeBrain.FOUND -> {
+                val way = r.way.map { (gx, gy) -> Waypoint((gx - map.gridWidth / 2f) * map.resolutionM, (gy - map.gridHeight / 2f) * map.resolutionM, gx, gy) }
+                val path = PlannedPath(way, calculatePathLength(way), System.currentTimeMillis(), isPartial = partly)
+                return PlanningResult.Success(path, expandedNodes = r.expanded, planningTimeMs = elapsed)
+            }
+            NativeBrain.GOAL_ON_OBSTACLE -> GOAL_ON_OBSTACLE
+            NativeBrain.GOAL_NEAR_OBSTACLE -> GOAL_NEAR_OBSTACLE
+            NativeBrain.GOAL_WALLED_OFF -> GOAL_WALLED_OFF
+            NativeBrain.NO_WAY -> NO_WAY
+            NativeBrain.TOO_LONG -> searchTooLong()
+            NativeBrain.WAITING -> WAITING
+            else -> return null
+        }
+        return PlanningResult.Failure(reason, expandedNodes = r.expanded, planningTimeMs = elapsed)
+    }
+
+    private fun inflationCells(worldModel: NavigationWorldModel) =
+        (worldModel.inflationRadiusM / worldModel.spatialMap.resolutionM).toInt().coerceAtLeast(1)
 
     /** The cell that is not [blocked] nearest to the goal, among those from which it counts as reached. */
     private fun cellAtGoal(goal: LocalGoal, map: LocalSpatialMap, blocked: Array<BooleanArray>): Pair<Int, Int>? {
@@ -396,8 +432,7 @@ class AStarGridPlanner(
         withEarlier: Boolean = false,
     ): Array<BooleanArray> {
         val map = worldModel.spatialMap
-        val inflationCells = (worldModel.inflationRadiusM / map.resolutionM).toInt().coerceAtLeast(1)
-        val blocked = map.obstacleMask(inflationCells, withEarlier, worldModel.pose)
+        val blocked = map.obstacleMask(inflationCells(worldModel), withEarlier, worldModel.pose)
         if (uncertainIsBlocked) {
             // UNKNOWN IS NOT SAFE: unknown cells are blocked
             for (gx in 0 until map.gridWidth) for (gy in 0 until map.gridHeight) {
@@ -496,6 +531,8 @@ class AStarGridPlanner(
         const val GOAL_ON_OBSTACLE = "Goal lies within an occupied obstacle cell"
         const val GOAL_NEAR_OBSTACLE = "Goal is inside an obstacle or safety-inflated footprint buffer"
         const val GOAL_WALLED_OFF = "Goal is walled off by obstacles (not only by unknown space)"
+        private const val NO_WAY = "No collision-free path exists to goal"
+        private const val WAITING = "WAITING_FOR_PERCEPTION: no reachable known-FREE cell closer to the goal"
         // 8-connected neighbor offsets (first 4 axial, last 4 diagonal)
         /** A half turn counts like a metre of driving: about what it takes in time. */
         private const val HALF_TURN_COST_M = 1.0

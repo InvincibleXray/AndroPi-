@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.localization
 
+import io.github.invinciblexray.andropi.rust.NativeBrain
 import io.github.invinciblexray.andropi.core.model.CameraGeometry
 import io.github.invinciblexray.andropi.vision.FlowVector
 import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
@@ -97,6 +98,21 @@ object GroundPlaneOdometry {
         val pitchCorrectionDeg = if (imuPitchDeg != null && imuPitchDeg.isFinite() &&
             abs(imuPitchDeg) <= MAX_IMU_PITCH_CORRECTION_DEG
         ) imuPitchDeg else 0.0f
+        val valid = vectors.filter { it.isValid }
+        val rows = FloatArray(valid.size * 2) { i -> valid[i / 2].let { if (i % 2 == 0) it.prevY else it.currY } }
+        NativeBrain.floorStep(rows, geometry.mountPitchDeg + pitchCorrectionDeg, fy, cy, geometry.heightM, dtSec, isRotationCompensated)?.let { r ->
+            if (r.isEmpty()) return null
+            return GroundPlaneOdometryResult(
+                forwardDisplacementM = r[0].toFloat(),
+                inlierCount = r[1].toInt(),
+                groundPointCount = r[2].toInt(),
+                spreadM = r[3].toFloat(),
+                confidence = r[4].toFloat(),
+                isGeometryCalibrated = geometry.isCalibrated,
+                floorSteps = List((r.size - 5) / 2) { TiltLearner.FloorStep(r[5 + 2 * it], r[6 + 2 * it]) },
+            )
+        }
+
         val basePitchRad = Math.toRadians((geometry.mountPitchDeg + pitchCorrectionDeg).toDouble())
         val minDeclRad = Math.toRadians(MIN_DECLINATION_DEG.toDouble())
         val maxDeclRad = Math.toRadians(MAX_DECLINATION_DEG.toDouble())

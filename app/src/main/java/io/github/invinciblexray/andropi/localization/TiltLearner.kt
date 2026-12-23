@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.localization
 
+import io.github.invinciblexray.andropi.rust.NativeBrain
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.sqrt
@@ -101,6 +102,9 @@ class TiltLearner {
         private const val MAX_ERROR_DEG = 10f
 
         fun errorDeg(points: List<FloorStep>): Float? {
+            NativeBrain.tiltError(DoubleArray(points.size * 2) { i -> points[i / 2].let { if (i % 2 == 0) it.declinationRad else it.stepM } })?.let { r ->
+                return r.firstOrNull()?.let { rad -> Math.toDegrees(rad).toFloat().takeIf { abs(it) < MAX_ERROR_DEG } }
+            }
             val x = points.map { 1.0 / tan(it.declinationRad) }
             val order = x.indices.sortedBy { x[it] }
             val third = points.size / 3

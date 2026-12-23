@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.mapping
 
+import io.github.invinciblexray.andropi.rust.NativeBrain
 import io.github.invinciblexray.andropi.fusion.FusedWorldState
 import io.github.invinciblexray.andropi.localization.Landmark
 import io.github.invinciblexray.andropi.localization.LocalPose
@@ -57,9 +58,68 @@ class LocalSpatialMapper(
         isRelocalized: Boolean = false,
         floorSeen: List<ObstaclePoint> = emptyList(),
         cameraHeightM: Float = 0f,
+        nowMs: Long = System.currentTimeMillis(),
     ): LocalMapState = synchronized(spatialMap) {
-        val nowMs = System.currentTimeMillis()
 
+        // Remembered obstacles do not fade, so that the planner keeps leading around them.
+        spatialMap.obstaclePoints = obstacles.positions(roverPose, nowMs)
+        spatialMap.hiddenPoints = obstacles.hiddenPositions(roverPose, nowMs)
+        spatialMap.earlierPoints = obstacles.earlierPositions()
+        spatialMap.clearanceM = obstacles.roverSize.clearanceM
+        val solid = spatialMap.obstaclePoints.mapNotNullTo(HashSet()) { (x, y) -> transformer.mapToGrid(io.github.invinciblexray.andropi.fusion.Point2D(x, y)) }
+        val fade = spatialMap.fadeSinceLast(nowMs)
+
+        val done = addInRust(occupancyCells, roverPose, floorSeen, cameraHeightM, solid, fade, nowMs)
+        if (done == null) addPicture(occupancyCells, roverPose, floorSeen, cameraHeightM, solid, fade, nowMs)
+        solidCells = solid
+
+        // Register keyframe if rover moved sufficiently
+        spatialMap.maybeCreateKeyframe(
+            pose = roverPose,
+            landmarks = landmarks,
+            timestampNs = timestampNs,
+        )
+
+        // Update summary state flow
+        val summary = if (done == null) spatialMap.getSummary(nowMs, isRelocalized)
+        else spatialMap.summaryOf(nowMs, isRelocalized, done[0].toInt(), done[1].toInt(), done[2].toInt(), done[3].toFloat())
+        _mapStateFlow.value = summary
+        summary
+    }
+
+    private fun footprintM() = minOf(FOOTPRINT_RADIUS_M, kotlin.math.hypot(obstacles.roverSize.widthM, obstacles.roverSize.lengthM) / 2)
+
+    /** [addPicture] in Rust: numbers of occupied, free and unknown cells and the sum of their confidence, or null when nothing was done. */
+    private fun addInRust(
+        occupancyCells: List<io.github.invinciblexray.andropi.vision.OccupancyCell>, pose: LocalPose, floorSeen: List<ObstaclePoint>, cameraHeightM: Float,
+        solid: Set<Pair<Int, Int>>, fade: Float?, nowMs: Long,
+    ): DoubleArray? {
+        val map = spatialMap
+        if (!NativeBrain.isAvailable || transformer.gridWidthCells != map.gridWidth || transformer.gridHeightCells != map.gridHeight || transformer.gridResolutionM != map.resolutionM) return null
+        val stretches = FloatArray(occupancyCells.size * 5)
+        occupancyCells.forEachIndexed { i, c ->
+            stretches[5 * i] = MapCoordinateTransformer.azimuthDeg(c.sector)
+            stretches[5 * i + 1] = c.minDistanceM
+            stretches[5 * i + 2] = c.maxDistanceM
+            stretches[5 * i + 3] = transformer.mapCellState(c.state).ordinal.toFloat()
+            stretches[5 * i + 4] = c.confidence
+        }
+        fun numbers(cells: Set<Pair<Int, Int>>) = IntArray(cells.size).also { out -> cells.forEachIndexed { i, (gx, gy) -> out[i] = gy * map.gridWidth + gx } }
+        val states = map.states()
+        val confidence = map.confidences()
+        val touched = ByteArray(states.size)
+        val summary = NativeBrain.addToMap(
+            map, nowMs, states, confidence, touched, floorLines, floorLinesMs, stretches, flat(floorSeen), numbers(solidCells), numbers(solid),
+            map.minConfidenceThreshold, pose, footprintM(), obstacles.cameraAheadM, cameraHeightM, fade,
+        ) ?: return null
+        map.takeOver(states, confidence, touched, nowMs)
+        return summary
+    }
+
+    private fun addPicture(
+        occupancyCells: List<io.github.invinciblexray.andropi.vision.OccupancyCell>, roverPose: LocalPose, floorSeen: List<ObstaclePoint>, cameraHeightM: Float,
+        solid: Set<Pair<Int, Int>>, fade: Float?, nowMs: Long,
+    ) {
         // 1. Mark the rover's immediate footprint at current pose as FREE when tracked
         val roverGridCoords = transformer.mapToGrid(io.github.invinciblexray.andropi.fusion.Point2D(roverPose.xM, roverPose.yM))
         if (roverGridCoords != null) {
@@ -75,7 +135,7 @@ class LocalSpatialMapper(
         // The rover turns on the spot inside this circle, so nothing stands there. A cell that was
         // measured as occupied stays occupied.
         val res = transformer.gridResolutionM
-        val footprintM = minOf(FOOTPRINT_RADIUS_M, kotlin.math.hypot(obstacles.roverSize.widthM, obstacles.roverSize.lengthM) / 2)
+        val footprintM = footprintM()
         val around = kotlin.math.ceil(footprintM / res).toInt()
         for (dx in -around..around) for (dy in -around..around) {
             val cell = transformer.mapToGrid(io.github.invinciblexray.andropi.fusion.Point2D(roverPose.xM + dx * res, roverPose.yM + dy * res)) ?: continue
@@ -105,33 +165,14 @@ class LocalSpatialMapper(
         }
         markFloor(floorSeen, cameraHeightM, roverPose, nowMs)
 
-        // Remembered obstacles do not fade, so that the planner keeps leading around them.
-        spatialMap.obstaclePoints = obstacles.positions(roverPose, nowMs)
-        spatialMap.hiddenPoints = obstacles.hiddenPositions(roverPose, nowMs)
-        spatialMap.earlierPoints = obstacles.earlierPositions()
-        spatialMap.clearanceM = obstacles.roverSize.clearanceM
-        val solid = spatialMap.obstaclePoints.mapNotNullTo(HashSet()) { (x, y) -> transformer.mapToGrid(io.github.invinciblexray.andropi.fusion.Point2D(x, y)) }
         for ((gx, gy) in solidCells - solid) {
             // The obstacle turned out to stand beside this cell or is gone: unknown until it is seen free.
             if (spatialMap.cells[gx][gy].state == MapCellState.OCCUPIED) spatialMap.forgetCell(gx, gy)
         }
         for ((gx, gy) in solid) spatialMap.updateCell(gx, gy, MapCellState.OCCUPIED, confidence = 0.9f, timestampMs = nowMs)
-        solidCells = solid
 
-        // 2. Apply temporal decay to fade stale dynamic evidence
-        spatialMap.decay(nowMs)
-
-        // 3. Register keyframe if rover moved sufficiently
-        spatialMap.maybeCreateKeyframe(
-            pose = roverPose,
-            landmarks = landmarks,
-            timestampNs = timestampNs,
-        )
-
-        // 4. Update summary state flow
-        val summary = spatialMap.getSummary(nowMs, isRelocalized)
-        _mapStateFlow.value = summary
-        summary
+        // 3. Apply temporal decay to fade stale dynamic evidence
+        fade?.let(spatialMap::fade)
     }
 
     private fun strip(sector: io.github.invinciblexray.andropi.fusion.CorridorSector, fromM: Float, toM: Float, pose: LocalPose): Set<Pair<Int, Int>> {

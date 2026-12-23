@@ -1,5 +1,6 @@
 package io.github.invinciblexray.andropi.localization
 
+import io.github.invinciblexray.andropi.rust.NativeBrain
 import io.github.invinciblexray.andropi.core.ImuReading
 import io.github.invinciblexray.andropi.core.model.CommandedMotion
 import kotlin.math.abs
@@ -52,6 +53,10 @@ class PoseComplementaryFilter(
 
         // 1. Gyroscope and Accelerometer ingestion
         val hasUsableImu = imu != null && imu.isAvailable && isFreshImu
+        val isStopSettled = commandedMotion != null &&
+                commandedMotion.isStopCommand &&
+                (nowMs - commandedMotion.sentAtMs) >= zuptStopSettleMs
+        inRust(prevPose, visualMotion, imu.takeIf { hasUsableImu }, dtSec, timestampNs, gyroTurnRad, isStopSettled)?.let { return it }
         val gyroZdegPerSec = if (hasUsableImu) imu.yawRateDps else 0.0f
         val deltaGyroYawRad = Math.toRadians((gyroZdegPerSec * dt).toDouble()).toFloat()
 
@@ -63,9 +68,6 @@ class PoseComplementaryFilter(
         val isImuQuiet = hasUsableImu &&
                 abs(gyroZdegPerSec) < zuptGyroThresholdDps &&
                 sqrt(imu.axG * imu.axG + imu.ayG * imu.ayG + imu.azG * imu.azG) < (zuptAccelThresholdMps2 / 9.81f)
-        val isStopSettled = commandedMotion != null &&
-                commandedMotion.isStopCommand &&
-                (nowMs - commandedMotion.sentAtMs) >= zuptStopSettleMs
         val visualStepM = hypot(visualMotion.deltaXM.toDouble(), visualMotion.deltaYM.toDouble()).toFloat()
         val visualSaysStationary = visualMotion.isValid &&
                 visualMotion.translationConfidence > 0.0f &&
@@ -173,6 +175,40 @@ class PoseComplementaryFilter(
             scaleConfidence = visualMotion.translationConfidence,
             scaleState = visualMotion.scaleState,
             trackingState = trackingState,
+        )
+    }
+
+    /** The same step in Rust, or null when it has to be done here. */
+    private fun inRust(
+        prevPose: LocalPose, seen: VisualRelativeMotion, imu: ImuReading?, dtSec: Float, timestampNs: Long, gyroTurnRad: Float?, isStopSettled: Boolean,
+    ): LocalPose? {
+        fun flag(b: Boolean) = if (b) 1.0 else 0.0
+        val r = NativeBrain.nextPose(
+            doubleArrayOf(
+                alphaVisualYaw.toDouble(), maxStepTranslationM.toDouble(), maxStepRotationDeg.toDouble(),
+                zuptAccelThresholdMps2.toDouble(), zuptGyroThresholdDps.toDouble(), zuptMaxVisualStepM.toDouble(),
+                prevPose.xM.toDouble(), prevPose.yM.toDouble(), prevPose.yawDeg.toDouble(),
+                seen.deltaXM.toDouble(), seen.deltaYM.toDouble(), seen.deltaYawRad.toDouble(),
+                seen.translationConfidence.toDouble(), seen.rotationConfidence.toDouble(), seen.overallConfidence.toDouble(), flag(seen.isValid),
+                flag(imu != null), (imu?.yawRateDps ?: 0f).toDouble(), (imu?.axG ?: 0f).toDouble(), (imu?.ayG ?: 0f).toDouble(), (imu?.azG ?: 0f).toDouble(),
+                flag(gyroTurnRad != null), (gyroTurnRad ?: 0f).toDouble(), dtSec.toDouble(), flag(isStopSettled),
+            ),
+        ) ?: return null
+        return LocalPose(
+            timestampNs = timestampNs,
+            xM = r[0].toFloat(),
+            yM = r[1].toFloat(),
+            yawDeg = r[2].toFloat(),
+            confidence = r[3].toFloat(),
+            visualConfidence = r[4].toFloat(),
+            imuConfidence = r[5].toFloat(),
+            scaleConfidence = seen.translationConfidence,
+            scaleState = seen.scaleState,
+            trackingState = when (r[6].toInt()) {
+                0 -> TrackingQuality.TRACKING
+                1 -> TrackingQuality.DEGRADED
+                else -> TrackingQuality.LOST
+            },
         )
     }
 
