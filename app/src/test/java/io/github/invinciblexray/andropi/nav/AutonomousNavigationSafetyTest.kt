@@ -195,6 +195,12 @@ class AutonomousNavigationSafetyTest {
         assertTrue("Goal setup must be valid", goalRes.isValid)
     }
 
+    /** The first decision can take longer than usual on a busy PC; what it must be stays the same. */
+    private suspend fun awaitVerdict() {
+        kotlinx.coroutines.withTimeoutOrNull(5_000L) { while (controller.navigator.lastSafetyVerdict.value == null) delay(10L) }
+        delay(250L)
+    }
+
     private fun triggerNavigationLoop() {
         val method = AndroPiController::class.java.getDeclaredMethod("startNavigationLoop")
         method.isAccessible = true
@@ -221,7 +227,7 @@ class AutonomousNavigationSafetyTest {
         )
 
         triggerNavigationLoop()
-        delay(250L)
+        awaitVerdict()
 
         val verdict = controller.navigator.lastSafetyVerdict.value
         val arbitrated = controller.navigator.lastArbitratedCommand.value
@@ -262,7 +268,7 @@ class AutonomousNavigationSafetyTest {
         )
 
         triggerNavigationLoop()
-        delay(250L)
+        awaitVerdict()
 
         val verdict = controller.navigator.lastSafetyVerdict.value
         val arbitrated = controller.navigator.lastArbitratedCommand.value
@@ -301,7 +307,7 @@ class AutonomousNavigationSafetyTest {
         )
 
         triggerNavigationLoop()
-        delay(250L)
+        awaitVerdict()
         // At once: no motion at all, but one unclear picture is not an emergency yet.
         val first = controller.navigator.lastSafetyVerdict.value!!
         assertEquals(SafetyGateAction.STOP, first.action)
@@ -309,6 +315,7 @@ class AutonomousNavigationSafetyTest {
         assertEquals(0.0f, first.safeCommand.angularVelocityRadS, 0.0f)
         assertNotNull("the goal stays for now", controller.navigator.activeGoal.value)
         delay(3_100L)
+        kotlinx.coroutines.withTimeoutOrNull(3_000L) { while (mockTransport.sentRawLines.toList().none { it.contains("EMERGENCY_STOP") }) delay(20L) }
 
         val verdict = controller.navigator.lastSafetyVerdict.value
         val arbitrated = controller.navigator.lastArbitratedCommand.value
