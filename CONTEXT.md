@@ -40,13 +40,16 @@ Ek **vision-based autonomous ground robot**:
 | `releases/p0-p1-sensors-1/app-debug.apk` | P0 + P1 APK, purana naam "Robo Eye" (2026-12-16, gitignored) | Purana |
 | `releases/andropi-1.3.0/AndroPi-debug.apk` | AndroPi 1.3.0 APK (gitignored) | Purana |
 | `releases/andropi-sim-2/AndroPi-debug.apk` | Simulator mode, sirf Manual (gitignored) | Purana |
-| `releases/andropi-sim-9/AndroPi-debug.apk` | **Latest APK**: Simulator mode, Autonomous, flight recorder (gitignored) — firmware 1.2 ya simulator ke saath | Install ke liye |
+| `releases/andropi-sim-13/AndroPi-debug.apk` | **Latest APK**: Simulator mode, Autonomous, flight recorder (gitignored) — firmware 1.2 ya simulator ke saath | Install ke liye |
 | `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md` | V1 ka bug/design analysis (file:line ke saath) | **V1 fixes ka source** |
 | `reports/V1_FIX_REPORT_2026-12-15.md` | V1 fixes ki report | V1 fixes detail |
 | `reports/ENGINE_CORE_REVIEW_2026-12-16.md` | Engine core architecture review (C1–C9) + sensor design | Design |
 | `reports/P0_P1_SENSOR_FRAMEWORK_2026-12-16.md` | P0 core fixes + P1 sensor auto-detect report | Latest status |
 | `reports/ROBO_BRAIN_V2_ARCHITECTURE.md` | V2 design | Parked — sirf reference |
 | `reports/phase_3*.md` | V1 ke purane diagnostic reports | History |
+| `test-results/` | Har test ka nateeja, ek test ek file | ACTIVE |
+| `CODE_MAP.md` | Har source file ek line mein (`node tools/code-map.mjs` se banta hai) | ACTIVE |
+| `reports/SESSION_HISTORY.md` | 2026-12-23 tak ka purana HANDOFF | History |
 
 **Cleanup (2026-12-16, user ke kehne par):** purani copies aur docs Recycle Bin mein bheje gaye: root `esp32_controller/` (firmware backup), `ROVER Brain APP/`, `AndroPi--main/`, `.code-review-graph/`, `releases/v1-baseline/` APK, `ROBO_BRAIN_MASTER_CONTEXT.md`, `RECOVERY_MANIFEST.md`, `ROBO_BRAIN_CHAT_HISTORY.md`, `ROBO_BRAIN_FILE_AUDIT.txt`, aur `Robo Brain Restored/` ke `prompt.txt`, `phase6e1_prompt.txt`, `yolo26n.pt` + build caches. Inme se jo git mein the wo commit `6e40b65` (tag `v1-baseline`) mein abhi bhi hain. Wapas chahiye to `git checkout v1-baseline -- "<path>"` chalao, ya Recycle Bin se restore karo.
 
@@ -103,7 +106,7 @@ Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
    - **Simulator mode + Autonomous (2026-12-20):** koi chhoot nahi. Saari camera/tracking checks chalti hain, par simulator ke camera aur gyro par (TCP 8091, sirf `sim:true`). Video 5 fps se kam ya picture 0.5 s se purani ho to STOP.
 10. **E-STOP sirf operator kholta hai** (2026-12-20): app restart, reconnect ya koi purana command use kabhi nahi kholta, aur Clear ke baad robot tabhi chalega jab naya command diya jaye. App sirf wahi latch khud khol sakti hai jo usne khud, taaza telemetry dekh kar lagaya; reconnect ke baad mila har latch operator ka maana jaata hai.
 11. **Manual drive = dabaye rakho** (2026-12-20): button chhodte hi STOP; command 600 ms mein khud khatam ho jaata hai.
-12. **Goal anjaan jagah ho sakta hai, raasta kabhi nahi** (user, 2026-12-20): planner sirf dekhi hui FREE cells se jaata hai. Sirf paas ka hissa saaf dikhe to raftaar 0.12 m/s.
+12. **Goal anjaan jagah ho sakta hai, raasta kabhi nahi** (user, 2026-12-20): planner sirf dekhi hui FREE cells se jaata hai. Sirf paas ka hissa saaf dikhe to raftaar 0.12 m/s. **Apne aap peeche** (2026-12-23) bhi sirf dekhi hui FREE cells par: 0.12 m/s, kul 12 cm tak, tabhi jab mudne par kona kisi cheez se lagta ho. Peeche jagah na ho to usi tarah aage, 30 cm tak.
 13. **Darje wala E-STOP** (user ne E-STOP badalne ki khuli chhoot di, 2026-12-23; pehle: dhundhli tasveer 1 s par E-STOP, baaki turant E-STOP):
     - **Turant ruko, goal rahe** (mudna aur peeche bhi nahi): dhundhli tasveer (< 0.10), rover ka data der se (is link ki aadat ke hisaab se 0.4–1.0 s, kabhi 1.0 s se zyada nahi), jhukav > 25°.
     - **E-STOP** (goal mit jaata hai): wahi gadbad 3 s chale, ya 1 s mein 3 alag jhuki readings, ya jhukav > 40°, ya link toota, ya operator. Gadbad aati-jaati rahe (3 s kabhi poore na hon) to 10 s baad goal mit jaata hai.
@@ -123,7 +126,8 @@ Detail: `reports/ROBO_BRAIN_ANALYSIS_AND_IMPROVEMENT_PLAN.md`.
 - **Autonomous ka har badlaav sirf camera ke saath bhi jaancho** (simulator mein range sensors OFF), sirf ultrasonic ke saath nahi. Ultrasonic ne ek baar camera-only takkar chhupa di thi (2026-12-20).
 - **Firmware backward compatible rakho** — V1 ke purane commands chalte rahein.
 - **Language:** docs aur user ko replies **Hinglish (Roman script)** mein. Code, identifiers, commit messages aur **screen par dikhne wala har text (app, simulator, terminal)** English mein.
-- **Har session ke end par `HANDOFF.md` update karo** (template wahan hai).
+- **Har session ke end par `HANDOFF.md` update karo** (chhota rakho), aur har test ka nateeja `test-results/` mein alag file.
+- **GitHub:** jaancha hua kaam commit karke `main` par push karo (user, 2026-12-23). Tag, release aur force push sirf user ke kehne par. Branches `master` / `v1-fixes` kabhi push nahi (purani history mein Wi-Fi password).
 - **Secrets:** Wi-Fi password `esp32_controller/firmware/secrets.h` (gitignored) mein hai — docs, logs, commit messages ya GitHub par kabhi copy mat karo.
 - **Bade files commit mat karo:** `RoboBrain_Migration_Package.zip`, `*.pt`, `build/`, `.gradle/`, `.kotlin/`, APKs.
 - Section 2 ya 6 se takraane wala change → pehle user se poochho.

@@ -29,6 +29,10 @@
 | 📡 Link | Wi-Fi TCP (phone hotspot, port 8080) or USB-OTG serial, NDJSON protocol 1.2 |
 | 📝 Logs | Export / share the log file from the app (no ADB needed) |
 
+## 🧪 How it was built and tested
+
+Every test has its own page in [`test-results/`](test-results/README.md): what was tried, what went wrong, the fix and the measured numbers, failures included. The pages are in Hinglish (Hindi in Latin letters). So far everything was measured in the simulator and on a Redmi Note 7 Pro driving a simulated rover, not yet on the real one.
+
 ## 📲 Installing the APK
 
 1. Tap **Download APK** above (or get `AndroPi-debug.apk` from the Releases page).

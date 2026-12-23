@@ -1,0 +1,39 @@
+# Test results
+
+Har test ki ek file: **kya jaancha, kya dikkat mili, kya nahi, aur asli number.** Fail hue test bhi yahin hain; app inhi galtiyon se bani hai.
+
+> **Abhi tak sab simulator mein ya phone + simulator par.** Asli robot par ek bhi test nahi hua. Physical gates: [`HANDOFF.md`](../HANDOFF.md).
+
+| Tareekh | Test | Nateeja |
+|---|---|---|
+| 2026-12-23 | [Mudne se pehle peeche hatna](2026-12-23-back-off-before-turning.md) | ✅ BO motor, mushkil kamre 1/4 → 5/5; patle paaye se 1 takkar baaki |
+| 2026-12-23 | [Band jagah](2026-12-23-closed-room.md) | ❌ robot 360° mein se 110–170° hi dekhta hai |
+| 2026-12-23 | [11 kamre](2026-12-23-eleven-rooms.md) | ⚠️ 8–9/11, sirf camera |
+| 2026-12-23 | [Darje wala E-STOP](2026-12-23-graded-emergency-stop.md) | ✅ chhoti gadbad ke baad 0/6 → 6/6 |
+| 2026-12-23 | [Rust banaam Kotlin](2026-12-23-rust-vs-kotlin.md) | ✅ corners 55 → 5.9 ms, jawab barabar |
+| 2026-12-23 | [Redmi par speed aur bojh](2026-12-23-phone-speed.md) | ✅ camera 7 → 8–9 fps, screen ka bojh aadha |
+| 2026-12-23 | [Code graph banaam khoj](2026-12-23-code-graph-vs-search.md) | chhote sawaal mein grep sasta |
+| 2026-12-22 | [Mushkil halaat](2026-12-22-hard-conditions.md) | ⚠️ blur, shake theek; dark aadha |
+| 2026-12-22 | [BO motor](2026-12-22-bo-motor.md) | ✅ start power khud seekhi, goal 3/3 |
+| 2026-12-22 | [Dabbe ki jagah, khud naap sudhaarna](2026-12-22-box-position-and-self-calibration.md) | ✅ jagah behtar; pahunchna nahi |
+| 2026-12-22 | [Mirage model](2026-12-22-mirage-model.md) | ❌ nahi liya |
+| 2026-12-20 | [Ruk-ruk kar chalna](../reports/SMOOTH_DRIVE_2026-12-20.md) | ✅ 1.5 m: 11.6 → 7.9 s |
+| 2026-12-20 | [Autonomous + E-STOP sudhaar](../reports/AUTONOMY_FIX_2026-12-20.md) | ✅ dabba 0/2 → 5/5 (ultrasonic ke saath) |
+| 2026-12-20 | [Redmi par pehla test](../reports/PHONE_TEST_2026-12-20.md) | ❌ Autonomous fail, E-STOP ki 2 gambhir galtiyan mili |
+| 2026-12-20 | [Autonomous ki pehli jaanch](../reports/SIMULATOR_AUTONOMY_2026-12-20.md) | ❌ 0.97 m chala, app ne 0.00 m samjha |
+| 2026-12-19 | [Simulator, Manual drive](../reports/SIMULATOR_STEP1_2026-12-19.md) | ✅ app nakli robot se judi |
+| 2026-12-15 | [V1 ke sudhaar](../reports/V1_FIX_REPORT_2026-12-15.md) | ✅ unit test 368 → 462, 0 fail |
+
+## Nayi file kaise likhein
+Naam: `YYYY-MM-DD-<kya>.md`. Upar ek line mein nateeja, phir:
+1. **Kaise:** kaunsa phone/simulator, kitni drives, sirf camera ya sensor ke saath
+2. **Number:** pehle → baad
+3. **Mili dikkatein** aur ilaaj (commit ke saath)
+4. **Kya nahi hua / nahi naapa**
+
+Number sirf asli. PC busy hone se atki drives gini nahi jaati, aur ye likha jaata hai.
+
+## Shabd
+- **6/9**: 9 drives mein se 6 goal tak pahunchi.
+- **takkar**: simulator ka gol robot (radius 14 cm) kisi cheez se chhua.
+- **sirf camera**: ultrasonic jaise doori sensor band.
