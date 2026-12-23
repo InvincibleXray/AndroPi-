@@ -51,11 +51,14 @@ class VideoTransport(
   /** Invoked when a frame was dropped due to network or buffer backpressure. */
   var onDropped: (() -> Unit)? = null
 
-  private var queue: Channel<FramePayload>? = null
+  @Volatile private var queue: Channel<FramePayload>? = null
   private var worker: Job? = null
 
   private var baseUrl: String = ""
   @Volatile private var token: String? = null
+
+  /** False without a server to send to. Then nobody needs the picture as a JPEG either. */
+  val isSending: Boolean get() = queue != null && !token.isNullOrBlank()
   private var vehicleId: String = ""
 
   @Volatile var framesSent: Long = 0L

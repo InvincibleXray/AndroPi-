@@ -498,6 +498,7 @@ class AndroPiController(private val appContext: Context) {
       }
     }
 
+    camera.wantsJpeg = { videoTransport.isSending }
     camera.onLiveFrame = { payload, _ ->
       videoTransport.offer(payload)
     }

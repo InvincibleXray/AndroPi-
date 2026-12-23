@@ -52,6 +52,12 @@ class CameraController(private val context: Context, private val logbook: Logboo
   var onFrame: ((jpeg: ByteArray?, result: VisibilityResult) -> Unit)? = null
 
   /**
+   * Whether somebody takes the picture as a JPEG. Making it was 9 % of the app's work on the Redmi and held up
+   * the vision for every picture, also when no server was there to send it to.
+   */
+  @Volatile var wantsJpeg: () -> Boolean = { true }
+
+  /**
    * Invoked for live video streaming with sequence and metadata.
    */
   var onLiveFrame: ((payload: FramePayload, result: VisibilityResult) -> Unit)? = null
@@ -354,7 +360,8 @@ class CameraController(private val context: Context, private val logbook: Logboo
         }
       }
 
-      val jpeg = YuvJpeg.encode(image, jpegQuality)
+      val jpeg = if (wantsJpeg()) YuvJpeg.encode(image, jpegQuality) else null
+      frameSeq++
       analysed++
       noteFps(now)
       _state.value =
@@ -368,7 +375,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
         val payload =
           FramePayload(
             jpeg = jpeg,
-            seq = ++frameSeq,
+            seq = frameSeq,
             timestamp = now,
             width = image.width,
             height = image.height,
