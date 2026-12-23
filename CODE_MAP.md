@@ -91,7 +91,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `RoomMemory.kt` (111): What stood around a place where the rover once started.
 - `ThingMemory.kt` (77): Remembers recognised things (a chair, a bag) where they were seen, also when they are out of view.
 **nav**
-- `AutonomousNavigator.kt` (928): Master Autonomous Navigation Orchestrator.
+- `AutonomousNavigator.kt` (929): Master Autonomous Navigation Orchestrator.
 - `FollowMe.kt` (114): Keeps the goal of the navigator [GAP_M] behind one person.
 **nav/arbiter**
 - `CommandArbiter.kt` (177): Strict priority tiers for vehicle control commands.
@@ -103,9 +103,9 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `DifferentialDriveController.kt` (232): Deterministic differential drive kinematic controller.
 - `LookAround.kt` (419): The camera sees only ahead.
 - `MotionIntent.kt` (56): Directional category of rover locomotion.
-- `MotorStartLearner.kt` (87): Finds the duty from which the motors really start, so that nobody has to try values by hand.
+- `MotorStartLearner.kt` (110): Finds the duty from which the motors really start, so that nobody has to try values by hand.
 - `RefusedWays.kt` (70): The safety gate may refuse to drive the way the navigator wants.
-- `WayChooser.kt` (270): Chooses the direction of the next decimetres, like a dynamic window planner:
+- `WayChooser.kt` (288): Chooses the direction of the next decimetres, like a dynamic window planner:
 **nav/model**
 - `LocalGoal.kt` (83): Local 2D navigation goal defined in the rover's local spatial frame (meters).
 - `NavigationWorldModel.kt` (70): Aggregated navigation world model capturing spatial, perceptual, and kinematic state.
@@ -232,12 +232,13 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `Type.kt` (41): Type scale.
 **vision**
 - `EgoFlow.kt` (172): How the camera turned between two pictures, about its own axes:
+- `Expansion.kt` (51): How much a followed point moved away from where the rover drives to, for its distance:
 - `FastFeatureDetector.kt` (187): High-speed FAST (Features from Accelerated Segment Test) corner detector.
 - `FeatureModels.kt` (13): 2D visual feature point on the camera image plane.
 - `FloorShake.kt` (134): What the gyro leaves over when the phone rocks:
 - `FlowValidator.kt` (77): Validates optical flow vectors and rejects outliers, extreme jumps, and noise.
 - `FoeEstimator.kt` (20): Focus of Expansion horizontal coordinate in normalized [0, 1] frame space.
-- `GeometricVisionPipeline.kt` (915): Production-ready lightweight Camera + IMU Visual-Inertial Geometric Vision Pipeline.
+- `GeometricVisionPipeline.kt` (920): Production-ready lightweight Camera + IMU Visual-Inertial Geometric Vision Pipeline.
 - `ImuRotationCompensator.kt` (134): Disentangles camera ego-rotation from scene translation in sparse optical flow.
 - `LocalVisualOccupancyGrid.kt` (162): Geometric state of a local visual occupancy cell.
 - `LucasKanadeOpticalFlow.kt` (219): High-performance sparse Lucas-Kanade optical flow estimator with 2-level pyramid.
@@ -297,9 +298,9 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `conditions.js` (79): Real-world trouble the clean simulator leaves out.
 - `firmware.js` (889): JavaScript port of the AndroPi ESP32 rover firmware behaviour (protocol 1.2).
 - `main.js` (31): 
-- `physics.js` (231): Duty 0..255 to wheel speed in m/s, straight through zero:
+- `physics.js` (276): The rover from above, wheels included:
 - `server.js` (515): Changes with every start:
-- `simulator.js` (402): Another room; the rover starts anew in it.
+- `simulator.js` (403): Another room; the rover starts anew in it.
 - `world.js` (62): Four legs of 4 cm, `s` metres apart.
 
 ## Tools: `tools/`

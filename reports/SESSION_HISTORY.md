@@ -389,3 +389,10 @@ User: saare sudhaar + Rust raat bhar mein, test ke saath. Sab local commit, **pu
 - Tests: app 718, 0 fail. Simulator ke tests nahi chalaye (simulator ka code nahi badla).
 - Physical: kuch nahi (robot nahi hai).
 - **Next:** section 2 ka step 2 (360° jaayza).
+
+### 2026-12-23 (e) — Claude Code
+- **360° jaayza** (`LookAround`, `WallFoot`, band dishaon ki yaad): band kamra 0/4 → 4/4. CONTEXT niyam 14.
+- Critic (model) ne safety hissa dekha: "Merge"; uski dikhayi galti (deewar bhoolna) theek ki; us aakhri fix ko critic ne dobara nahi dekha.
+- App tests 738, 0 fail. APK sim-14 Redmi par lagi hai.
+- Physical: kuch nahi (robot nahi hai).
+- **Next:** "Goal blocked" ka 30 s, phir patle paaye.

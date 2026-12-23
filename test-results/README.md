@@ -6,6 +6,7 @@ Har test ki ek file: **kya jaancha, kya dikkat mili, kya nahi, aur asli number.*
 
 | Tareekh | Test | Nateeja |
 |---|---|---|
+| 2026-12-23 | [Goal blocked aur khambe](2026-12-23-goal-blocked.md) | ✅ 11 kamre 20/20, 0 takkar, Redmi theek; BO motor 6/7 |
 | 2026-12-23 | [Mudne se pehle peeche hatna](2026-12-23-back-off-before-turning.md) | ✅ BO motor, mushkil kamre 1/4 → 5/5; patle paaye se 1 takkar baaki |
 | 2026-12-23 | [Band jagah, poora 360°](2026-12-23-closed-room.md) | ✅ 0/4 → 4/4, Redmi 2/2; baaki kamre barabar |
 | 2026-12-23 | [GitHub ke repos](2026-12-23-github-repos.md) | ❌ Kornia SLAM ek camera par: 61 % tasveerein chhodi, nahi liya |
@@ -36,5 +37,5 @@ Number sirf asli. PC busy hone se atki drives gini nahi jaati, aur ye likha jaat
 
 ## Shabd
 - **6/9**: 9 drives mein se 6 goal tak pahunchi.
-- **takkar**: simulator ka gol robot (radius 14 cm) kisi cheez se chhua.
+- **takkar**: simulator ka robot (22 × 23 cm, kono samet) kisi cheez se chhua. 2026-12-23 ki `goal-blocked` file se pehle: gol robot, radius 14 cm.
 - **sirf camera**: ultrasonic jaise doori sensor band.
