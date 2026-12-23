@@ -39,7 +39,8 @@ data class GoalValidationResult(
 object GoalValidator {
 
     const val MIN_DISTANCE_M = 0.10f
-    const val MAX_DISTANCE_M = 4.50f
+    /** Of the width of the map: 4.5 m on the small one of 6 m. */
+    const val MAX_DISTANCE_PART = 0.75f
 
     fun validate(goal: LocalGoal, worldModel: NavigationWorldModel): GoalValidationResult {
         if (!goal.valid) {
@@ -57,7 +58,7 @@ object GoalValidator {
         val gy = ((goal.targetY / map.resolutionM) + map.gridHeight / 2f).roundToInt()
 
         if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) {
-            return GoalValidationResult(false, "Goal ($gx, $gy) lies outside supported 6m x 6m local grid")
+            return GoalValidationResult(false, "Goal ($gx, $gy) lies outside the map of ${(map.gridWidth * map.resolutionM).roundToInt()} x ${(map.gridHeight * map.resolutionM).roundToInt()} m")
         }
 
         // 3. Goal distance envelope
@@ -66,8 +67,9 @@ object GoalValidator {
         if (distance < MIN_DISTANCE_M) {
             return GoalValidationResult(false, "Goal is already reached or too close ($distance m < $MIN_DISTANCE_M m)")
         }
-        if (distance > MAX_DISTANCE_M) {
-            return GoalValidationResult(false, "Goal distance exceeds supported local planning horizon ($distance m > $MAX_DISTANCE_M m)")
+        val furthestM = map.gridWidth * map.resolutionM * MAX_DISTANCE_PART
+        if (distance > furthestM) {
+            return GoalValidationResult(false, "Goal distance exceeds supported local planning horizon ($distance m > $furthestM m)")
         }
 
         // 4. "UNKNOWN IS NOT SAFE" & Obstacle clearance check

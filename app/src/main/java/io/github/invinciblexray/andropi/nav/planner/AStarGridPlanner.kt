@@ -70,7 +70,7 @@ sealed interface PlanningResult {
  * 5. Lightweight Path Smoothing — line-of-sight shortcutting without heavy solvers.
  */
 class AStarGridPlanner(
-    private val maxIterations: Int = LocalSpatialMap.GRID_CELLS * LocalSpatialMap.GRID_CELLS,
+    private val maxIterations: Int = LocalSpatialMap.HOUSE_CELLS * LocalSpatialMap.HOUSE_CELLS,
 ) {
     private data class Node(
         val gx: Int,

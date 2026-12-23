@@ -23,17 +23,23 @@ class LocalSpatialMapper(
     /** Where something was seen standing on the floor; kept while the rover stands still. */
     val obstacles = ObstacleMemory()
 
-    private companion object {
+    companion object {
+        /** With a map as large as a house. */
+        fun forHouse() = LocalSpatialMapper(
+            LocalSpatialMap(LocalSpatialMap.HOUSE_CELLS, LocalSpatialMap.HOUSE_CELLS),
+            MapCoordinateTransformer(gridWidthCells = LocalSpatialMap.HOUSE_CELLS, gridHeightCells = LocalSpatialMap.HOUSE_CELLS),
+        )
+
         /** The rover turns inside a circle through its corners, but not more than this is taken for free. */
-        const val FOOTPRINT_RADIUS_M = 0.225f
+        private const val FOOTPRINT_RADIUS_M = 0.225f
         /** What the vision says about a direction counts this far to both sides of its middle. */
-        const val HALF_STRIP_M = 0.125f
+        private const val HALF_STRIP_M = 0.125f
         /** Lower things than this could stand under a line of sight without being seen. */
-        const val SEEN_HEIGHT_M = 0.08f
+        private const val SEEN_HEIGHT_M = 0.08f
         /** So many lines of sight to the floor make a place free, like in [ObstacleMemory.floorSeen]. */
-        const val MIN_FLOOR_LINES = 3
-        const val FLOOR_LINES_MS = 3_000L
-        const val FLOOR_CONFIDENCE = 0.8f
+        private const val MIN_FLOOR_LINES = 3
+        private const val FLOOR_LINES_MS = 3_000L
+        private const val FLOOR_CONFIDENCE = 0.8f
     }
 
     /** Lines of sight that met the floor in a cell lately, and when the last one did. */

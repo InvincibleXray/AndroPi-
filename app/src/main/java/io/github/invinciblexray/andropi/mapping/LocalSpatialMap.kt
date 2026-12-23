@@ -346,6 +346,8 @@ class LocalSpatialMap(
         const val CELL_M = 0.10f
         /** 6 m by 6 m, the start of the drive in the middle. */
         const val GRID_CELLS = 60
+        /** 20 m by 20 m: the floor of a house. Only what lies near the rover is ever filled, the rest costs memory alone. */
+        const val HOUSE_CELLS = 200
         /** This near to the rover, places only have to be no nearer to a thing than the rover is now. */
         const val WAY_OUT_M = 0.30f
         private val STATES = MapCellState.values()
