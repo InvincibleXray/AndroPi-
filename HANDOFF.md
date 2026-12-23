@@ -34,7 +34,7 @@
 1. ~~Mudne se pehle jagah banana~~ ✅ Ho gaya: [`test-results/`](test-results/2026-12-23-back-off-before-turning.md).
 2. ~~360° jaayza~~ ✅ [`test-results/`](test-results/2026-12-23-closed-room.md). **Baaki:** "Goal blocked" par robot 30 s khada rehta hai (`ObstacleMemory.FORGET_MS`). `AutonomousNavigator.planWay` WAITING ke alawa har wajah par laut jaata hai; wahan dobara dekhna chahiye.
 3. **Patle paaye:** kinaron se pehchan (arXiv 1708.04006).
-4. **Rust SLAM:** loop closure aur 3 m se bada naksha. `apex-solver` aazmao; ARCore sirf tulna ke liye. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Kornia SLAM (Apache-2.0, Rust) pehle aazmana hai: [`github-repos`](test-results/2026-12-23-github-repos.md).
+4. **Rust SLAM:** loop closure aur 3 m se bada naksha. `apex-solver` aazmao; ARCore sirf tulna ke liye. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Kornia SLAM aazmaya, ek camera par nahi chala ([`github-repos`](test-results/2026-12-23-github-repos.md)); loop closure apni odometry ke upar khud likhna hai. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32), aur `dlltool` NDK ke `llvm-dlltool` se.
 5. **Baaki dimaag Rust mein**, is kram mein: camera ka baaki hisaab → faisla engine → sensor fusion → safety gate aur E-STOP (sabse aakhir; Kotlin saath chale, koi ek bhi "ruko" bole to ruke). Har hissa tabhi pakka jab nateeja pehle jaisa ya behtar ho. "Gaadi ka prakaar" shuru se alag rakho (steering wali gaadi jagah par nahi ghoom sakti).
 6. Screen Kotlin mein hi. Poori Rust screen baad mein alag se aazma sakte hain.
 
@@ -89,4 +89,4 @@ Logs: F7 ke baad app se export karke agent ko do.
 - Critic (model) ne safety hissa dekha: "Merge"; uski dikhayi galti (deewar bhoolna) theek ki; us aakhri fix ko critic ne dobara nahi dekha.
 - App tests 738, 0 fail. APK sim-14 Redmi par lagi hai.
 - Physical: kuch nahi (robot nahi hai).
-- **Next:** "Goal blocked" ka 30 s, phir Kornia SLAM ka chhota prayog, phir patle paaye.
+- **Next:** "Goal blocked" ka 30 s, phir patle paaye.

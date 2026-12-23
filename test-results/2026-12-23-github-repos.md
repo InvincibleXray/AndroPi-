@@ -5,7 +5,7 @@ Jo aazmaya nahi gaya, uske aage "nahi aazmaya" likha hai.
 
 | Repo | Licence | Haal | Hamare liye |
 |---|---|---|---|
-| [kornia-slam](https://github.com/kornia/kornia-slam) | Apache-2.0 | Rust, aaj bhi commit aaye, v0.1 "early release" | Loop closure ke liye sabse achha ummeedwar. **Aazma rahe hain** |
+| [kornia-slam](https://github.com/kornia/kornia-slam) | Apache-2.0 | Rust, aaj bhi commit aaye, v0.1 "early release" | Loop closure ke liye sabse achha ummeedwar. **Aazmaya, abhi nahi liya** (neeche) |
 | [apex-solver](https://github.com/amin-abouee/apex-solver) | Apache-2.0 | Rust, zinda | Kornia ka apna solver hai (`faer`). Apna loop closure likhein to kaam ka |
 | [OpenBot](https://github.com/ob-f/OpenBot) | MIT | 2020 se, 3,978 stars | Neeche dekho |
 | [iRotate](https://github.com/eliabntt/irotate_active_slam) | **GPL-3.0** | 2023 se band, ROS1 | Code **nahi** le sakte (hamara Apache-2.0). Idea liya: wahan dekho jahan se raasta khulta hai |
@@ -28,3 +28,24 @@ OpenBot 2020 ka hai aur achha project hai. Raasta alag hai:
 | Milti baat | Tracking khote hi ya 0-update par rukna, stop dobara bhejna | Yahi, aur aage: Arbiter + safety gate |
 
 Kaun behtar chalta hai, ye **nahi naapa**: dono ko ek jagah chalaya nahi.
+
+## Kornia SLAM ka prayog
+
+**Nateeja:** ek camera ke saath, jaisa abhi hai, hamare kaam ka **nahi**. App mein kuch nahi joda.
+
+**Kaise:** simulator ke band kamre (`pocket`) ki ek recorded drive, 521 tasveerein (640×480), PC par, Kornia `0fcf327` ki default ek-camera setting. Do baar chalaya, dono baar lagbhag wahi.
+
+| Naap | Kornia SLAM |
+|---|---|
+| Tasveerein jinme jagah mili | 205/521 (316 chhodi) |
+| Lambai ka paimana, alag tukdon mein | 0.6 se 4.8 guna (sahi hota to ek jaisa rehta) |
+| Sabse achhe ek paimane ke baad galti (RMSE) | 0.36 m |
+| Waqt prati tasveer, PC | beech ka 11–17 ms, 95 % 241–305 ms ke andar |
+
+Tulna ke liye: hamari apni camera odometry Redmi par isi kamre ki do doosri drives ke ant mein 0.03 aur 0.07 m galat thi. **Ye wahi drive nahi hai**, isliye seedhi barabari nahi.
+
+**Kyon:** ek camera se asli lambai pata nahi chalti; hamari odometry farsh aur camera ki oonchai se naapti hai. Jagah par ghoomne aur saadi deewar par wo raasta kho deta hai, phir naye paimane se shuru karta hai.
+
+**Kya nahi hua:** sirf ek drive, sabse mushkil kamra. Doosri settings, do camera, IMU aur Redmi nahi aazmaye. Uska loop closure ek camera par chalta hi nahi, aur ORB-SLAM3 ki GPL vocabulary maangta hai.
+
+**Aage:** loop closure apni odometry ke upar khud likhein (jagah pehchano, phir `apex-solver` se naksha seedha karo).
