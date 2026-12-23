@@ -308,7 +308,7 @@ class OdometryStallAndFrontierTest {
         val navigator = AutonomousNavigator(commandSender = sender)
         val base = System.currentTimeMillis()
         var yaw = 0f
-        fun wm(now: Long) = world(now).copy(pose = LocalPose(yawDeg = yaw, trackingState = TrackingQuality.TRACKING))
+        fun wm(now: Long) = world(now).copy(pose = LocalPose(timestampNs = now * 1_000_000L, yawDeg = yaw, trackingState = TrackingQuality.TRACKING))
         navigator.setGoal(LocalGoal(targetX = 0.0f, targetY = 1.0f), wm(base))
         val faced = mutableListOf<Float>()
         var turned = 0
@@ -341,7 +341,7 @@ class OdometryStallAndFrontierTest {
             var yaw = 0f
             var ticks = 0
             var longest = 0
-            fun wm(now: Long) = world(now).copy(pose = LocalPose(yawDeg = yaw, trackingState = TrackingQuality.TRACKING))
+            fun wm(now: Long) = world(now).copy(pose = LocalPose(timestampNs = now * 1_000_000L, yawDeg = yaw, trackingState = TrackingQuality.TRACKING))
             navigator.setGoal(LocalGoal(targetX = -1.0f, targetY = 0.05f), wm(base))
             for (k in 0..120) {
                 val now = base + k * 100L

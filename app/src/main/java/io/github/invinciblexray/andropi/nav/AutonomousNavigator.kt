@@ -343,32 +343,28 @@ class AutonomousNavigator(
         )
     }
 
-    private var turnStepStartMs: Long? = null
-    private var turnStepFromDeg = 0f
-    /** Length of one step in 10 Hz ticks: weak motors need longer for the same turn. */
-    private var turnStepTicks = 1
+    private val turnSteps = io.github.invinciblexray.andropi.nav.control.TurnSteps()
+    /** What it has learned about how far this rover turns in a step, for the log. */
+    val turnsLearned: String get() = turnSteps.learned
+    /** Smallest distance seen between the clock of the pictures and the one of the ticks. */
+    private var pictureClockMs: Long? = null
+
+    /** When the picture behind [pose] was taken, on the clock of [nowMs]. Taken too early rather than too late: then it only waits longer. */
+    private fun takenMs(pose: io.github.invinciblexray.andropi.localization.LocalPose, nowMs: Long): Long {
+        val poseMs = pose.timestampNs / 1_000_000L
+        val least = minOf(pictureClockMs ?: Long.MAX_VALUE, nowMs - poseMs)
+        pictureClockMs = least
+        return poseMs + least - PICTURE_AGE_MS
+    }
 
     /**
      * The rover turns on the spot at about 200 degrees a second whatever rate is asked, and its
      * heading arrives some 0.3 s late: a continuous turn swings past its target again and again.
-     * So turn in short steps and stand still in between, until the camera and heading are current.
-     * What the last step really turned (measured, after the pause) decides how long the next one is.
+     * So it turns in short steps, stands still until the heading is current, and learns how far each step really went.
      */
-    private fun inSteps(command: MotionCommand?, yawDeg: Float, nowMs: Long): MotionCommand? {
-        if (command == null || command.linearVelocityMps != 0f || command.angularVelocityRadS == 0f) return command
-        val sinceMs = turnStepStartMs?.let { nowMs - it }
-        val stepMs = TURN_STEP_MS + (turnStepTicks - 1) * TICK_MS
-        if (sinceMs == null || sinceMs !in 0 until stepMs + TURN_PAUSE_MS) {
-            if (sinceMs != null && sinceMs in 0 until stepMs + TURN_PAUSE_MS + 3 * TICK_MS) {
-                val turnedDeg = kotlin.math.abs(Math.IEEEremainder((yawDeg - turnStepFromDeg).toDouble(), 360.0))
-                if (turnedDeg < TURN_TOO_LITTLE_DEG) turnStepTicks = minOf(turnStepTicks + 1, TURN_MAX_TICKS)
-                else if (turnedDeg > TURN_TOO_MUCH_DEG) turnStepTicks = maxOf(turnStepTicks - 1, 1)
-            }
-            turnStepStartMs = nowMs
-            turnStepFromDeg = yawDeg
-            return command
-        }
-        return if (sinceMs < stepMs) command else MotionCommand.STOP.copy(source = "TURN_PAUSE", timestampNs = nowMs * 1_000_000L)
+    private fun inSteps(command: MotionCommand?, pose: io.github.invinciblexray.andropi.localization.LocalPose, nowMs: Long): MotionCommand? {
+        val errorDeg = if (command?.source == "TURN_TO_PATH") spotTurnHeading?.let { Math.toDegrees(turnTo(it, pose)) } else null
+        return turnSteps.next(command, errorDeg, pose.yawDeg, takenMs(pose, nowMs), nowMs)
     }
 
     private fun resetStallWindow() {
@@ -807,7 +803,7 @@ class AutonomousNavigator(
             localizationQuality = worldModel.pose.trackingState,
             manualEmergencyStop = manualEmergencyStop || estopActive,
             manualCommand = manualCommand,
-            autonomousCommand = if (currentGoal != null) inSteps(autonomousProposed, worldModel.pose.yawDeg, nowMs) else null,
+            autonomousCommand = if (currentGoal != null) inSteps(autonomousProposed, worldModel.pose, nowMs) else null,
             nowMs = nowMs,
         )
         _lastArbitratedCommand.value = arbitrated
@@ -945,12 +941,8 @@ class AutonomousNavigator(
         /** Nothing within this distance of the middle of the rover, or there is nothing else to see. */
         const val LOOK_NEED_ROOM_M = 0.35f
         /** One 10 Hz tick of turning, then a pause longer than the delay of heading and picture. */
-        const val TURN_STEP_MS = 90L
-        const val TURN_PAUSE_MS = 400L
-        private const val TICK_MS = 100L
-        private const val TURN_TOO_LITTLE_DEG = 9.0
-        private const val TURN_TOO_MUCH_DEG = 25.0
-        private const val TURN_MAX_TICKS = 3
+        /** The youngest picture is at least this old when it is used (measured on the phone: 124 ms). */
+        private const val PICTURE_AGE_MS = 100L
         const val LOOK_TURN_RAD_S = 0.6f
     }
 }
