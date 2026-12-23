@@ -28,6 +28,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
+      # The fast vision library: for the phone (into the APK) and for this machine (for the tests).
+      - name: Rust library
+        run: |
+          set -o pipefail
+          bash rust/build.sh 2>&1 | tee rust.log
+          echo "ROBOBRAIN_LIBRARY=$PWD/rust/target/release/librobobrain.so" >> "$GITHUB_ENV"
+
       - name: Unit tests
         run: |
           chmod +x gradlew
@@ -39,11 +46,18 @@ jobs:
           set -o pipefail
           ./gradlew assembleDebug --console=plain 2>&1 | tee build.log
 
+      # Without the library the tests that compare Rust with Kotlin are skipped and the app is slow, both silently.
+      - name: Check that the Rust library was really used
+        run: |
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/librobobrain.so" || { echo "error: the APK has no Rust library" | tee -a build.log; exit 1; }
+          python3 rust/check_tests.py app/build/test-results/testDebugUnitTest 2>&1 | tee -a test.log
+          exit "${PIPESTATUS[0]}"
+
       # Run logs need a GitHub login; annotations are public. Surface the real error there.
       - name: Report failure as annotations
         if: failure()
         run: |
-          for f in test.log build.log; do
+          for f in rust.log test.log build.log; do
             [ -f "$f" ] || continue
             grep -E "FAILED|^e: |error:|What went wrong|Exception|expected:" "$f" | head -40 | while IFS= read -r line; do
               echo "::error title=$f::${line:0:900}"

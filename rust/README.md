@@ -24,7 +24,7 @@ Rover ke dimaag ka hisaab Rust mein. Do hisse:
 powershell -ExecutionPolicy Bypass -File rust\build.ps1
 ```
 
-Phir hamesha ki tarah `gradlew assembleDebug`. `rust/jniLibs/` git mein nahi jaata, isliye GitHub par bana APK abhi Kotlin wala hai.
+Phir hamesha ki tarah `gradlew assembleDebug`. `rust/jniLibs/` git mein nahi jaata. GitHub khud `rust/build.sh` se library banata hai, Rust ke test chalata hai, aur build **fail** karta hai agar APK mein library na ho ya Rust-Kotlin milaan wale test chhoot jaayein (`rust/check_tests.py`). Linux par bhi yahi script.
 
 ## Test
 

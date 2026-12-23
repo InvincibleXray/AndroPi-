@@ -21,3 +21,4 @@ node_modules/
 
 # Built by rust/build.ps1
 /rust/jniLibs/
+/rust/target/
