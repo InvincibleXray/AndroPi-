@@ -62,6 +62,11 @@ internal object NativeVision {
 
     internal fun noiseNow(luma: ByteArray, width: Int, height: Int): Float? = noise0(luma, width, height)?.firstOrNull()
 
+    /** What [io.github.invinciblexray.andropi.sensors.VisibilityEstimator] makes its number of. */
+    fun clearness(luma: ByteArray, width: Int, height: Int): DoubleArray? = if (isAvailable) clearnessNow(luma, width, height) else null
+
+    internal fun clearnessNow(luma: ByteArray, width: Int, height: Int): DoubleArray? = clearness0(luma, width, height)
+
     fun average(luma: ByteArray, width: Int, height: Int): ByteArray? = if (isAvailable) average0(luma, width, height) else null
 
     internal fun averageNow(luma: ByteArray, width: Int, height: Int) = average0(luma, width, height)
@@ -101,6 +106,7 @@ internal object NativeVision {
 
     private external fun small0(luma: ByteArray, w: Int, h: Int): FloatArray?
     private external fun noise0(luma: ByteArray, w: Int, h: Int): FloatArray?
+    private external fun clearness0(luma: ByteArray, w: Int, h: Int): DoubleArray?
     private external fun average0(luma: ByteArray, w: Int, h: Int): ByteArray?
     private external fun track0(
         prev: ByteArray, now: ByteArray, w: Int, h: Int, smallPrev: FloatArray, smallNow: FloatArray, points: FloatArray, guess: FloatArray,

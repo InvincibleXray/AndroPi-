@@ -251,7 +251,7 @@ class SimCamera(
             }
         }
         var visibility = _state.value.visibility
-        if (visibility == null || lastVisibilityTMs == 0L || frame.tMs - lastVisibilityTMs >= 1_000L) {
+        if (visibility == null || lastVisibilityTMs == 0L || frame.tMs - lastVisibilityTMs >= VisibilityEstimator.intervalMs) {
             visibility = VisibilityEstimator.fromLuminance(buffer, frame.width, frame.height, frame.width, 1, now) ?: visibility
             buffer.rewind()
             lastVisibilityTMs = frame.tMs

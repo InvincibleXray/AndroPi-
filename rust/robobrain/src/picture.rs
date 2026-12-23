@@ -22,6 +22,49 @@ pub fn small(luma: &[u8], width: usize, height: usize) -> Vec<f32> {
     out
 }
 
+/// What the visibility is made of: sum and sum of squares of the brightness, darkest, brightest, sum and sum of
+/// squares of the 3 x 3 Laplacian with mirrored rims, see `VisibilityEstimator`. Whole numbers, so nothing is rounded.
+pub fn clearness(luma: &[u8], width: usize, height: usize) -> [i64; 6] {
+    let (mut sum, mut squares, mut low, mut high) = (0i64, 0i64, 255u8, 0u8);
+    let (mut edges, mut edge_squares) = (0i64, 0i64);
+    let row = |y: usize| &luma[y * width..][..width];
+    for y in 0..height {
+        let mid = row(y);
+        let up = row(if y == 0 { 1 } else { y - 1 });
+        let down = row(if y + 1 == height { height - 2 } else { y + 1 });
+        let (mut s, mut s2) = (0u32, 0u32);
+        for &p in mid {
+            s += p as u32;
+            s2 += p as u32 * p as u32;
+            low = low.min(p);
+            high = high.max(p);
+        }
+        sum += s as i64;
+        squares += s2 as i64;
+        let at = |x: usize, left: usize, right: usize| up[x] as i32 + down[x] as i32 + mid[left] as i32 + mid[right] as i32 - 4 * mid[x] as i32;
+        let (mut e, mut e2) = (at(0, 1, 1), 0i64);
+        e2 += (e * e) as i64;
+        let last = at(width - 1, width - 2, width - 2);
+        e += last;
+        e2 += (last * last) as i64;
+        let inner = width - 2;
+        let (u, d, l, m, r) = (&up[1..][..inner], &down[1..][..inner], &mid[..inner], &mid[1..][..inner], &mid[2..][..inner]);
+        // At most 1020 each: a few thousand squares fit into 32 bits.
+        for start in (0..inner).step_by(2048) {
+            let mut part = 0u32;
+            for x in start..inner.min(start + 2048) {
+                let v = u[x] as i32 + d[x] as i32 + l[x] as i32 + r[x] as i32 - 4 * m[x] as i32;
+                e += v;
+                part += (v * v) as u32;
+            }
+            e2 += part as i64;
+        }
+        edges += e as i64;
+        edge_squares += e2;
+    }
+    [sum, squares, low as i64, high as i64, edges, edge_squares]
+}
+
 /// Settings of `ShiTomasiFeatureDetector`.
 pub struct Corners {
     pub min_quality: f32,

@@ -192,16 +192,34 @@ internal class SimRig(val host: String, private val scope: CoroutineScope) {
 
     private var ticks = 0
 
+    /** Short troubles of a real robot, made up here, that end by themselves: every so many seconds, so long. */
+    enum class Trouble(val everyMs: Long, val lastsMs: Long) {
+        /** No news from the rover. */
+        lateNews(6_000, 1_300),
+        /** One reading of the tilt sensor far off, as from a bump. */
+        bump(5_000, 100),
+        /** Something passes close to the lens: no picture to see by. */
+        covered(7_000, 1_500),
+    }
+
+    @Volatile var troubles: Set<Trouble> = emptySet()
+    var troubledSinceMs = 0L
+
+    private fun has(t: Trouble, now: Long): Long? =
+        if (t in troubles) ((now - troubledSinceMs) % t.everyMs - (t.everyMs - t.lastsMs)).takeIf { it >= 0 } else null
+
     suspend fun tick() {
         val now = System.currentTimeMillis()
         val up = manager.status.value.isConnected
-        val rover = if (up) manager.latestTelemetry else null
+        val rover = (if (up) manager.latestTelemetry else null)?.let { r -> has(Trouble.lateNews, now)?.let { r.copy(timestampMs = now - it - 100) } ?: r }
+            ?.let { r -> if (has(Trouble.bump, now) != null) r.copy(chassisImuPitchDeg = 32f, chassisImuRollDeg = 0f) else r }
         val sim = camera.state.value
         val world = world(now)
         calibration.distance.add(world.pose, rover?.ultrasonicFrontM)
         val inputs = RoverSafetyInputs.select(
             simulatorMode = manager.simulatorMode, hasGoal = navigator.activeGoal.value != null, worldModel = world,
-            phone = sim.phoneState(now), visibilityScore = sim.visibility?.score, rover = rover,
+            phone = sim.phoneState(now)?.let { p -> if (has(Trouble.bump, now) != null) p.copy(imu = p.imu?.copy(pitchDeg = 32f)) else p },
+            visibilityScore = if (has(Trouble.covered, now) != null) 0.04f else sim.visibility?.score, rover = rover,
         )
         navigator.tick(inputs.worldModel, safety.evaluate(rover, inputs.phone, inputs.visibilityScore, up, now), up, now)
         val nav = navigator.stateMachine.snapshot.value
@@ -232,7 +250,8 @@ internal class SimRig(val host: String, private val scope: CoroutineScope) {
 /**
  * Run with ANDROPI_SIM_BENCH=<output file>, the simulator and its page open. Measures, judges nothing.
  * A scenario can name hard conditions of the simulator first: "blur+shake/box", also where the phone
- * sits: "h12+t15/goal" is 12 cm high and tilted 15 degrees down, "a11" 11 cm ahead of the wheels; "p75" sets the app's min PWM, "s50" half the shaking, "g10" a gyro 10 ms late. ANDROPI_SIM_CAMERA_ONLY=1
+ * sits: "h12+t15/goal" is 12 cm high and tilted 15 degrees down, "a11" 11 cm ahead of the wheels; "p75" sets the app's min PWM, "s50" half the shaking, "g10" a gyro 10 ms late,
+ * "lateNews", "bump" and "covered" the troubles of [SimRig.Trouble]. ANDROPI_SIM_CAMERA_ONLY=1
  * breaks the ultrasonic sensor for the whole run. "room-door" drives to the goal of that room of the simulator.
  */
 class SimAutonomyBench {
@@ -269,10 +288,12 @@ class SimAutonomyBench {
                 rig.action("""{"action":"mount","heightM":${(number('h') ?: 20.0) / 100},"pitchDeg":${number('t') ?: 0.0},"aheadM":${(number('a') ?: 2.0) / 100}}""")
                 rig.action("""{"action":"shakeStrength","value":${(number('s') ?: 100.0) / 100}}""")
                 rig.gyroLateMs = number('g') ?: 0.0
+                rig.troubles = SimRig.Trouble.entries.filter { it.name in wanted }.toSet()
                 val room = scenario.substringAfter('/').substringAfter("room-", "living")
                 rig.action("""{"action":"room","id":"$room"}""")
                 rig.reset()
                 for (id in CONDITIONS) if (id in wanted) rig.action("""{"action":"condition","id":"$id","value":true}""")
+                rig.troubledSinceMs = System.currentTimeMillis()
                 repeat(5) { rig.tick() }
                 say("=== $scenario")
                 if (System.getenv("ANDROPI_SIM_RECORD") != null) rig.recorder.start("bench", scenario, simulated = true)

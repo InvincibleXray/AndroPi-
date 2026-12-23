@@ -1,6 +1,7 @@
 package io.github.invinciblexray.andropi.vision
 
 import io.github.invinciblexray.andropi.core.model.CameraFrame
+import io.github.invinciblexray.andropi.sensors.VisibilityEstimator
 import java.nio.ByteBuffer
 import java.util.Random
 import kotlin.math.sin
@@ -65,6 +66,19 @@ class NativeVisionTest {
             assertEquals(k.toRawBits(), r.toRawBits())
             val (a, b) = both { NoisyPicture.smoothed(frame).luma!! }
             assertArrayEquals(a, b)
+        }
+    }
+
+    @Test
+    fun visibility_isTheSame_alsoInAPaddedPicture() {
+        for ((w, h) in sizes) for (grain in listOf(0.0, 12.0)) {
+            val luma = picture(w, h, 0f, 0f, grain, 6).luma!!
+            val (k, r) = both { VisibilityEstimator.fromLuminance(ByteBuffer.wrap(luma), w, h, w, 1, 7L)!! }
+            assertEquals(k, r)
+            assertEquals(k, VisibilityEstimator.fromGray(FloatArray(w * h) { (luma[it].toInt() and 0xFF).toFloat() }, w, h, 7L))
+            val padded = ByteArray(h * (w + 5) * 2)
+            for (y in 0 until h) for (x in 0 until w) padded[(y * (w + 5) + x) * 2] = luma[y * w + x]
+            assertEquals(k, VisibilityEstimator.fromLuminance(ByteBuffer.wrap(padded), w, h, (w + 5) * 2, 2, 7L))
         }
     }
 

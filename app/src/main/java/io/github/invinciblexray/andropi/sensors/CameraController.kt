@@ -337,7 +337,7 @@ class CameraController(private val context: Context, private val logbook: Logboo
 
       val plane = image.planes.getOrNull(0) ?: return
       var result = cachedVisibility
-      if (result == null || (now - lastVisibilityAt >= 1000L)) {
+      if (result == null || (now - lastVisibilityAt >= VisibilityEstimator.intervalMs)) {
         val scored =
           VisibilityEstimator.fromLuminance(
             y = plane.buffer,

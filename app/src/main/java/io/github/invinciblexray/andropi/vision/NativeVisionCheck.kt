@@ -1,6 +1,7 @@
 package io.github.invinciblexray.andropi.vision
 
 import io.github.invinciblexray.andropi.core.model.CameraFrame
+import io.github.invinciblexray.andropi.sensors.VisibilityEstimator
 import java.nio.ByteBuffer
 import java.util.Random
 import kotlin.math.sin
@@ -64,6 +65,7 @@ internal object NativeVisionCheck {
         }) { k, r -> k.size >= 50 && k == r }
         compare("grain", { NoisyPicture.noise(luma, W, H) }, { NativeVision.noiseNow(luma, W, H) }) { k, r -> k > NoisyPicture.MIN_NOISE && k.toRawBits() == r.toRawBits() }
         compare("smoothing", { NoisyPicture.smoothed(prev).luma!! }, { NativeVision.averageNow(luma, W, H) }) { k, r -> k.contentEquals(r) }
+        compare("visibility", { VisibilityEstimator.sums(luma, W, H) }, { NativeVision.clearnessNow(luma, W, H) }) { k, r -> k[1] > 0 && k.contentEquals(r) }
         compare("small", { SmallImage.of(prev)!!.px }, { NativeVision.smallNow(luma, W, H) }) { k, r -> k.contentEquals(r) }
         compare("tracking", {
             lk.trackFrom(prev, now, points) { p -> SmallImage.coarse(a, b, p.x, p.y, turn.dx(p.x, p.y), turn.dy(p.x, p.y)) }

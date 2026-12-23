@@ -1,6 +1,7 @@
 package io.github.invinciblexray.andropi.sensors
 
 import io.github.invinciblexray.andropi.core.Units
+import io.github.invinciblexray.andropi.vision.NativeVision
 import java.nio.ByteBuffer
 
 /**
@@ -66,6 +67,7 @@ object VisibilityEstimator {
 
   private const val CONTRAST_SCALE = 0.6f
   private const val SHARPNESS_SCALE = 500.0f
+  private const val SLOW_INTERVAL_MS = 250L
 
   /**
    * Scores a CameraX `YUV_420_888` luminance plane.
@@ -80,27 +82,28 @@ object VisibilityEstimator {
     pixelStride: Int,
     timestamp: Long,
   ): VisibilityResult? {
-    if (width <= 2 || height <= 2) return null
-    val gray = FloatArray(width * height)
-    y.rewind()
-    var out = 0
-    for (row in 0 until height) {
-      var idx = row * rowStride
-      for (col in 0 until width) {
-        if (idx >= y.limit()) return null
-        // Y is unsigned 0..255; Kotlin Bytes are signed.
-        gray[out++] = (y.get(idx).toInt() and 0xFF).toFloat()
-        idx += pixelStride
-      }
+    if (width <= 2 || height <= 2 || y.limit() < (height - 1) * rowStride + (width - 1) * pixelStride + 1) return null
+    val luma = ByteArray(width * height)
+    val from = y.duplicate()
+    if (pixelStride == 1 && rowStride == width) {
+      from.position(0)
+      from.get(luma)
+    } else {
+      for (row in 0 until height) for (col in 0 until width) luma[row * width + col] = y.get(row * rowStride + col * pixelStride)
     }
-    return fromGray(gray, width, height, timestamp)
+    return of(NativeVision.clearness(luma, width, height) ?: sums(luma, width, height), width, height, timestamp)
   }
+
+  /**
+   * How often to measure. One unclear picture must not count for longer than it lasts, and the camera going
+   * blind must show at once; without the library that would cost too much for every picture.
+   */
+  val intervalMs: Long get() = if (NativeVision.isAvailable) 0L else SLOW_INTERVAL_MS
 
   /** Pure entry point — no Android types, fully unit-testable. */
   fun fromGray(gray: FloatArray, width: Int, height: Int, timestamp: Long): VisibilityResult? {
     val n = width * height
     if (n <= 0 || gray.size < n) return null
-
     var sum = 0.0
     var sumSq = 0.0
     var min = Float.MAX_VALUE
@@ -112,14 +115,35 @@ object VisibilityEstimator {
       if (v < min) min = v
       if (v > max) max = v
     }
-    val mean = sum / n
-    // Population standard deviation — matches numpy's ddof=0 default.
-    val variance = (sumSq / n - mean * mean).coerceAtLeast(0.0)
-    val std = Math.sqrt(variance)
+    val edges = if (width < 3 || height < 3) doubleArrayOf(0.0, 0.0) else edges(width, height) { gray[it].toDouble() }
+    return of(doubleArrayOf(sum, sumSq, min.toDouble(), max.toDouble(), edges[0], edges[1]), width, height, timestamp)
+  }
 
+  /** Sum and sum of squares of the brightness, darkest, brightest, sum and sum of squares of the Laplacian. */
+  internal fun sums(luma: ByteArray, width: Int, height: Int): DoubleArray {
+    var sum = 0L
+    var sumSq = 0L
+    var min = 255
+    var max = 0
+    for (i in 0 until width * height) {
+      val v = luma[i].toInt() and 0xFF // Y is unsigned 0..255; Kotlin Bytes are signed.
+      sum += v
+      sumSq += v * v
+      if (v < min) min = v
+      if (v > max) max = v
+    }
+    val edges = edges(width, height) { (luma[it].toInt() and 0xFF).toDouble() }
+    return doubleArrayOf(sum.toDouble(), sumSq.toDouble(), min.toDouble(), max.toDouble(), edges[0], edges[1])
+  }
+
+  private fun of(sums: DoubleArray, width: Int, height: Int, timestamp: Long): VisibilityResult {
+    val n = width * height
+    val mean = sums[0] / n
+    // Population standard deviation — matches numpy's ddof=0 default.
+    val std = Math.sqrt((sums[1] / n - mean * mean).coerceAtLeast(0.0))
     val contrast = (std / (mean + 1e-6)).toFloat()
-    val sharp = laplacianVariance(gray, width, height)
-    val dynRange = (max - min) / 255f
+    val sharp = variance(sums[4], sums[5], n)
+    val dynRange = ((sums[3] - sums[2]) / 255).toFloat()
 
     val contrastN = minOf(contrast / CONTRAST_SCALE, 1f)
     val sharpN = minOf(sharp / SHARPNESS_SCALE, 1f)
@@ -137,6 +161,11 @@ object VisibilityEstimator {
     )
   }
 
+  private fun variance(sum: Double, sumSq: Double, n: Int): Float {
+    val mean = sum / n
+    return (sumSq / n - mean * mean).coerceAtLeast(0.0).toFloat()
+  }
+
   /**
    * Variance of the 3×3 Laplacian response, replicating
    * `cv2.Laplacian(gray, CV_32F).var()`.
@@ -147,7 +176,12 @@ object VisibilityEstimator {
    */
   fun laplacianVariance(gray: FloatArray, width: Int, height: Int): Float {
     if (width < 3 || height < 3) return 0f
-    val n = width * height
+    val e = edges(width, height) { gray[it].toDouble() }
+    return variance(e[0], e[1], width * height)
+  }
+
+  /** Sum and sum of squares of the 3×3 Laplacian. */
+  private inline fun edges(width: Int, height: Int, at: (Int) -> Double): DoubleArray {
     var sum = 0.0
     var sumSq = 0.0
     for (row in 0 until height) {
@@ -155,15 +189,14 @@ object VisibilityEstimator {
       val rowDown = reflect101(row + 1, height) * width
       val rowMid = row * width
       for (col in 0 until width) {
-        val left = gray[rowMid + reflect101(col - 1, width)]
-        val right = gray[rowMid + reflect101(col + 1, width)]
-        val v = gray[rowUp + col] + gray[rowDown + col] + left + right - 4f * gray[rowMid + col]
+        val left = at(rowMid + reflect101(col - 1, width))
+        val right = at(rowMid + reflect101(col + 1, width))
+        val v = at(rowUp + col) + at(rowDown + col) + left + right - 4 * at(rowMid + col)
         sum += v
-        sumSq += v.toDouble() * v
+        sumSq += v * v
       }
     }
-    val mean = sum / n
-    return (sumSq / n - mean * mean).coerceAtLeast(0.0).toFloat()
+    return doubleArrayOf(sum, sumSq)
   }
 
   /** `BORDER_REFLECT_101`: index −1 maps to 1, index n maps to n−2. */

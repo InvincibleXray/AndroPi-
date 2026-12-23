@@ -1,7 +1,7 @@
 //! The functions Kotlin calls for the vision (`NativeVision`), and the way to Java's arrays. Arrays are copied in and out, so nothing here holds on
 //! to memory of the app, and wrong sizes or a panic give `null`: Kotlin then does the work itself.
 
-use crate::picture::{average5, corners, noise, small, Corners, SCALE};
+use crate::picture::{average5, clearness, corners, noise, small, Corners, SCALE};
 use crate::track::{coarse, track, Picture, Settings, Small};
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -149,6 +149,18 @@ pub extern "system" fn Java_io_github_invinciblexray_andropi_vision_NativeVision
     answer(env, |java| {
         let luma = picture(java, luma, w, h)?;
         Some(java.new_floats(&[noise(&luma, w as usize, h as usize)]))
+    })
+}
+
+/// What the visibility is made of, see `clearness`.
+#[no_mangle]
+pub extern "system" fn Java_io_github_invinciblexray_andropi_vision_NativeVision_clearness0(env: Env, _this: Object, luma: Object, w: i32, h: i32) -> Object {
+    answer(env, |java| {
+        if w < 3 || h < 3 {
+            return None;
+        }
+        let luma = picture(java, luma, w, h)?;
+        Some(java.write(&clearness(&luma, w as usize, h as usize).map(|v| v as f64), NEW_DOUBLE_ARRAY, SET_DOUBLE_ARRAY_REGION))
     })
 }
 
