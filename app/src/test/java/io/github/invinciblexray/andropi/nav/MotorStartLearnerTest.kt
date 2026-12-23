@@ -60,7 +60,7 @@ class MotorStartLearnerTest {
         val used = drive(5_000, startsAt = 999)
         assertEquals(110, used.max())
         assertNull(learner.learned)
-        assertEquals("back to the start", 45, learner.tick(false, x, 0f, clock))
+        assertEquals("back to the start", 45, learner.tick(false, x, 0f, clock + MotorStartLearner.FORGET_MS))
     }
 
     @Test
@@ -75,5 +75,44 @@ class MotorStartLearnerTest {
         assertNull(learner.learned)
         learner.enabled = false
         assertEquals(listOf(50), drive(2_000, startsAt = 999).distinct())
+    }
+
+    /** Like [drive], but for [stopMs] at every one of [stopsAt] the rover is told to stand. */
+    private fun driveWithStops(ms: Long, startsAt: Int, stopsAt: List<Long>, stopMs: Long): List<Int> {
+        val used = ArrayList<Int>()
+        var duty = learner.tick(false, x, 0f, clock)
+        val turning = ArrayDeque(listOf(false, false, false))
+        for (t in 0L until ms step 100) {
+            clock += 100
+            val sent = stopsAt.none { t in it until it + stopMs }
+            turning.addLast(sent && duty >= startsAt)
+            if (turning.removeFirst()) x += 0.01f
+            duty = learner.tick(sent, x, 0f, clock)
+            if (sent) used += duty
+        }
+        learner.tick(false, x, 0f, clock)
+        return used
+    }
+
+    @Test
+    fun `a stop of one moment does not take away what just made the motors start`() {
+        // Seen in the simulator: they had just begun to turn when one picture said stop.
+        val used = driveWithStops(2_500, startsAt = 60, stopsAt = listOf(1_300L, 1_900L), stopMs = 100)
+        assertEquals("never back down: $used", used.sorted(), used)
+        assertTrue("it got going: $x", x > 0.05f)
+        assertEquals(60, learner.learned)
+    }
+
+    @Test
+    fun `standing does not count as time in which the motors failed to start`() {
+        // Driving is asked for every other moment only: half the time, so half the steps.
+        val used = driveWithStops(2_000, startsAt = 999, stopsAt = (0L until 2_000L step 200).map { it + 100 }, stopMs = 100)
+        assertTrue("$used", used.max() <= 60)
+    }
+
+    @Test
+    fun `a longer stop forgets what did not lead to motion`() {
+        val used = driveWithStops(3_000, startsAt = 999, stopsAt = listOf(1_500L), stopMs = 700)
+        assertEquals("from the start again", 45, used[used.size - 8])
     }
 }
