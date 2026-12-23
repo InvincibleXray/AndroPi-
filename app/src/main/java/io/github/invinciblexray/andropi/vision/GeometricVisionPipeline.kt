@@ -349,7 +349,7 @@ class GeometricVisionPipeline(
         lastMeasuredForwardSpeedMps = measuredForwardSpeedMps
 
         // Step 8: Estimate Regional TTC on rotation-compensated vectors
-        val floor = splitFloor(motionVectors, cameraGeometry, pitchNowDeg, measuredForwardSpeedMps, measuredDtSec, foe.x, foe.y, frame.width, frame.height, minMovePx, grainy)
+        val floor = splitFloor(prev, motionVectors, cameraGeometry, pitchNowDeg, measuredForwardSpeedMps, measuredDtSec, foe.x, foe.y, frame.width, frame.height, minMovePx, grainy)
         val rawTtc = ttcEstimator.estimate(
             vectors = if (grainy) floor.aboveFloor.filter { it.length >= minMovePx } else floor.aboveFloor,
             strayPoints = if (grainy) 2 else 0,
@@ -690,7 +690,7 @@ class GeometricVisionPipeline(
      * up to their distance. The third farthest one counts, with the tolerance of the test taken off.
      */
     private fun splitFloor(
-        vectors: List<FlowVector>, geometry: io.github.invinciblexray.andropi.core.model.CameraGeometry?, pitchDeg: Float,
+        picture: CameraFrame, vectors: List<FlowVector>, geometry: io.github.invinciblexray.andropi.core.model.CameraGeometry?, pitchDeg: Float,
         speedMps: Float?, dtSec: Float?, foeX: Float, foeY: Float, width: Int, height: Int, minMovePx: Float, grainy: Boolean,
     ): FloorSplit {
         if (geometry == null || speedMps == null || dtSec == null || speedMps < SectorClearancePolicy.MIN_MEASURED_SPEED_MPS) {
@@ -712,16 +712,21 @@ class GeometricVisionPipeline(
             val looksDown = decl >= Math.toRadians(3.0)
             val floorM = if (looksDown) geometry.heightM / kotlin.math.tan(decl) else Double.MAX_VALUE
             val isAbove = rangeM < FLOOR_TOLERANCE * floorM
-            val topM = geometry.heightM - rangeM * kotlin.math.tan(decl)
+            val stepM = speedMps * dtSec
+            // Where it stands is asked more strictly than whether the way ahead is free: a wrong place is remembered.
+            val expansion = Expansion.of(picture, v.prevX, v.prevY, rx, ry, v.dx, v.dy, (if (grainy) grainyTracker else tracker as? LucasKanadeOpticalFlow ?: grainyTracker).windowRadius)
+            val placeM = if (expansion == null || expansion <= 0) Double.MAX_VALUE else stepM / expansion
+            val movePx = (expansion ?: 0.0) * r
+            val topM = geometry.heightM - placeM * kotlin.math.tan(decl)
             // Grain can lift a floor point a little; a real thing moves clearly more than the floor behind it.
-            val overFloorPx = rDot - speedMps * dtSec * r / floorM
-            if (isAbove && rDot >= minMovePx && (!grainy || overFloorPx >= minMovePx) && rangeM <= ObstacleMemory.MAX_RANGE_M && topM in MIN_OBSTACLE_HEIGHT_M..MAX_OBSTACLE_HEIGHT_M) {
-                // The rover drove on during the two pictures.
-                obstacles.add(ObstaclePoint(rangeM - speedMps * dtSec, -(v.prevX - width / 2f) / fx * rangeM))
-            }
+            val overFloorPx = movePx - stepM * r / floorM
+            val stands = placeM < FLOOR_TOLERANCE * floorM && movePx >= minMovePx && (!grainy || overFloorPx >= minMovePx) &&
+                placeM <= ObstacleMemory.MAX_RANGE_M && topM in MIN_OBSTACLE_HEIGHT_M..MAX_OBSTACLE_HEIGHT_M
+            // The rover drove on during the two pictures.
+            if (stands) obstacles.add(ObstaclePoint((placeM - stepM).toFloat(), (-(v.prevX - width / 2f) / fx * placeM).toFloat()))
             if (!looksDown) return@filter true
             // A move of less than half a pixel is too small to tell the floor from a box.
-            if (!isAbove && rangeM <= floorM / FLOOR_TOLERANCE && rDot >= minMovePx) {
+            if (!isAbove && !stands && rangeM <= floorM / FLOOR_TOLERANCE && rDot >= minMovePx) {
                 val sector = if (v.prevX < width * 0.33f) 0 else if (v.prevX > width * 0.67f) 2 else 1
                 val surelyM = (FLOOR_TOLERANCE * floorM).toFloat()
                 floorRanges[sector].add(surelyM)
