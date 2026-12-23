@@ -6,6 +6,7 @@ Har test ki ek file: **kya jaancha, kya dikkat mili, kya nahi, aur asli number.*
 
 | Tareekh | Test | Nateeja |
 |---|---|---|
+| 2026-12-24 | [Purani jagah ki pehchan, loop closure, bada ghar](2026-12-24-known-places.md) | ✅ 48 m drive: galti 2.39 m tak → 3.8 cm se kam; seedha ghar 70 → 26 cm |
 | 2026-12-24 | [Patle paaye aur deewar ke kone](2026-12-24-legs-and-corners.md) | ⚠️ `chairs` 1/6 → 0/6 takkar; `pocket` 1/14 barabar; 38 drives mein 37 pahunchi, 2 halke chhuna |
 | 2026-12-23 | [Doori kam kyun naapi jaati thi](2026-12-23-position-gaps.md) | ✅ 45 drives, aakhri galti 3.2 → 2.0 cm |
 | 2026-12-23 | [Camera ki raftaar](2026-12-23-camera-speed.md) | ✅ Redmi 14.2 → 27–28 tasveer/s, der lagbhag aadhi |
