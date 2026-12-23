@@ -485,6 +485,12 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
     }
   }
 
+  val arCoreLine = controller.arCoreLine
+
+  fun setArCore(on: Boolean) {
+    viewModelScope.launch { controller.updateSettings { it.copy(arCore = on) } }
+  }
+
   fun setSelfCalibration(on: Boolean) {
     viewModelScope.launch { controller.updateSettings { it.copy(selfCalibration = on) } }
   }

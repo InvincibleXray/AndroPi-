@@ -14,6 +14,7 @@ kotlin = "2.3.20"
 
 # --- Hardware, Networking & Sensors ---
 camerax = "1.6.1"
+arcore = "1.48.0"
 okhttp = "4.12.0"
 kotlinxSerialization = "1.9.0"
 datastore = "1.2.1"
@@ -51,6 +52,7 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+arcore = { module = "com.google.ar:core", version.ref = "arcore" }
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 
 # --- Network, Storage & Hardware Bridge ---

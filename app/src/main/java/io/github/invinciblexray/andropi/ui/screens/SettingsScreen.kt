@@ -644,6 +644,17 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
         Text("Track width and pivot PWM are sent to the ESP32 on connect and on save.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
     }
 
+    AppCard(title = "ARCore") {
+        SwitchRow(
+            title = "Take pictures through ARCore",
+            description = "Google's position measuring runs beside the rover's own one, to compare the two. It steers nothing. Object detection and Follow me rest meanwhile.",
+            checked = settings.arCore,
+            onCheckedChange = { viewModel.setArCore(it) },
+        )
+        val line by viewModel.arCoreLine.collectAsState()
+        Text(line, style = MaterialTheme.typography.bodySmall, color = TextMuted)
+    }
+
     AppCard(title = "Learned while driving") {
         SwitchRow(
             title = "Correct small errors by itself",

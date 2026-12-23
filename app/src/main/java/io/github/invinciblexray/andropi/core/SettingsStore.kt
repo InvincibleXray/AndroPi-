@@ -87,6 +87,8 @@ data class NodeSettings(
   val driveMinPwm: Int = MIN_DRIVE_PWM,
   /** The rover corrects small errors of its own measurements after each drive. */
   val selfCalibration: Boolean = true,
+  /** The phone's pictures come through ARCore, whose position is compared with the rover's own. It steers nothing. */
+  val arCore: Boolean = false,
   /** What it found so far on the real rover; what it learns in the simulator is never stored. */
   val learned: LearnedCorrections = LearnedCorrections.NONE,
   /** Lite / Balanced / Power. Currently only caps the on-device AI inference rate. */
@@ -293,6 +295,7 @@ class SettingsStore(private val context: Context) {
       pivotMinPwm = NodeSettings.sanitizePivotMinPwm(p[KEY_PIVOT_MIN_PWM] ?: NodeSettings.DEFAULT_PIVOT_MIN_PWM),
       driveMinPwm = NodeSettings.sanitizeDriveMinPwm(p[KEY_DRIVE_MIN_PWM] ?: NodeSettings.MIN_DRIVE_PWM),
       selfCalibration = p[KEY_SELF_CALIBRATION] ?: true,
+      arCore = p[KEY_ARCORE] ?: false,
       learned = LearnedCorrections(p[KEY_LEARNED_TILT] ?: 0f, p[KEY_LEARNED_SCALE] ?: 1f, p[KEY_LEARNED_PWM] ?: 0).bounded(),
       performanceProfile = PerformanceProfile.fromName(p[KEY_PERFORMANCE_PROFILE]),
       simulatorMode = p[KEY_SIMULATOR_MODE] ?: false,
@@ -345,6 +348,7 @@ class SettingsStore(private val context: Context) {
       p[KEY_PIVOT_MIN_PWM] = NodeSettings.sanitizePivotMinPwm(next.pivotMinPwm)
       p[KEY_DRIVE_MIN_PWM] = NodeSettings.sanitizeDriveMinPwm(next.driveMinPwm)
       p[KEY_SELF_CALIBRATION] = next.selfCalibration
+      p[KEY_ARCORE] = next.arCore
       val learned = next.learned.bounded()
       p[KEY_LEARNED_TILT] = learned.tiltDeg
       p[KEY_LEARNED_SCALE] = learned.distanceScale
@@ -388,6 +392,7 @@ class SettingsStore(private val context: Context) {
     val KEY_PIVOT_MIN_PWM = intPreferencesKey("pivot_min_pwm")
     val KEY_DRIVE_MIN_PWM = intPreferencesKey("drive_min_pwm")
     val KEY_SELF_CALIBRATION = booleanPreferencesKey("self_calibration")
+    val KEY_ARCORE = booleanPreferencesKey("arcore")
     val KEY_ROVER_WIDTH_M = floatPreferencesKey("rover_width_m")
     val KEY_ROVER_LENGTH_M = floatPreferencesKey("rover_length_m")
     val KEY_LEARNED_TILT = floatPreferencesKey("learned_tilt_deg")

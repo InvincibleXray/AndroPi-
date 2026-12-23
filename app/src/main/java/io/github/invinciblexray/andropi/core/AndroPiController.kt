@@ -45,6 +45,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -95,6 +98,20 @@ class AndroPiController(private val appContext: Context) {
   private val network = NetworkMonitor(appContext)
   val health = DeviceHealth(appContext)
   val camera = CameraController(appContext, logbook)
+
+  /** The phone's camera through ARCore, in place of [camera]: only one of them can have it. */
+  private val arCamera = io.github.invinciblexray.andropi.sensors.ArCoreCamera(
+    context = appContext,
+    onFrame = { frame, pose -> onArPicture(frame, pose) },
+    onState = { onArState(it) },
+    heldDegrees = { imu.phoneTurnDegrees },
+  )
+  private val poseComparison = io.github.invinciblexray.andropi.localization.PoseComparison()
+  private val _arCoreLine = MutableStateFlow("Off")
+  /** What ARCore does, and how far its position is from the rover's own. */
+  val arCoreLine: StateFlow<String> = _arCoreLine.asStateFlow()
+  @Volatile private var isArRunning = false
+  private var arLoggedMs = 0L
   private val backend = BackendClient(logbook)
   private val socket = IngestSocket(backend.http, scope, logbook)
   val videoTransport = VideoTransport(scope, backend.http, logbook)
@@ -242,7 +259,7 @@ class AndroPiController(private val appContext: Context) {
    */
   fun currentCameraGeometry(): CameraGeometry {
     val s = _settings.value
-    return (if (s.selfCalibration) s.learned else LearnedCorrections.NONE).applyTo(s.cameraGeometry(autoHfovDeg))
+    return (if (s.selfCalibration) s.learned else LearnedCorrections.NONE).applyTo(s.cameraGeometry(arCamera.imageFovDeg?.first?.takeIf { isArRunning } ?: autoHfovDeg))
   }
 
   /** Learned from the simulated rover: only for this run of the app, never for the real one. */
@@ -657,6 +674,68 @@ class AndroPiController(private val appContext: Context) {
     }
   }
 
+  private val cameraSwitch = Mutex()
+
+  /**
+   * The phone's camera, plain or through ARCore as set. Either gives it back before the other one takes it. One switch
+   * at a time and by the setting of that moment, so quick presses end with what was pressed last. CameraX and [stop]
+   * live on the main thread: what is checked there still holds when the camera starts.
+   */
+  private suspend fun startPhoneCamera(owner: LifecycleOwner) = cameraSwitch.withLock {
+    if (_settings.value.arCore) {
+      withContext(Dispatchers.Main) { camera.stop() }
+      // Letting go takes most of a second. Before that CameraX would take the camera back from ARCore.
+      delay(CAMERA_LET_GO_MS)
+      withContext(Dispatchers.Main) {
+        val s = _settings.value
+        if (_status.value.running && s.arCore) {
+          isArRunning = true
+          arCamera.start(s.cameraIntervalMs)
+        }
+      }
+    } else {
+      stopArCamera()
+      withContext(Dispatchers.Main) {
+        val s = _settings.value
+        if (_status.value.running && !s.arCore) camera.start(owner, s.cameraResolution, s.cameraIntervalMs, s.cameraJpegQuality)
+      }
+    }
+  }
+
+  private fun stopArCamera() {
+    if (!isArRunning) return
+    arCamera.stop()
+    isArRunning = false
+    poseComparison.clear()
+  }
+
+  private fun onArPicture(frame: io.github.invinciblexray.andropi.core.model.CameraFrame, pose: io.github.invinciblexray.andropi.sensors.ArPose?) {
+    feedVision(simulated = false, frame, _status.value.imu.reading)
+    if (visionSimulated) return
+    val other = pose?.takeIf { it.isTracking }?.let {
+      io.github.invinciblexray.andropi.localization.Place(it.xM.toDouble(), it.yM.toDouble(), Math.toRadians(it.yawDeg.toDouble()))
+    }
+    poseComparison.add(io.github.invinciblexray.andropi.localization.Place.of(localizer.localPoseFlow.value), other)
+    val now = System.currentTimeMillis()
+    if (now - arLoggedMs < 1_000) return
+    arLoggedMs = now
+    poseComparison.report().takeIf { it.isNotEmpty() }?.let { logbook.info("ARCORE", it) }
+  }
+
+  private fun onArState(state: io.github.invinciblexray.andropi.sensors.ArState) {
+    val line = when (state) {
+      io.github.invinciblexray.andropi.sensors.ArState.Off -> "Off"
+      io.github.invinciblexray.andropi.sensors.ArState.Starting -> "Starting"
+      io.github.invinciblexray.andropi.sensors.ArState.NeedsInstall -> "Google Play Services for AR has to be installed or updated"
+      is io.github.invinciblexray.andropi.sensors.ArState.NotSupported -> "Not possible on this phone: ${state.reason}"
+      is io.github.invinciblexray.andropi.sensors.ArState.Failed -> "Failed: ${state.reason}"
+      is io.github.invinciblexray.andropi.sensors.ArState.Running ->
+        "${"%.0f".format(state.fps)} pictures a second, ${if (state.tracking) "knows its place" else "does not know its place (${state.reason})"}. ${poseComparison.report()}"
+    }
+    if (state !is io.github.invinciblexray.andropi.sensors.ArState.Running) logbook.info("ARCORE", line)
+    _arCoreLine.value = line
+  }
+
   private fun selectVision(simulated: Boolean) {
     synchronized(visionLock) { visionSimulated = simulated }
     resetVision(if (simulated) "now using the simulated camera" else "now using the phone camera")
@@ -672,6 +751,7 @@ class AndroPiController(private val appContext: Context) {
       geometricVisionPipeline.reset()
       localizer.resetOrigin()
       knownPlaces.clear()
+      poseComparison.clear()
       spatialMapper.clear()
       leaveRoom()
       selfCalibration.distance.clear()
@@ -698,6 +778,7 @@ class AndroPiController(private val appContext: Context) {
     synchronized(visionLock) {
       localizer.resetOrigin()
       knownPlaces.clear()
+      poseComparison.clear()
       spatialMapper.clear()
       leaveRoom()
       if (visionSimulated) simCamera.markOrigin()
@@ -736,7 +817,14 @@ class AndroPiController(private val appContext: Context) {
   }
 
   private fun applySettings(saved: NodeSettings) {
+    val before = _settings.value
     _settings.value = saved
+    if (before.arCore != saved.arCore && _status.value.running) cameraOwner?.let { owner ->
+      scope.launch {
+        resetVision(if (saved.arCore) "the camera now runs through ARCore" else "the camera runs without ARCore again")
+        startPhoneCamera(owner)
+      }
+    }
     // In Simulator mode the phone looks at the operator's room: what it detects there must not steer the rover.
     val s = if (saved.simulatorMode) saved.copy(phonePerceptionEnabled = false) else saved
     val safePitchOffset = if (kotlin.math.abs(s.pitchOffsetDeg) > 40f) 0f else s.pitchOffsetDeg
@@ -1111,7 +1199,7 @@ class AndroPiController(private val appContext: Context) {
     location.start()
     camera.refreshPermission()
     if (camera.hasPermission()) {
-      camera.start(owner, s.cameraResolution, s.cameraIntervalMs, s.cameraJpegQuality)
+      startPhoneCamera(owner)
     } else {
       logbook.warn(TAG, "Camera permission missing — streaming will report NOT AVAILABLE")
     }
@@ -1149,6 +1237,7 @@ class AndroPiController(private val appContext: Context) {
     socket.close()
     videoTransport.stop()
     camera.stop()
+    stopArCamera()
     simCamera.configure(null)
     imu.stop()
     location.stop()
@@ -1174,8 +1263,7 @@ class AndroPiController(private val appContext: Context) {
     if (location.hasPermission()) location.start()
     val owner = cameraOwner ?: return
     if (camera.hasPermission() && !_status.value.camera.isActive) {
-      val s = _settings.value
-      scope.launch { camera.start(owner, s.cameraResolution, s.cameraIntervalMs, s.cameraJpegQuality) }
+      scope.launch { startPhoneCamera(owner) }
     }
   }
 
@@ -1701,6 +1789,8 @@ class AndroPiController(private val appContext: Context) {
     private const val TAG = "AndroPiController"
     private const val SETTINGS_SETTLE_MS = 1_500L
     private const val MIN_TICK_MS = 50L
+    /** Measured on the Redmi Note 7 Pro: closing the camera takes 0.8 s. */
+    private const val CAMERA_LET_GO_MS = 1_200L
     private const val HEALTH_PROBE_INTERVAL_MS = 5_000L
     private const val TX_WINDOW_SIZE = 10
   }
