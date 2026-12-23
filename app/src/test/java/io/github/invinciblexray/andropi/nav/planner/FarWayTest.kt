@@ -1,0 +1,96 @@
+package io.github.invinciblexray.andropi.nav.planner
+
+import io.github.invinciblexray.andropi.localization.KnownPlaces
+import io.github.invinciblexray.andropi.localization.LocalPose
+import io.github.invinciblexray.andropi.localization.Place
+import io.github.invinciblexray.andropi.nav.model.LocalGoal
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.Executor
+import kotlin.math.abs
+
+class FarWayTest {
+    private val places = KnownPlaces(
+        object : KnownPlaces.Finder {
+            override val isAvailable = true
+            override fun view(picture: KnownPlaces.Picture, at: Place) = ByteArray(1)
+            override fun match(known: ByteArray, picture: KnownPlaces.Picture, at: Place, searchM: Double, searchDeg: Double): KnownPlaces.Match? = null
+            override fun spread(places: List<Place>, steps: List<KnownPlaces.Step>): Pair<List<Place>, List<Boolean>>? = null
+        },
+        Executor { it.run() },
+    )
+    private var nowMs = 1_000L
+
+    private fun drive(vararg corners: Pair<Float, Float>) {
+        for ((a, b) in corners.toList().zipWithNext()) for (i in 0..20) {
+            nowMs += 300
+            val pose = LocalPose(xM = a.first + (b.first - a.first) * i / 20, yM = a.second + (b.second - a.second) * i / 20)
+            places.look(pose, nowMs) { KnownPlaces.Picture(ByteArray(1), 1, 1, 1.0, 1.0, 0.2, 0.0, 0.0, FloatArray(16)) }
+        }
+    }
+
+    private val home = LocalGoal(0f, 0f)
+
+    /** Round a wall: 3 m ahead, 3 m to the left, 3 m back. The start is then 3 m to the side, but behind the wall. */
+    private fun roundTheWall() = drive(0f to 0f, 3f to 0f, 3f to 3f, 0f to 3f)
+
+    @Test
+    fun home_isReachedTheWayItCame() {
+        roundTheWall()
+        val far = FarWay()
+        var x = 0f
+        var y = 3f
+        var target = far.towards(home, LocalPose(xM = x, yM = y), places, nowMs)
+        assertTrue("first back along the way, not through the wall: ${target.targetX}, ${target.targetY}", target.targetX > 0.8f && target.targetY > 2.8f)
+        var cameThroughFarEnd = false
+        repeat(400) {
+            nowMs += 100
+            target = far.towards(home, LocalPose(xM = x, yM = y), places, nowMs)
+            val d = target.distanceTo(x, y)
+            if (d > 0.03f) {
+                x += (target.targetX - x) / d * 0.03f
+                y += (target.targetY - y) / d * 0.03f
+            }
+            if (x > 2.2f && abs(y - 1.5f) < 0.3f) cameThroughFarEnd = true
+        }
+        assertTrue("came by the far end", cameThroughFarEnd)
+        assertTrue("home, at $x, $y", home.distanceTo(x, y) < 0.1f)
+    }
+
+    @Test
+    fun theTargetStaysTheSameObject_untilItIsNear() {
+        roundTheWall()
+        val far = FarWay()
+        val first = far.towards(home, LocalPose(xM = 0f, yM = 3f), places, nowMs)
+        assertSame(first, far.towards(home, LocalPose(xM = 0.3f, yM = 3f), places, nowMs + 100))
+        assertNotSame(first, far.towards(home, LocalPose(xM = first.targetX - 0.2f, yM = 3f), places, nowMs + 200))
+    }
+
+    @Test
+    fun aGoalNobodyDroveTo_isLeftToThePlanner() {
+        roundTheWall()
+        val goal = LocalGoal(-3f, 3f)
+        assertSame(goal, FarWay().towards(goal, LocalPose(xM = 0f, yM = 3f), places, nowMs))
+    }
+
+    @Test
+    fun aNearGoal_orNoPlaces_changeNothing() {
+        roundTheWall()
+        val goal = LocalGoal(0.5f, 3f)
+        assertSame(goal, FarWay().towards(goal, LocalPose(xM = 0f, yM = 3f), places, nowMs))
+        assertSame(home, FarWay().towards(home, LocalPose(xM = 0f, yM = 3f), null, nowMs))
+    }
+
+    @Test
+    fun aWayThatIsClosedNow_isGivenUp() {
+        roundTheWall()
+        val far = FarWay()
+        val pose = LocalPose(xM = 0f, yM = 3f)
+        assertNotSame(home, far.towards(home, pose, places, nowMs))
+        var last = home
+        repeat(300) { last = far.towards(home, pose, places, nowMs + it * 100L) }
+        assertSame(home, last)
+    }
+}

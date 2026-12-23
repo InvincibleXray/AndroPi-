@@ -72,6 +72,9 @@ class AutonomousNavigator(
     /** The goal as it was set, and when, see [io.github.invinciblexray.andropi.localization.KnownPlaces.mark]. */
     private var goalAsSet: Pair<LocalGoal, Int>? = null
     private var placesVersion = 0
+    private val farWay = io.github.invinciblexray.andropi.nav.planner.FarWay()
+    /** What it drives to just now: the goal, or the next piece of a known way there. */
+    private var towards: LocalGoal? = null
 
     private val _activeGoal = MutableStateFlow<LocalGoal?>(null)
     val activeGoal: StateFlow<LocalGoal?> = _activeGoal.asStateFlow()
@@ -563,7 +566,13 @@ class AutonomousNavigator(
         }
 
         followPlaces()
-        val currentGoal = _activeGoal.value
+        val finalGoal = _activeGoal.value
+        val currentGoal = finalGoal?.let { farWay.towards(it, worldModel.pose, places, nowMs) }
+        if (currentGoal !== towards) {
+            // Another piece of the way. A new goal has its first path already, made for the goal itself.
+            if (towards != null || currentGoal !== finalGoal) _activePath.value = null
+            towards = currentGoal
+        }
         var autonomousProposed = MotionCommand.STOP
 
         // 2. Autonomous Navigation Processing
@@ -572,12 +581,12 @@ class AutonomousNavigator(
         if (currentGoal != null && currentGoal.valid && !estopActive && !manualEmergencyStop && isTransportConnected && mayLookBlind) {
             val distToGoal = hypot(currentGoal.targetX - worldModel.pose.xM, currentGoal.targetY - worldModel.pose.yM)
             // It was measured up to where the picture ended, and it has stood since.
-            autonomousProposed = if (distToGoal <= currentGoal.positionToleranceM) arrive(distToGoal, nowMs) else lookOnBlind(worldModel, currentGoal, nowMs)
+            autonomousProposed = if (currentGoal === finalGoal && distToGoal <= currentGoal.positionToleranceM) arrive(distToGoal, nowMs) else lookOnBlind(worldModel, currentGoal, nowMs)
         } else if (currentGoal != null && currentGoal.valid && !estopActive && !manualEmergencyStop && isTransportConnected && worldModel.isNavigable) {
             val distToGoal = hypot(currentGoal.targetX - worldModel.pose.xM, currentGoal.targetY - worldModel.pose.yM)
 
             // Check if arrived at goal
-            if (distToGoal <= currentGoal.positionToleranceM) {
+            if (currentGoal === finalGoal && distToGoal <= currentGoal.positionToleranceM) {
                 autonomousProposed = arrive(distToGoal, nowMs)
             } else if (isOdometryStalled(worldModel, nowMs)) {
                 // N1: forward motion has been commanded for > STALL_WINDOW_MS but the pose did
