@@ -15,6 +15,7 @@ import io.github.invinciblexray.andropi.fusion.GeometricFreeSpaceEstimator
 import io.github.invinciblexray.andropi.fusion.VisualFreeSpaceEvidence
 import io.github.invinciblexray.andropi.localization.GroundPlaneOdometry
 import io.github.invinciblexray.andropi.perception.DistanceEstimator
+import io.github.invinciblexray.andropi.rust.NativeSplit
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -687,7 +688,7 @@ class GeometricVisionPipeline(
     }
 
     /** Points above the floor, and how far the floor was seen to be empty per sector (null = not seen). */
-    private class FloorSplit(
+    internal data class FloorSplit(
         val aboveFloor: List<FlowVector>, val left: Float?, val center: Float?, val right: Float?,
         /** Measured places of the points above the floor. */
         val obstacles: List<ObstaclePoint> = emptyList(),
@@ -702,16 +703,24 @@ class GeometricVisionPipeline(
      *
      * Where the floor is seen nothing stands in between, so floor points are evidence of free space
      * up to their distance. The third farthest one counts, with the tolerance of the test taken off.
+     *
+     * [NativeSplit] does the same in Rust: change both.
      */
-    private fun splitFloor(
+    internal fun splitFloor(
         picture: CameraFrame, vectors: List<FlowVector>, geometry: io.github.invinciblexray.andropi.core.model.CameraGeometry?, pitchDeg: Float,
         speedMps: Float?, dtSec: Float?, foeX: Float, foeY: Float, width: Int, height: Int, minMovePx: Float, grainy: Boolean,
     ): FloorSplit {
+        // Asked with every picture, so that the comparison starts before the rover drives.
+        val isRust = NativeSplit.isAvailable
         if (geometry == null || speedMps == null || dtSec == null || speedMps < SectorClearancePolicy.MIN_MEASURED_SPEED_MPS) {
             return FloorSplit(vectors, null, null, null)
         }
         val fy = geometry.focalPxY(height)
         val fx = geometry.focalPxX(width)
+        val radius = (if (grainy) grainyTracker else tracker as? LucasKanadeOpticalFlow ?: grainyTracker).windowRadius
+        if (isRust) {
+            NativeSplit.splitNow(picture, vectors, geometry, pitchDeg, speedMps, dtSec, foeX, foeY, width, height, minMovePx, grainy, radius)?.let { return it }
+        }
         val obstacles = ArrayList<ObstaclePoint>()
         val floorRanges = Array(3) { ArrayList<Float>() }
         val floorPoints = ArrayList<ObstaclePoint>()
@@ -728,7 +737,7 @@ class GeometricVisionPipeline(
             val isAbove = rangeM < FLOOR_TOLERANCE * floorM
             val stepM = speedMps * dtSec
             // Where it stands is asked more strictly than whether the way ahead is free: a wrong place is remembered.
-            val expansion = Expansion.of(picture, v.prevX, v.prevY, rx, ry, v.dx, v.dy, (if (grainy) grainyTracker else tracker as? LucasKanadeOpticalFlow ?: grainyTracker).windowRadius)
+            val expansion = Expansion.of(picture, v.prevX, v.prevY, rx, ry, v.dx, v.dy, radius)
             val placeM = if (expansion == null || expansion <= 0) Double.MAX_VALUE else stepM / expansion
             val movePx = (expansion ?: 0.0) * r
             val topM = geometry.heightM - placeM * kotlin.math.tan(decl)

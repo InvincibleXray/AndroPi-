@@ -14,5 +14,6 @@ mod picture;
 mod places;
 mod plan;
 mod pose_graph;
+mod split;
 mod track;
 mod ways;
