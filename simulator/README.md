@@ -24,6 +24,8 @@ npm start
 
 Uske baad browser me ye kholiye: `http://localhost:8090`
 
+Robot ka camera **ek hi** khuli page se aata hai. Drive sirf dekhni ho (jab camera bina khidki wale Chrome se chal raha ho) to `http://localhost:8090/?watch` kholiye: wo page robot ko tasveer nahi bhejta. Buttons wahan bhi asli hain.
+
 ## Phone jodna
 1. PC aur phone ko **same Wi-Fi** (ya phone hotspot) par rakhein.
 2. Phone app me **Settings > Simulator** kholiye.

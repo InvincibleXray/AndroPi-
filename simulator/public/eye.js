@@ -22,6 +22,9 @@ const floorPxPerM = (heightM) => (CAM_HEIGHT / 2) ** 2 / (FOCAL_PX * heightM);
 const DARK_EXPOSURE = 0.16;
 const DARK_NOISE = 7; // standard deviation, in steps of 0..255
 
+/** Opened with ?watch the page only shows the drive. Two pages sending pictures would disturb it. */
+const IS_WATCHING = new URLSearchParams(location.search).has('watch');
+
 const PREVIEW_INTERVAL_MS = 500; // max 2 fps when phone camera link is not connected
 
 // Plain light wall colour shown above the 0.5 m walls only for the robot camera
@@ -237,7 +240,7 @@ export function createEyeCamera(scene, { canvasHost, statusEl } = {}) {
     const connected = Boolean(app && app.connected);
     if (connected) {
       const fps = Number.isFinite(app.fps) ? Math.max(0, Math.round(app.fps)) : 0;
-      setStatus(`Sending to phone - ${fps} fps`);
+      setStatus(`${IS_WATCHING ? 'Watching only: another window sends' : 'Sending to phone'} - ${fps} fps`);
     } else {
       setStatus('Phone camera link not connected');
     }
@@ -254,7 +257,7 @@ export function createEyeCamera(scene, { canvasHost, statusEl } = {}) {
       return;
     }
 
-    if (!connected) {
+    if (!connected || IS_WATCHING) {
       const now = performance.now();
       if (now - lastPreviewAt < PREVIEW_INTERVAL_MS) return;
       lastPreviewAt = now;
