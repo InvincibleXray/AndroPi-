@@ -57,6 +57,32 @@ class BodyRoomTest {
         assertEquals("straight past it", 0.12f, vet(auto(0.12f, 0f), world(Pair(-0.05f, 0.12f))).safeCommand.linearVelocityMps)
     }
 
+    /** Recorded beside a pillar: 5 mm less than the usual distance to the side, and the rover stood there for good. */
+    @Test
+    fun whatIsBesideItAlready_doesNotStopItGoingStraightOn_whatComesTowardsItDoes() {
+        val wide = RoverSize(widthM = 0.23f, lengthM = 0.22f)
+        fun speed(thing: Pair<Float, Float>, w: Float = 0f) = vet(auto(0.12f, w), world(thing).copy(roverSize = wide)).safeCommand.linearVelocityMps
+        assertEquals("beside its front half", 0.12f, speed(Pair(0.08f, -0.14f)))
+        assertEquals("only 1 cm of air: unequal motors would drift into it", 0f, speed(Pair(0.08f, -0.125f)))
+        assertEquals("ahead of its front, as near to the side", 0f, speed(Pair(0.14f, -0.14f)))
+        assertEquals("straight ahead", 0f, speed(Pair(0.15f, 0f)))
+        assertEquals("not in a curve towards it", 0f, speed(Pair(0.08f, -0.14f), w = -0.5f))
+        assertEquals("half under it: not known how it stands there", 0f, speed(Pair(0.10f, -0.08f)))
+    }
+
+    @Test
+    fun whereItsBodyJustStood_itMayGoBackTo_butNotIntoAThingNorBesideThatPlace() {
+        val from = LocalPose(xM = -0.10f, trackingState = TrackingQuality.TRACKING)
+        fun back(vararg things: Pair<Float, Float>, stood: List<LocalPose> = listOf(from)) = world(*things, free = false).let { w ->
+            w.spatialMap.stood = stood
+            vet(auto(-0.12f, 0f), w).safeCommand.linearVelocityMps
+        }
+        assertEquals("came from there", -0.12f, back())
+        assertEquals("never been there", 0f, back(stood = emptyList()))
+        assertEquals("came from further to the side", 0f, back(stood = listOf(from.copy(yM = 0.05f))))
+        assertEquals("something stands there now", 0f, back(Pair(-0.17f, 0f)))
+    }
+
     /** The middle of the rover keeps half its width from the thing all the way; its corner does not. */
     @Test
     fun aCurveThatBringsOnlyACornerNear_isRefused_straightOnAndAwayAreNot() {
@@ -210,5 +236,22 @@ class BodyRoomTest {
         val backing = BackingOff()
         for (c in listOf(auto(0.2f, 0.5f), auto(0f, 0f), MotionCommand.STOP)) assertEquals(c, backing.check(c, world(beside), now))
         assertFalse(backing.doing == BackingOff.Doing.GOING_BACK)
+    }
+
+    /** Recorded past a pillar: 1.8 cm beside a place only supposed behind it, no room to turn, and the rover stood there for good. */
+    @Test
+    fun whatIsOnlySupposed_mayBePassedNearer_butOnlyStraightOn_andNeverAtOnce() {
+        val wide = RoverSize(widthM = 0.23f, lengthM = 0.22f)
+        fun guess(left: Float, ahead: Float = 0.12f) = world().copy(roverSize = wide).also { it.spatialMap.hiddenPoints = listOf(Pair(ahead, left)) }
+        fun speed(w: NavigationWorldModel, turn: Float = 0f) = vet(auto(0.12f, turn), w).safeCommand.linearVelocityMps
+        assertTrue(BodyRoom.isAheadFree(guess(-0.133f)))
+        assertEquals("straight past it", 0.12f, speed(guess(-0.133f)))
+        assertEquals("not in a curve towards it", 0f, speed(guess(-0.133f), turn = -0.5f))
+        assertFalse("1 cm is too little for a guess too", BodyRoom.isAheadFree(guess(-0.125f)))
+        assertEquals(0f, speed(guess(-0.125f)))
+        assertEquals("straight ahead", 0f, speed(guess(0f, ahead = 0.15f)))
+        val measured = world(Pair(0.12f, -0.133f)).copy(roverSize = wide)
+        assertFalse("measured things keep their 3 cm", BodyRoom.isAheadFree(measured))
+        assertEquals(0f, speed(measured))
     }
 }

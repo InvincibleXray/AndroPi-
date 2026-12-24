@@ -294,17 +294,26 @@ class NavigationSafetyGate(
         // The same width as for the way ahead: with more, the rover would face an open way and not be allowed to take it.
         val keepM = worldModel.roverSize.halfWidthM
         val pose = worldModel.pose
-        val near = worldModel.spatialMap.solidPoints.filter { (x, y) -> hypot(x - pose.xM, y - pose.yM) < keepM + v * LOOK_AHEAD_S }
-        if (near.isEmpty()) return false
         val yaw = Math.toRadians(pose.yawDeg.toDouble())
+        // What is only supposed behind a thing may be nearer to a rover going exactly straight on, see BodyRoom.
+        val guessKeepM = if (w == 0f) minOf(keepM, worldModel.roverSize.widthM / 2 + BodyRoom.BESIDE_M) else keepM
+        val all = worldModel.spatialMap.obstaclePoints.map { it to keepM } + worldModel.spatialMap.hiddenPoints.map { it to guessKeepM }
+        // Exactly straight on, what is beside the rover already comes no nearer, and must not hold it there. What its
+        // front would only just pass has to stop it before, while there is still room to turn.
+        if (w == 0f && all.any { (p, keep) -> BodyRoom.isPassedTooClose(p.first, p.second, worldModel, v * LOOK_AHEAD_S, keep) }) return true
+        val near = all.filter { (p, keep) ->
+            hypot(p.first - pose.xM, p.second - pose.yM) < keep + v * LOOK_AHEAD_S && !(w == 0f && BodyRoom.isBeside(p.first, p.second, worldModel))
+        }
+        if (near.isEmpty()) return false
         for (step in 1..LOOK_AHEAD_STEPS) {
             val t = LOOK_AHEAD_S * step / LOOK_AHEAD_STEPS
             val heading = yaw + w * t / 2 // middle of the arc
             val x = pose.xM + v * t * cos(heading)
             val y = pose.yM + v * t * sin(heading)
-            for ((ox, oy) in near) {
+            for ((p, keep) in near) {
+                val (ox, oy) = p
                 val then = hypot(ox - x, oy - y)
-                if (then < keepM && then < hypot(ox - pose.xM, oy - pose.yM) - 0.002) return true
+                if (then < keep && then < hypot(ox - pose.xM, oy - pose.yM) - 0.002) return true
             }
         }
         return false

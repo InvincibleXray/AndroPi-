@@ -68,6 +68,20 @@ class LocalSpatialMap(
     /** Where such a wall most likely goes on up to its corner. Only the body of the rover keeps clear of it, no way is chosen by it. */
     var wallEnds: List<Pair<Float, Float>> = emptyList()
 
+    /** Where the rover itself stood in the last moments, see [noteStanding]: nothing else can stand there. */
+    @Volatile var stood: List<LocalPose> = emptyList()
+    private val stoodUntil = ArrayDeque<Pair<LocalPose, Long>>()
+
+    /** The rover is at [pose]. Remembered for [STOOD_MS] after it left. */
+    fun noteStanding(pose: LocalPose, nowMs: Long) {
+        val last = stoodUntil.lastOrNull()?.first
+        val isSame = last != null && hypot(pose.xM - last.xM, pose.yM - last.yM) < STOOD_STEP_M &&
+            kotlin.math.abs(Math.IEEEremainder((pose.yawDeg - last.yawDeg).toDouble(), 360.0)) < STOOD_STEP_DEG
+        if (isSame) stoodUntil[stoodUntil.lastIndex] = Pair(last!!, nowMs) else stoodUntil.addLast(Pair(pose, nowMs))
+        while (stoodUntil.size > MAX_STOOD || nowMs - stoodUntil.first().second > STOOD_MS) stoodUntil.removeFirst()
+        stood = stoodUntil.map { it.first }
+    }
+
     /** How far the middle of the rover keeps from [obstaclePoints], see [RoverSize.clearanceM]. */
     var clearanceM = RoverSize().clearanceM
 
@@ -315,6 +329,7 @@ class LocalSpatialMap(
         copy.wallFeet = wallFeet
         copy.wallEnds = wallEnds
         copy.hiddenPoints = hiddenPoints
+        copy.stood = stood
         copy.clearanceM = clearanceM
         copy.keyframes.addAll(keyframes)
         copy.nextKeyframeId = nextKeyframeId
@@ -336,6 +351,8 @@ class LocalSpatialMap(
         wallFeet = emptyList()
         wallEnds = emptyList()
         hiddenPoints = emptyList()
+        stoodUntil.clear()
+        stood = emptyList()
         keyframes.clear()
         nextKeyframeId = 1
         lastDecayTimeMs = 0L
@@ -350,6 +367,10 @@ class LocalSpatialMap(
         const val HOUSE_CELLS = 200
         /** This near to the rover, places only have to be no nearer to a thing than the rover is now. */
         const val WAY_OUT_M = 0.30f
+        const val STOOD_MS = 30_000L
+        private const val STOOD_STEP_M = 0.02f
+        private const val STOOD_STEP_DEG = 5.0
+        private const val MAX_STOOD = 60
         private val STATES = MapCellState.values()
     }
 }

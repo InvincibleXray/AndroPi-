@@ -71,6 +71,7 @@ class LocalSpatialMapper(
         spatialMap.obstaclePoints = obstacles.positions(roverPose, nowMs)
         spatialMap.hiddenPoints = obstacles.hiddenPositions(roverPose, nowMs)
         spatialMap.earlierPoints = obstacles.earlierPositions()
+        spatialMap.noteStanding(roverPose, nowMs)
         spatialMap.clearanceM = obstacles.roverSize.clearanceM
         val solid = spatialMap.obstaclePoints.mapNotNullTo(HashSet()) { (x, y) -> transformer.mapToGrid(io.github.invinciblexray.andropi.fusion.Point2D(x, y)) }
         val fade = spatialMap.fadeSinceLast(nowMs)
