@@ -5,6 +5,9 @@ import io.github.invinciblexray.andropi.localization.LocalPose
 import io.github.invinciblexray.andropi.nav.model.LocalGoal
 import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
 import io.github.invinciblexray.andropi.nav.safety.LosingSight
+import io.github.invinciblexray.andropi.rust.Got
+import io.github.invinciblexray.andropi.rust.NativeDecide
+import io.github.invinciblexray.andropi.rust.Sent
 import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
 import io.github.invinciblexray.andropi.vision.RecommendedCorridor
 import io.github.invinciblexray.andropi.vision.WallFoot
@@ -139,7 +142,119 @@ class LookAround {
 
     /** The next turn, or null while it stands and looks, and when everything was looked at. */
     @Synchronized
-    fun next(world: NavigationWorldModel, goal: LocalGoal, nowMs: Long, wayOn: () -> Float?, isRoomTo: (headingRad: Float) -> Boolean): MotionCommand? {
+    fun next(world: NavigationWorldModel, goal: LocalGoal, nowMs: Long, wayOn: () -> Float?, isRoomTo: (headingRad: Float) -> Boolean): MotionCommand? =
+        when (nextInRust(world, goal, nowMs, wayOn, isRoomTo)) {
+            STAND -> null
+            TURN_LEFT -> turn(isLeft = true, nowMs)
+            TURN_RIGHT -> turn(isLeft = false, nowMs)
+            else -> nextHere(world, goal, nowMs, wayOn, isRoomTo)
+        }
+
+    /** The same in Rust (`turns.rs`): [STAND], [TURN_LEFT] or [TURN_RIGHT], or null and nothing has changed. */
+    private fun nextInRust(world: NavigationWorldModel, goal: LocalGoal, nowMs: Long, wayOn: () -> Float?, isRoomTo: (headingRad: Float) -> Boolean): Int? {
+        if (!NativeDecide.isAvailable) return null
+        var wayDeg: Double? = null
+        val rooms = ArrayList<Boolean>()
+        // Rust does not have the map: it says what it needs to know of it, and is asked once more with that.
+        for (question in 1..MOST_QUESTIONS) {
+            val sent = Sent().put(goal !== this.goal).put(world.geometryTrust == GeometryTrustLevel.UNTRUSTED)
+                .put(world.recommendedCorridor == RecommendedCorridor.NONE_AVAILABLE).put(world.isNothingToFollow)
+                .put(world.wayClosedBy == LosingSight.LOSING_SIGHT).put(world.isStandingAllowance).put(world.roverSize.halfWidthM).maybe(wayDeg)
+            sent.put(rooms.size)
+            for (isRoom in rooms) sent.put(isRoom)
+            sent.put(lookedOut.size)
+            for ((outX, outY) in lookedOut) sent.put(outX).put(outY)
+            putState(sent, world.pose, nowMs)
+            val got = NativeDecide.ask(NativeDecide.LOOK_NEXT, sent, fixed = 1, each = 1) ?: return null
+            when (val what = got.int()) {
+                STAND, TURN_LEFT, TURN_RIGHT -> {
+                    if (got.left == 0) return NativeDecide.notUsed()
+                    val isLookedOut = got.flag()
+                    if (!takeState(got)) return NativeDecide.notUsed()
+                    this.goal = goal
+                    if (isLookedOut) lookedOut += Pair(x, y)
+                    return what
+                }
+                ASKS_WAY -> { wayDeg = wayDegOf(world.pose, goal, wayOn) }
+                ASKS_ROOM -> { while (got.left > 0) rooms += isRoomTo(Math.toRadians(got.double()).toFloat()) }
+                else -> return NativeDecide.notUsed()
+            }
+        }
+        return NativeDecide.notUsed()
+    }
+
+    /** Everything it remembers of this place and of walls, and where the rover is, for `LookAround::of` in `turns.rs`. */
+    private fun putState(sent: Sent, pose: LocalPose, nowMs: Long) {
+        putPose(sent, pose)
+        sent.put(nowMs).put(x).put(y).put(looks).maybe(targetDeg).put(baseDeg).put(index).put(roundOf(offsets))
+            .put(startedMs).put(hasReversed).put(isTurning).maybe(waitingSinceMs).put(hadNoRoom).put(isDone)
+        for (list in listOf(openDeg, closedDeg, triedDeg)) {
+            sent.put(list.size)
+            for (deg in list) sent.put(deg)
+        }
+        putSpots(sent, spots)
+    }
+
+    /** Takes back what Rust made of it, the last part of an answer; false and nothing has changed when that cannot be. */
+    private fun takeState(got: Got): Boolean {
+        if (got.left < STATE_NUMBERS) return false
+        val placeX = got.float()
+        val placeY = got.float()
+        val looksNow = got.int()
+        val hasTarget = got.flag()
+        val target = got.double()
+        val base = got.double()
+        val indexNow = got.int()
+        val round = got.int()
+        val started = got.long()
+        val hasReversedNow = got.flag()
+        val isTurningNow = got.flag()
+        val waitingSince = got.longOrNull()
+        val hadNoRoomNow = got.flag()
+        val isDoneNow = got.flag()
+        val sizes = List(3) { got.int() }
+        val changed = got.int()
+        val isWhole = sizes.all { it in 0..got.left } && changed in 0..got.left && got.left == sizes.sum() + SPOT_NUMBERS * changed
+        if (!isWhole || looksNow < 0 || indexNow !in 0..OFFSETS_DEG.size || round !in ROUNDS.indices) return false
+        x = placeX
+        y = placeY
+        looks = looksNow
+        targetDeg = if (hasTarget) target else null
+        baseDeg = base
+        index = indexNow
+        offsets = ROUNDS[round]
+        startedMs = started
+        hasReversed = hasReversedNow
+        isTurning = isTurningNow
+        waitingSinceMs = waitingSince
+        hadNoRoom = hadNoRoomNow
+        isDone = isDoneNow
+        for ((list, size) in listOf(openDeg, closedDeg, triedDeg).zip(sizes)) {
+            list.clear()
+            repeat(size) { list += got.float() }
+        }
+        repeat(changed) { takeSpot(got, spots) }
+        return true
+    }
+
+    private fun roundOf(offsets: DoubleArray) = ROUNDS.indexOfFirst { it === offsets }
+
+    private fun putPose(sent: Sent, pose: LocalPose) = sent.put(pose.xM).put(pose.yM).put(pose.yawDeg).put(Math.toRadians(pose.yawDeg.toDouble()))
+
+    private fun putSpots(sent: Sent, all: Map<Pair<Int, Int>, Spot>) {
+        sent.put(all.size)
+        for ((at, spot) in all) {
+            sent.put(at.first).put(at.second).put(spot.x).put(spot.y).put(spot.sinceMs).put(spot.isMeasured).put(spot.times).put(spot.lastMs).put(spot.missed)
+        }
+    }
+
+    /** One spot that is new or not as it was. In the order of Rust the map in here stays the same as if Kotlin had done it. */
+    private fun takeSpot(got: Got, to: HashMap<Pair<Int, Int>, Spot>) {
+        val at = Pair(got.int(), got.int())
+        to[at] = Spot(got.float(), got.float(), got.long(), got.flag(), got.int(), got.long(), got.int())
+    }
+
+    private fun nextHere(world: NavigationWorldModel, goal: LocalGoal, nowMs: Long, wayOn: () -> Float?, isRoomTo: (headingRad: Float) -> Boolean): MotionCommand? {
         val pose = world.pose
         if (goal !== this.goal || !isSamePlace(pose)) {
             this.goal = goal
@@ -174,19 +289,31 @@ class LookAround {
         }
         if (!isTurning && nowMs - since < WAIT_MS) return null
         isTurning = true
-        return MotionCommand(
-            angularVelocityRadS = if (isTurnLeft(errorDeg, pose)) TURN_RAD_S else -TURN_RAD_S,
-            source = SOURCE,
-            timestampNs = nowMs * 1_000_000L,
-        )
+        return turn(isTurnLeftHere(errorDeg, pose), nowMs)
     }
+
+    private fun turn(isLeft: Boolean, nowMs: Long) = MotionCommand(
+        angularVelocityRadS = if (isLeft) TURN_RAD_S else -TURN_RAD_S,
+        source = SOURCE,
+        timestampNs = nowMs * 1_000_000L,
+    )
 
     /**
      * Whether to turn left to get round by [errorDeg]: the short way, unless that leads past a wall so near that the
      * picture shows nothing else, and the long way does not. Held there, it could not turn on.
      */
     @Synchronized
-    fun isTurnLeft(errorDeg: Double, pose: LocalPose): Boolean {
+    fun isTurnLeft(errorDeg: Double, pose: LocalPose): Boolean = isTurnLeftInRust(errorDeg, pose) ?: isTurnLeftHere(errorDeg, pose)
+
+    private fun isTurnLeftInRust(errorDeg: Double, pose: LocalPose): Boolean? {
+        if (!NativeDecide.isAvailable) return null
+        val sent = Sent().put(errorDeg)
+        putPose(sent, pose)
+        putSpots(sent, spots)
+        return NativeDecide.ask(NativeDecide.LOOK_TURNS_LEFT, sent, fixed = 1)?.flag()
+    }
+
+    private fun isTurnLeftHere(errorDeg: Double, pose: LocalPose): Boolean {
         fun passesWall(byDeg: Double): Boolean {
             val steps = (abs(byDeg) / PASS_STEP_DEG).toInt()
             return (1 until steps).any { isTooNear(Math.toRadians(pose.yawDeg + byDeg * it / steps).toFloat(), pose) }
@@ -204,12 +331,7 @@ class LookAround {
             lastFeet = picture
             // The rover may have turned on since that picture.
             world.wallFeetPose?.let { pose ->
-                val seen = picture.feet.associateBy { cellOf(pose, it.xM, it.yM) }
-                for ((at, spot) in spots) if (spot.isMeasured && at !in seen && isMissing(spot, picture, pose)) spot.missed++
-                seen.values.forEach { add(pose, it.xM, it.yM, world.timestampMs, isMeasured = true) }
-                val joined = picture.joined.associateBy { cellOf(pose, it.xM, it.yM) }
-                for ((at, spot) in ends) if (at !in joined && isMissing(spot, picture, pose)) spot.missed++
-                joined.values.forEach { add(pose, it.xM, it.yM, world.timestampMs, isMeasured = true, spots = ends) }
+                if (!seeInRust(picture, pose, world.timestampMs)) see(picture, pose, world.timestampMs)
             }
         }
         // It has been there itself, so nothing stands there.
@@ -217,6 +339,39 @@ class LookAround {
         world.spatialMap.wallEnds = ends.values.filter { it.isSure }.map { Pair(it.x, it.y) }
         world.spatialMap.deadEnds = spots.values.filter { it.isSure }.map { Pair(it.x, it.y) }
         world.spatialMap.wallFeet = spots.values.filter { it.isSure && it.isMeasured }.map { Pair(it.x, it.y) }
+    }
+
+    /** What a new picture, taken from [pose], says about walls: which of them it shows, and which not any more. */
+    private fun see(picture: WallFoot.Seen, pose: LocalPose, nowMs: Long) {
+        val seen = picture.feet.associateBy { cellOf(pose, it.xM, it.yM) }
+        for ((at, spot) in spots) if (spot.isMeasured && at !in seen && isMissing(spot, picture, pose)) spot.missed++
+        seen.values.forEach { add(pose, it.xM, it.yM, nowMs, isMeasured = true) }
+        val joined = picture.joined.associateBy { cellOf(pose, it.xM, it.yM) }
+        for ((at, spot) in ends) if (at !in joined && isMissing(spot, picture, pose)) spot.missed++
+        joined.values.forEach { add(pose, it.xM, it.yM, nowMs, isMeasured = true, spots = ends) }
+    }
+
+    /** The same in Rust (`turns.rs`); false and nothing has changed when it was not done. */
+    private fun seeInRust(picture: WallFoot.Seen, pose: LocalPose, nowMs: Long): Boolean {
+        if (!NativeDecide.isAvailable) return false
+        val sent = Sent()
+        putPose(sent, pose)
+        sent.put(nowMs)
+        for (points in listOf(picture.feet, picture.bare, picture.joined)) {
+            sent.put(points.size)
+            for (p in points) sent.put(p.xM).put(p.yM)
+        }
+        putSpots(sent, spots)
+        putSpots(sent, ends)
+        val got = NativeDecide.ask(NativeDecide.LOOK_AT_FEET, sent, fixed = 1, each = SPOT_NUMBERS) ?: return false
+        val changed = got.int()
+        if (changed !in 0..got.left / SPOT_NUMBERS) {
+            NativeDecide.notUsed()
+            return false
+        }
+        repeat(changed) { takeSpot(got, spots) }
+        while (got.left > 0) takeSpot(got, ends)
+        return true
     }
 
     /**
@@ -241,7 +396,7 @@ class LookAround {
         // Something measured right in front there would fill the picture: that look shows nothing of the way.
         // And what a look from another place found closed is not looked at again.
         if (!isCircle) {
-            val wayDeg = Math.toDegrees((wayOn() ?: atan2(goal.targetY - pose.yM, goal.targetX - pose.xM)).toDouble())
+            val wayDeg = wayDegOf(pose, goal, wayOn)
             if (looks == 0) {
                 baseDeg = wayDeg
                 if (isKnownClosed(rad(wayDeg), pose)) circle(toLeft = isLeftOf(wayDeg, pose))
@@ -267,6 +422,10 @@ class LookAround {
         }
         return null
     }
+
+    /** Where the way to the goal leads; straight there when none is known. */
+    private fun wayDegOf(pose: LocalPose, goal: LocalGoal, wayOn: () -> Float?): Double =
+        Math.toDegrees((wayOn() ?: atan2(goal.targetY - pose.yM, goal.targetX - pose.xM)).toDouble())
 
     private fun aside(deg: Double, from: Double) = abs(Math.IEEEremainder(deg - from, 360.0))
 
@@ -360,7 +519,25 @@ class LookAround {
      * faces there. When that lasts, the way is closed there, whatever an earlier look said.
      */
     @Synchronized
-    fun isFacingBlind(headingRad: Float, pose: LocalPose, nowMs: Long): Boolean {
+    fun isFacingBlind(headingRad: Float, pose: LocalPose, nowMs: Long): Boolean =
+        isFacingBlindInRust(headingRad, pose, nowMs) ?: isFacingBlindHere(headingRad, pose, nowMs)
+
+    /** The same in Rust (`turns.rs`), or null and nothing has changed. */
+    private fun isFacingBlindInRust(headingRad: Float, pose: LocalPose, nowMs: Long): Boolean? {
+        if (!NativeDecide.isAvailable) return null
+        val sent = Sent().put(Math.toDegrees(headingRad.toDouble()).toFloat()).put(facingBlindSinceMs).put(facingBlindMs)
+        putState(sent, pose, nowMs)
+        val got = NativeDecide.ask(NativeDecide.LOOK_FACING_BLIND, sent, fixed = 3 + STATE_NUMBERS, each = 1) ?: return null
+        val isFacing = got.flag()
+        val sinceMs = got.long()
+        val lastMs = got.long()
+        if (!takeState(got)) return NativeDecide.notUsed()
+        facingBlindSinceMs = sinceMs
+        facingBlindMs = lastMs
+        return isFacing
+    }
+
+    private fun isFacingBlindHere(headingRad: Float, pose: LocalPose, nowMs: Long): Boolean {
         if (abs(turnDeg(Math.toDegrees(headingRad.toDouble()).toFloat(), pose.yawDeg)) > TOLERANCE_DEG) return false
         if (nowMs - facingBlindMs !in 0..BLIND_GAP_MS) facingBlindSinceMs = nowMs
         facingBlindMs = nowMs
@@ -416,10 +593,24 @@ class LookAround {
         internal val OFFSETS_DEG = doubleArrayOf(0.0, 30.0, 60.0, -30.0, -60.0, -90.0, -120.0, -150.0, 180.0, 150.0, 120.0, 90.0)
         private val LEFT_ROUND_DEG = DoubleArray(12) { it * 30.0 }
         private val RIGHT_ROUND_DEG = DoubleArray(12) { it * -30.0 }
+        /** The number of each stands for it in Rust. */
+        private val ROUNDS = listOf(OFFSETS_DEG, LEFT_ROUND_DEG, RIGHT_ROUND_DEG)
         private const val KNOWN_CLOSED_M = 0.55f
         /** Nearer than about 0.45 m the lens sees no floor before a wall any more, and takes it to be just there. */
         private const val TOO_NEAR_M = 0.50f
         private const val PASS_STEP_DEG = 10.0
         private const val KNOWN_CLOSED_ASIDE_M = 0.06f
+
+        // What Rust answers; the same numbers stand in `turns.rs`.
+        private const val STAND = 0
+        private const val TURN_LEFT = 1
+        private const val TURN_RIGHT = 2
+        private const val ASKS_WAY = 3
+        private const val ASKS_ROOM = 4
+        /** Once for the way, then for the room to one direction after the other, all the way round to both sides. */
+        private const val MOST_QUESTIONS = 30
+        /** Without the lists, but with their sizes. */
+        private const val STATE_NUMBERS = 19
+        private const val SPOT_NUMBERS = 9
     }
 }

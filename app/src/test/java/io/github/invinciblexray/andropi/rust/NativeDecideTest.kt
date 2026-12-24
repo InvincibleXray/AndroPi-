@@ -45,6 +45,9 @@ class NativeDecideTest {
         val expected = BackingOff.Doing.values().map { "$it" } + listOf(
             "other way", "allowance used up", "more starts over seen floor", "way closed", "straight on", "steers", "EMPTY_PATH", "GOAL_REACHED", "FORWARD", "TURN_LEFT", "TURN_RIGHT",
             "ARC_LEFT", "ARC_RIGHT", "turns to the path", "open", "holds still", "holds still again", "losing sight", "place remembered",
+            "turns for a step", "stands after a step", "learned a short step", "learned a longer step",
+            "wall remembered", "wall goes on", "way ends by a guess", "the long way round", "looks further left", "looks further right", "looks all the way round",
+            "saw a way", "looked everywhere", "looked from too many places", "no room for a look", "closed what it cannot see",
         )
         for (name in expected) assertTrue("$name: ${r.hits}", (r.hits[name] ?: 0) >= 20)
     }
@@ -72,6 +75,40 @@ class NativeDecideTest {
                 assertTrue("$name, answer $i was asked for", NativeDecide.refused > refused)
                 NativeDecide.fake = null
             }
+        }
+    }
+
+    @Test
+    fun rightCountOfImpossibleNumbers_changesNothing() {
+        // The first number may be one that can be; the rest cannot.
+        for (first in listOf(0.0, 1.0, 99.0)) for (name in listOf("turning in steps", "looking around")) for (seed in 1L..5L) {
+            val work = NativeDecideCheck.DRIVES.getValue(name)
+            val kotlin = NativeDecideCheck.drive(seed, work) { false }.all
+            NativeDecide.fake = { what, _ ->
+                when (what) {
+                    NativeDecide.TURN_STEP -> DoubleArray(58) { if (it == 0) first else 99.0 }
+                    NativeDecide.LOOK_NEXT -> DoubleArray(40) { if (it == 0) first else 99.0 }
+                    NativeDecide.LOOK_FACING_BLIND -> DoubleArray(40) { if (it == 0) first else 99.0 }
+                    // Of so many changed spots there is not one.
+                    NativeDecide.LOOK_AT_FEET -> doubleArrayOf(1.0 + first)
+                    else -> null
+                }
+            }
+            val refused = NativeDecide.refused
+            assertEquals("$name, first $first", kotlin, NativeDecideCheck.drive(seed, work) { true }.all)
+            assertTrue("$name: it is told that Rust was of no use", NativeDecide.refused > refused)
+            NativeDecide.fake = null
+        }
+    }
+
+    @Test
+    fun questionsWithoutEnd_leaveTheLookToKotlin() {
+        for (question in listOf(doubleArrayOf(3.0), doubleArrayOf(4.0, 30.0))) {
+            val work = NativeDecideCheck.DRIVES.getValue("looking around")
+            val kotlin = NativeDecideCheck.drive(3L, work) { false }.all
+            NativeDecide.fake = { what, _ -> if (what == NativeDecide.LOOK_NEXT) question else null }
+            assertEquals(kotlin, NativeDecideCheck.drive(3L, work) { true }.all)
+            NativeDecide.fake = null
         }
     }
 

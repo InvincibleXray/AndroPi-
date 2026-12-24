@@ -12,6 +12,7 @@ Rover ke dimaag ka hisaab Rust mein. Do hisse:
 | `rust/NativeMemory.kt` | `memory.rs` | rukawaton ki yaad (`ObstacleMemory`) |
 | `rust/NativeSplit.kt` | `split.rs` | farsh aur cheez alag karna (`splitFloor`, `Expansion`), poori tasveer ek call mein |
 | `rust/NativeDecide.kt` | `decide.rs` | kab mudna, rukna, peeche hatna (`BackingOff`, `BlindStarts`, `RefusedWays`, `SteerInSteps`, `DifferentialDriveController`, `HoldStill`, `LosingSight`) |
+| `rust/NativeDecide.kt` | `turns.rs` | chhote kadmon mein mudna (`TurnSteps`) aur raaste ke liye idhar-udhar dekhna (`LookAround`); naksha Kotlin mein hai, to Rust "raasta kis taraf" aur "wahan jagah hai?" poochh kar dobara bulaya jaata hai |
 | `rust/NativeGate.kt` | `gate.rs` | `NavigationSafetyGate`, `CommandArbiter`, `BodyRoom`: **sirf doosri raay** |
 
 - Har function Kotlin wale ke **barabar** number deta hai. Kotlin wala code hataya nahi gaya hai.

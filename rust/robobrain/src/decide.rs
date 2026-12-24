@@ -2,34 +2,36 @@
 //! `DifferentialDriveController`, `HoldStill` and `LosingSight`. Each keeps in Kotlin what it remembers; it comes in with every
 //! call and goes out again as it is afterwards. All of it only proposes: the arbiter and the gate come later. The gate goes
 //! by `HoldStill` though, so there Kotlin looks again before it lets the rover go on.
+//! `TurnSteps` and `LookAround` are in `turns`, asked for the same way.
 
 use crate::gate::{cos, number, places, sin, Numbers, World, PLACE_ERROR_M};
 use crate::jni::{answer, Env, Java, Object};
 use crate::math::{hypot, radians, remainder, within};
+use crate::turns;
 use std::f64::consts::PI;
 
 /// The numbers of an answer; a value that may be missing goes as a flag and the value.
 #[derive(Default)]
-struct Out(Vec<f64>);
+pub struct Out(pub Vec<f64>);
 
 impl Out {
-    fn put(&mut self, v: f64) {
+    pub fn put(&mut self, v: f64) {
         self.0.push(v);
     }
 
-    fn f32(&mut self, v: f32) {
+    pub fn f32(&mut self, v: f32) {
         self.put(v as f64);
     }
 
-    fn i64(&mut self, v: i64) {
+    pub fn i64(&mut self, v: i64) {
         self.put(v as f64);
     }
 
-    fn flag(&mut self, v: bool) {
+    pub fn flag(&mut self, v: bool) {
         self.put(number(v));
     }
 
-    fn maybe(&mut self, v: Option<i64>) {
+    pub fn maybe(&mut self, v: Option<i64>) {
         self.flag(v.is_some());
         self.i64(v.unwrap_or(0));
     }
@@ -802,6 +804,11 @@ fn decide(what: i32, n: &mut Numbers, points: &[f32], others: &[f32], cells: &[u
         11 => hold_still(n),
         12 => look(n),
         13 => spots(n),
+        14 => turns::turn_step(n),
+        15 => turns::look_next(n),
+        16 => turns::look_facing_blind(n),
+        17 => turns::look_turns_left(n),
+        18 => turns::look_at_feet(n),
         _ => None,
     }?;
     // More numbers than expected: the two sides do not mean the same.
@@ -974,7 +981,7 @@ mod tests {
 
     #[test]
     fn a_wrong_count_of_numbers_gives_no_answer() {
-        for what in 0..14 {
+        for what in 0..19 {
             assert!(ask(what, &[], &[], &[]).is_none());
         }
         assert!(ask(8, &[0.35, 0.35, 0.0, 2.0, 1.0], &[], &[]).is_none());
