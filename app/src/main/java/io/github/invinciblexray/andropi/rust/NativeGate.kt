@@ -45,6 +45,7 @@ internal class Sent {
     /** A flag, and the value or 0. */
     fun maybe(v: Long?) = put(v != null).put(v ?: 0L)
     fun maybe(v: Float?) = put(v != null).put(v ?: 0f)
+    fun maybe(v: Double?) = put(v != null).put(v ?: 0.0)
 
     fun numbers(): DoubleArray = all.copyOf(size)
 }
@@ -54,6 +55,7 @@ internal class Got(private val all: DoubleArray) {
     private var at = 0
     val left: Int get() = all.size - at
 
+    fun double(): Double = all[at++]
     fun float(): Float = all[at++].toFloat()
     fun long(): Long = all[at++].toLong()
     fun int(): Int = all[at++].toInt()

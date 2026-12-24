@@ -1,6 +1,9 @@
 package io.github.invinciblexray.andropi.nav.control
 
 import io.github.invinciblexray.andropi.core.model.MotionCommand
+import io.github.invinciblexray.andropi.rust.Got
+import io.github.invinciblexray.andropi.rust.NativeDecide
+import io.github.invinciblexray.andropi.rust.Sent
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -32,6 +35,21 @@ class TurnSteps {
         }
 
         fun reset() { head = 0; size = 0 }
+
+        /** How many there are and all of them, the oldest first; always as many numbers. */
+        fun putInto(sent: Sent) {
+            sent.put(size)
+            for (i in 0 until SAMPLE_WINDOW) sent.put(if (i < size) samples[(head - size + i + SAMPLE_WINDOW) % SAMPLE_WINDOW] else 0.0)
+        }
+
+        /** Takes what [putInto] gave, into an empty window; false when that cannot be. */
+        fun takeFrom(got: Got): Boolean {
+            val count = got.int()
+            val values = DoubleArray(SAMPLE_WINDOW) { got.double() }
+            if (count !in 0..SAMPLE_WINDOW) return false
+            for (i in 0 until count) add(values[i])
+            return true
+        }
     }
 
     private class SideState {
@@ -42,6 +60,11 @@ class TurnSteps {
         fun format(label: String): String? = (1..TURN_MAX_TICKS).mapNotNull { t -> learnedDeg(t)?.let { "$t:${it.roundToInt()}" } }
             .takeIf { it.isNotEmpty() }?.let { "$label ${it.joinToString(" ")}" }
         fun reset() { windows.forEach { it.reset() }; fallbackTicks = 1 }
+        fun putInto(sent: Sent) { sent.put(fallbackTicks); windows.forEach { it.putInto(sent) } }
+        fun takeFrom(got: Got): Boolean {
+            fallbackTicks = got.int()
+            return fallbackTicks in 1..TURN_MAX_TICKS && windows.all { it.takeFrom(got) }
+        }
     }
 
     private val sides = Array(Side.entries.size) { SideState() }
@@ -73,7 +96,59 @@ class TurnSteps {
      * returns [command] verbatim during the step, and afterwards stops with
      * source `TURN_PAUSE` until yaw settles or [TURN_PAUSE_MS] elapses.
      */
-    fun next(command: MotionCommand?, errorDeg: Double?, yawDeg: Float, poseMs: Long, nowMs: Long): MotionCommand? {
+    fun next(command: MotionCommand?, errorDeg: Double?, yawDeg: Float, poseMs: Long, nowMs: Long): MotionCommand? =
+        when (isPauseInRust(command, errorDeg, yawDeg, poseMs, nowMs)) {
+            true -> pauseCommand(nowMs)
+            false -> command
+            null -> nextHere(command, errorDeg, yawDeg, poseMs, nowMs)
+        }
+
+    /** The same in Rust (`turns.rs`): whether to stand still now, or null and nothing has changed. */
+    private fun isPauseInRust(command: MotionCommand?, errorDeg: Double?, yawDeg: Float, poseMs: Long, nowMs: Long): Boolean? {
+        if (!NativeDecide.isAvailable) return null
+        // Rust takes only numbers that are some: whatever is none goes as missing, which means the same here.
+        val turn = command?.takeIf { it.linearVelocityMps == 0f }?.angularVelocityRadS?.takeIf { it != 0f && it.isFinite() }
+        val sent = Sent().maybe(turn).maybe(errorDeg?.takeIf { it.isFinite() }).maybe(yawDeg.takeIf { it.isFinite() }).put(poseMs).put(nowMs)
+            .maybe(lastCallMs).maybe(prevPoseMs).put(prevPoseYawDeg).maybe(lastPoseMs).put(lastPoseYawDeg)
+            .put(activeSide?.ordinal ?: -1).put(activeTicks).maybe(activeStartMs).put(activeStartYawDeg).maybe(activeStartPoseMs).maybe(activePauseStartMs)
+            .put(activeLearn).put(lastStepHadPose)
+        sides.forEach { it.putInto(sent) }
+        val got = NativeDecide.ask(NativeDecide.TURN_STEP, sent, fixed = 20 + Side.entries.size * (1 + TURN_MAX_TICKS * (1 + SAMPLE_WINDOW))) ?: return null
+        val isPause = got.flag()
+        val callMs = got.longOrNull()
+        val beforeMs = got.longOrNull()
+        val beforeYawDeg = got.float()
+        val newestMs = got.longOrNull()
+        val newestYawDeg = got.float()
+        val side = got.int()
+        val ticks = got.int()
+        val startMs = got.longOrNull()
+        val startYawDeg = got.float()
+        val startPoseMs = got.longOrNull()
+        val pauseStartMs = got.longOrNull()
+        val learns = got.flag()
+        val hadPose = got.flag()
+        val newSides = List(Side.entries.size) { SideState() }
+        // Only a turn on the spot has pauses.
+        if (isPause && turn == null || side !in -1 until Side.entries.size || ticks !in 1..TURN_MAX_TICKS || !newSides.all { it.takeFrom(got) }) return null
+        lastCallMs = callMs
+        prevPoseMs = beforeMs
+        prevPoseYawDeg = beforeYawDeg
+        lastPoseMs = newestMs
+        lastPoseYawDeg = newestYawDeg
+        activeSide = Side.entries.getOrNull(side)
+        activeTicks = ticks
+        activeStartMs = startMs
+        activeStartYawDeg = startYawDeg
+        activeStartPoseMs = startPoseMs
+        activePauseStartMs = pauseStartMs
+        activeLearn = learns
+        lastStepHadPose = hadPose
+        newSides.forEachIndexed { i, state -> sides[i] = state }
+        return isPause
+    }
+
+    private fun nextHere(command: MotionCommand?, errorDeg: Double?, yawDeg: Float, poseMs: Long, nowMs: Long): MotionCommand? {
         val hadActive = activeSide != null
         val prevCall = lastCallMs
         val timeBroken = prevCall != null && (nowMs < prevCall || (nowMs - prevCall) !in 0L..MAX_CALL_GAP_MS)
