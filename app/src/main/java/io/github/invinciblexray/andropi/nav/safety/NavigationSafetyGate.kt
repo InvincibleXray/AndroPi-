@@ -8,6 +8,10 @@ import io.github.invinciblexray.andropi.localization.TrackingQuality
 import io.github.invinciblexray.andropi.nav.control.LookAround
 import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
 import io.github.invinciblexray.andropi.nav.model.WorldObject
+import io.github.invinciblexray.andropi.rust.Got
+import io.github.invinciblexray.andropi.rust.NativeBrain
+import io.github.invinciblexray.andropi.rust.NativeGate
+import io.github.invinciblexray.andropi.rust.Sent
 import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -87,17 +91,23 @@ data class SemanticSafetyPolicy(
  * Deterministic safety gatekeeper independent from AI, planners, and UI.
  *
  * Ensures all safety invariants are strictly upheld before any command reaches the motor transport.
+ *
+ * Kotlin always decides. Rust ([NativeGate]) works out the same as a second opinion and can only make the
+ * verdict stricter.
  */
 class NavigationSafetyGate(
     val policy: SemanticSafetyPolicy = SemanticSafetyPolicy(),
 ) {
 
-    /** How long it has turned by now since the camera last had something to follow. */
-    @Volatile private var blindTurnMs = 0L
-    private var lastBlindTurnAtMs = 0L
-    private var seesSinceMs: Long? = null
+    /** [turnMs]: how long it has turned by now since the camera last had something to follow. */
+    private data class Blind(val turnMs: Long = 0L, val lastTurnAtMs: Long = 0L, val seesSinceMs: Long? = null)
+
+    /** A verdict, and what to know for the next one. */
+    private data class Vetted(val verdict: SafetyGateVerdict, val blind: Blind)
+
+    @Volatile private var blind = Blind()
     /** It has turned as long as it may without seeing anything. */
-    val isBlindTurnUsedUp: Boolean get() = blindTurnMs >= MAX_BLIND_TURN_MS
+    val isBlindTurnUsedUp: Boolean get() = blind.turnMs >= MAX_BLIND_TURN_MS
 
     /**
      * Before a plain wall the camera has nothing to follow, and standing there it never will. Only turning on
@@ -108,8 +118,7 @@ class NavigationSafetyGate(
         if (!worldModel.isNothingToFollow || worldModel.visionProblem != null) return false
         if (proposed.linearVelocityMps != 0f || proposed.angularVelocityRadS == 0f || proposed.source !in BLIND_TURN_SOURCES) return false
         if (isBlindTurnUsedUp || BodyRoom.turnTouches(proposed.angularVelocityRadS, worldModel)) return false
-        blindTurnMs += (nowMs - lastBlindTurnAtMs).coerceIn(0L, BLIND_TICK_MS)
-        lastBlindTurnAtMs = nowMs
+        blind = blind.copy(turnMs = blind.turnMs + (nowMs - blind.lastTurnAtMs).coerceIn(0L, BLIND_TICK_MS), lastTurnAtMs = nowMs)
         return true
     }
 
@@ -120,95 +129,104 @@ class NavigationSafetyGate(
         isTransportConnected: Boolean,
         nowMs: Long = System.currentTimeMillis(),
     ): SafetyGateVerdict {
-        val reasons = mutableListOf<String>()
+        val before = blind
+        val own = vetHere(proposed, worldModel, safetyState, isTransportConnected, nowMs)
+        // Emergency stops and a lost link never wait for Rust.
+        if (own.action == SafetyGateAction.ESTOP || !isTransportConnected || !NativeGate.isAvailable) return own
+        val answer = NativeGate.ask { question(proposed, worldModel, safetyState, isTransportConnected, nowMs, before) }
+        if (answer.isLate) return if (own.action == SafetyGateAction.STOP && isAtRest(own.safeCommand)) own else standStill(NativeGate.LATE, false, nowMs)
+        val numbers = answer.numbers ?: return own
+        val other = vettedBy(numbers, proposed, worldModel, safetyState, nowMs)
+        if (other == Vetted(own, blind)) return own
+        NativeGate.differs("gate $own, Rust ${other?.verdict}")
+        // An answer without sense is none: Kotlin decided alone.
+        return if (other == null) own else stricter(own, other.verdict, nowMs)
+    }
+
+    private fun isAtRest(c: MotionCommand) = c.linearVelocityMps == 0f && c.angularVelocityRadS == 0f
+
+    /**
+     * The stricter of two verdicts that are not the same. A slower motion that only Rust asks for is not taken over:
+     * Kotlin has not looked whether that one has room (a slower curve is a tighter one), so the rover stands still for this tick.
+     */
+    private fun stricter(own: SafetyGateVerdict, other: SafetyGateVerdict, nowMs: Long): SafetyGateVerdict {
+        val a = own.safeCommand
+        val b = other.safeCommand
+        val isOwnStricter = own.action >= other.action &&
+            NativeGate.isWithin(a.linearVelocityMps, b.linearVelocityMps) && NativeGate.isWithin(a.angularVelocityRadS, b.angularVelocityRadS)
+        return if (isOwnStricter) own else standStill(NativeGate.DISAGREE, other.action == SafetyGateAction.ESTOP, nowMs)
+    }
+
+    private fun standStill(reason: String, isEstop: Boolean, nowMs: Long) = SafetyGateVerdict(
+        safeCommand = (if (isEstop) MotionCommand.EMERGENCY_STOP else MotionCommand.STOP).copy(source = NativeGate.SOURCE, timestampNs = nowMs * 1_000_000L),
+        action = if (isEstop) SafetyGateAction.ESTOP else SafetyGateAction.STOP,
+        reasons = listOf(reason),
+        timestampMs = nowMs,
+    )
+
+    /** Why nothing at all may move. The same order stands in `gate.rs`. */
+    private enum class Held(val source: String) {
+        ESTOP("SAFETY_GATE_ESTOP"),
+        LINK("LINK_DISCONNECTED"),
+        HOLD_STILL("HOLD_STILL"),
+        LOST("LOCALIZATION_LOST"),
+        UNTRUSTED("GEOMETRY_UNTRUSTED"),
+        STALE("MAP_STALE"),
+    }
+
+    private fun held(
+        by: Held, proposed: MotionCommand, worldModel: NavigationWorldModel, safetyState: SafetyState, nowMs: Long,
+    ): SafetyGateVerdict = SafetyGateVerdict(
+        safeCommand = (if (by == Held.ESTOP) MotionCommand.EMERGENCY_STOP else MotionCommand.STOP).copy(
+            source = by.source,
+            timestampNs = nowMs * 1_000_000L,
+        ),
+        action = if (by == Held.ESTOP) SafetyGateAction.ESTOP else SafetyGateAction.STOP,
+        reasons = when (by) {
+            Held.ESTOP ->
+                if (proposed.emergencyStop && safetyState.reasons.isEmpty()) listOf(SafetyGateVerdict.ESTOP_COMMANDED) else safetyState.reasons.toList()
+            Held.LINK -> listOf("Transport connection dropped")
+            Held.HOLD_STILL -> safetyState.reasons
+            Held.LOST -> listOf("Visual-inertial tracking quality is LOST")
+            Held.UNTRUSTED -> listOf(worldModel.visionProblem ?: "Scene geometry untrusted: optical flow erratic or unverified")
+            Held.STALE -> listOf("Perception / map evidence is stale (>1000ms old)")
+        },
+        timestampMs = nowMs,
+    )
+
+    private fun vetHere(
+        proposed: MotionCommand,
+        worldModel: NavigationWorldModel,
+        safetyState: SafetyState,
+        isTransportConnected: Boolean,
+        nowMs: Long,
+    ): SafetyGateVerdict {
+        fun stop(by: Held) = held(by, proposed, worldModel, safetyState, nowMs)
         // Every return before step 4 ends the time of sight.
-        val sawSinceMs = seesSinceMs
-        seesSinceMs = null
+        val sawSinceMs = blind.seesSinceMs
+        blind = blind.copy(seesSinceMs = null)
 
         // 1. Hardware / Platform Emergency Stop
-        if (safetyState.isEmergencyStop || proposed.emergencyStop) {
-            reasons.addAll(safetyState.reasons)
-            if (proposed.emergencyStop && reasons.isEmpty()) reasons.add(SafetyGateVerdict.ESTOP_COMMANDED)
-            return SafetyGateVerdict(
-                safeCommand = MotionCommand.EMERGENCY_STOP.copy(
-                    source = "SAFETY_GATE_ESTOP",
-                    timestampNs = nowMs * 1_000_000L,
-                ),
-                action = SafetyGateAction.ESTOP,
-                reasons = reasons,
-                timestampMs = nowMs,
-            )
-        }
+        if (safetyState.isEmergencyStop || proposed.emergencyStop) return stop(Held.ESTOP)
 
         // 2. Transport Link Loss
-        if (!isTransportConnected) {
-            return SafetyGateVerdict(
-                safeCommand = MotionCommand.STOP.copy(
-                    source = "LINK_DISCONNECTED",
-                    timestampNs = nowMs * 1_000_000L,
-                ),
-                action = SafetyGateAction.STOP,
-                reasons = listOf("Transport connection dropped"),
-                timestampMs = nowMs,
-            )
-        }
+        if (!isTransportConnected) return stop(Held.LINK)
 
         // 2b. The picture is not clear right now: no motion at all, also no turning or reversing.
-        if (safetyState.holdStill) {
-            return SafetyGateVerdict(
-                safeCommand = MotionCommand.STOP.copy(
-                    source = "HOLD_STILL",
-                    timestampNs = nowMs * 1_000_000L,
-                ),
-                action = SafetyGateAction.STOP,
-                reasons = safetyState.reasons,
-                timestampMs = nowMs,
-            )
-        }
+        if (safetyState.holdStill) return stop(Held.HOLD_STILL)
 
         // 3. Localization Loss
-        if (worldModel.pose.trackingState == TrackingQuality.LOST) {
-            return SafetyGateVerdict(
-                safeCommand = MotionCommand.STOP.copy(
-                    source = "LOCALIZATION_LOST",
-                    timestampNs = nowMs * 1_000_000L,
-                ),
-                action = SafetyGateAction.STOP,
-                reasons = listOf("Visual-inertial tracking quality is LOST"),
-                timestampMs = nowMs,
-            )
-        }
+        if (worldModel.pose.trackingState == TrackingQuality.LOST) return stop(Held.LOST)
 
         // 4. Scene Geometry Untrusted
         if (worldModel.geometryTrust != GeometryTrustLevel.UNTRUSTED) {
             // One good picture in between is not seeing again.
             val since = sawSinceMs ?: nowMs
-            seesSinceMs = since
-            if (nowMs - since >= SEES_AGAIN_MS) blindTurnMs = 0L
-        } else if (!mayTurnBlind(proposed, worldModel, nowMs)) {
-            return SafetyGateVerdict(
-                safeCommand = MotionCommand.STOP.copy(
-                    source = "GEOMETRY_UNTRUSTED",
-                    timestampNs = nowMs * 1_000_000L,
-                ),
-                action = SafetyGateAction.STOP,
-                reasons = listOf(worldModel.visionProblem ?: "Scene geometry untrusted: optical flow erratic or unverified"),
-                timestampMs = nowMs,
-            )
-        }
+            blind = blind.copy(seesSinceMs = since, turnMs = if (nowMs - since >= SEES_AGAIN_MS) 0L else blind.turnMs)
+        } else if (!mayTurnBlind(proposed, worldModel, nowMs)) return stop(Held.UNTRUSTED)
 
         // 5. World Model Staleness
-        if (worldModel.isStale(nowMs)) {
-            return SafetyGateVerdict(
-                safeCommand = MotionCommand.STOP.copy(
-                    source = "MAP_STALE",
-                    timestampNs = nowMs * 1_000_000L,
-                ),
-                action = SafetyGateAction.STOP,
-                reasons = listOf("Perception / map evidence is stale (>1000ms old)"),
-                timestampMs = nowMs,
-            )
-        }
+        if (worldModel.isStale(nowMs)) return stop(Held.STALE)
 
         // 6. Caution Zone: Clamp Linear Velocity (both directions)
         var safeLinear = proposed.linearVelocityMps
@@ -288,6 +306,90 @@ class NavigationSafetyGate(
         )
     }
 
+    /** The numbers in the order of `Asked::of` in `gate.rs`. */
+    private fun question(
+        proposed: MotionCommand, worldModel: NavigationWorldModel, safetyState: SafetyState, isTransportConnected: Boolean, nowMs: Long, before: Blind,
+    ): NativeGate.Question {
+        val isManual = proposed.source.contains("MANUAL", ignoreCase = true)
+        val numbers = Sent().put(safetyState.isEmergencyStop || proposed.emergencyStop).put(isTransportConnected).put(safetyState.holdStill)
+            .put(worldModel.pose.trackingState == TrackingQuality.LOST).put(worldModel.geometryTrust == GeometryTrustLevel.UNTRUSTED)
+            .put(proposed.linearVelocityMps).put(proposed.angularVelocityRadS).put(isManual).put(proposed.source in BLIND_TURN_SOURCES)
+            .put(worldModel.isNothingToFollow).put(worldModel.visionProblem != null).put(nowMs).put(nowMs - worldModel.timestampMs)
+            .put(before.turnMs).put(before.lastTurnAtMs).maybe(before.seesSinceMs)
+        NativeGate.putLimits(numbers, safetyState)
+        numbers.put(policy.baseStopDistanceM).put(policy.reactionTimeS).put(policy.brakeDecelMps2).put(policy.personExtraStopM)
+            .put(policy.objectCorridorMarginM).put(policy.personCorridorMarginM).put(policy.maxObjectHalfWidthM).put(policy.maxObjectAgeMs)
+            .put(policy.minSlowSpeedMps).put(policy.unknownDistanceBearingDeg).put(policy.unknownDistanceSpeedMps)
+        val cells = NativeGate.putBody(numbers, worldModel, withCells = !isManual && proposed.linearVelocityMps < 0f)
+        val things = Sent()
+        for (obj in worldModel.semanticObjects) {
+            val x = obj.roverXM?.takeIf { it.isFinite() }
+            val y = obj.roverYM?.takeIf { it.isFinite() }
+            val isKnown = x != null && y != null
+            things.put(nowMs - obj.timestampMs).put(isPerson(obj)).put(obj.roverBearingDeg)
+                .put(isKnown).put(if (isKnown) x ?: 0f else 0f).put(if (isKnown) y ?: 0f else 0f)
+                .put(obj.widthM?.takeIf { it.isFinite() } ?: 0f)
+        }
+        val map = worldModel.spatialMap
+        return NativeGate.Question(
+            numbers.numbers(), answerSize = 9 + 4 * worldModel.semanticObjects.size,
+            things.numbers(), NativeBrain.flat(map.solidPoints), NativeGate.walls(map), cells,
+        )
+    }
+
+    /** What Rust answered, with the texts that go with it; null when it makes no sense. */
+    private fun vettedBy(
+        numbers: DoubleArray, proposed: MotionCommand, worldModel: NavigationWorldModel, safetyState: SafetyState, nowMs: Long,
+    ): Vetted? {
+        val got = Got(numbers)
+        val kind = got.int()
+        val action = SafetyGateAction.entries.getOrNull(got.int()) ?: return null
+        val linear = got.float()
+        val angular = got.float()
+        val why = got.int()
+        val after = Blind(got.long(), got.long(), got.longOrNull())
+        Held.entries.getOrNull(kind)?.let { return Vetted(held(it, proposed, worldModel, safetyState, nowMs), after) }
+        if (kind != Held.entries.size) return null
+        val reasons = mutableListOf<String>()
+        if (why and BY_SAFETY_STATE != 0) reasons.addAll(safetyState.reasons)
+        for (obj in worldModel.semanticObjects) {
+            val meaning = got.int()
+            val forwardM = got.float()
+            val dStop = got.float()
+            val allowed = got.float()
+            if (why and BY_OBJECTS == 0) continue
+            when (meaning) {
+                0 -> Unit
+                1 -> reasons.add(unknownDistance(obj))
+                2 -> reasons.add(tooNear(obj, forwardM, dStop))
+                3 -> reasons.add(slowFor(obj, forwardM, dStop, allowed))
+                else -> return null
+            }
+        }
+        if (why and BY_BESIDE != 0) reasons.add(TOO_CLOSE_BESIDE)
+        if (why and BY_BEHIND != 0) reasons.add(NOT_FREE_BEHIND)
+        if (why and BY_NO_ROOM != 0) reasons.add(NO_ROOM_TO_TURN)
+        return Vetted(
+            SafetyGateVerdict(
+                safeCommand = proposed.copy(linearVelocityMps = linear, angularVelocityRadS = angular, timestampNs = nowMs * 1_000_000L),
+                action = action,
+                reasons = reasons,
+                timestampMs = nowMs,
+            ),
+            after,
+        )
+    }
+
+    /** For the comparison: what Kotlin says, and whether Rust says the same, emergency stops and lost links included. */
+    internal fun compareWithRust(
+        proposed: MotionCommand, worldModel: NavigationWorldModel, safetyState: SafetyState, isTransportConnected: Boolean, nowMs: Long,
+    ): Pair<SafetyGateVerdict, Boolean> {
+        val question = question(proposed, worldModel, safetyState, isTransportConnected, nowMs, blind)
+        val own = vetHere(proposed, worldModel, safetyState, isTransportConnected, nowMs)
+        val numbers = NativeGate.answerNow(question)?.takeIf { NativeGate.isUsable(it, question) }
+        return own to (numbers != null && vettedBy(numbers, proposed, worldModel, safetyState, nowMs) == Vetted(own, blind))
+    }
+
     /** True when the next moments of this motion bring the rover nearer than its half width, or in a curve one of its corners, to a remembered obstacle. */
     internal fun wouldTouch(v: Float, w: Float, worldModel: NavigationWorldModel): Boolean {
         if (kotlin.math.abs(w) > STRAIGHT_RAD_S && BodyRoom.curveTouches(v, w, worldModel, LOOK_AHEAD_S, LOOK_AHEAD_STEPS)) return true
@@ -325,6 +427,23 @@ class NavigationSafetyGate(
         private const val LOOK_AHEAD_STEPS = 4
         /** Slower turning than this is driving straight on. */
         private const val STRAIGHT_RAD_S = 0.1f
+
+        // What Rust gives as reasons, one bit each; the same in `gate.rs`.
+        private const val BY_SAFETY_STATE = 1
+        private const val BY_OBJECTS = 2
+        private const val BY_BESIDE = 4
+        private const val BY_BEHIND = 8
+        private const val BY_NO_ROOM = 16
+
+        private fun unknownDistance(obj: WorldObject) = "Semantic ${obj.label}#${obj.trackId} ahead with unknown distance: slow"
+
+        private fun tooNear(obj: WorldObject, forwardM: Float, dStop: Float) =
+            "Semantic ${obj.label}#${obj.trackId} in corridor at ${"%.2f".format(forwardM)} m " +
+                "<= stop distance ${"%.2f".format(dStop)} m: forward motion stopped"
+
+        private fun slowFor(obj: WorldObject, forwardM: Float, dStop: Float, allowed: Float) =
+            "Semantic ${obj.label}#${obj.trackId} in corridor at ${"%.2f".format(forwardM)} m " +
+                "<= ${"%.2f".format(2f * dStop)} m: slow to ${"%.2f".format(allowed)} m/s"
     }
 
     /** Result of the semantic corridor check for a forward command. */
@@ -372,7 +491,7 @@ class NavigationSafetyGate(
                 // Unknown distance: unknown is never safe. If roughly ahead, slow down.
                 if (kotlin.math.abs(obj.roverBearingDeg) <= policy.unknownDistanceBearingDeg) {
                     limit = minOf(limit ?: Float.MAX_VALUE, policy.unknownDistanceSpeedMps)
-                    reasons.add("Semantic ${obj.label}#${obj.trackId} ahead with unknown distance: slow")
+                    reasons.add(unknownDistance(obj))
                 }
                 continue
             }
@@ -388,17 +507,11 @@ class NavigationSafetyGate(
             val dStop = policy.stopDistanceM(forwardMps, isPerson)
             if (forwardM <= dStop) {
                 stop = true
-                reasons.add(
-                    "Semantic ${obj.label}#${obj.trackId} in corridor at ${"%.2f".format(forwardM)} m " +
-                        "<= stop distance ${"%.2f".format(dStop)} m: forward motion stopped"
-                )
+                reasons.add(tooNear(obj, forwardM, dStop))
             } else if (forwardM <= 2f * dStop) {
                 val allowed = maxOf(policy.minSlowSpeedMps, policy.maxSpeedForSlowBandMps(forwardM, isPerson))
                 limit = minOf(limit ?: Float.MAX_VALUE, allowed)
-                reasons.add(
-                    "Semantic ${obj.label}#${obj.trackId} in corridor at ${"%.2f".format(forwardM)} m " +
-                        "<= ${"%.2f".format(2f * dStop)} m: slow to ${"%.2f".format(allowed)} m/s"
-                )
+                reasons.add(slowFor(obj, forwardM, dStop, allowed))
             }
         }
         return SemanticAssessment(stopForward = stop, speedLimitMps = limit, reasons = reasons)
