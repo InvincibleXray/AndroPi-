@@ -559,7 +559,7 @@ class GeometricVisionPipeline(
         // The cells keep what the last pictures showed. In a fast turn that is another direction.
         val isTurningFast = abs(yawRateNow) > MAX_MEMORY_TURN_RAD_S
         if (localPose != null && memory != null && measuredForwardSpeedMps != null && !isTurningFast) {
-            memory.floorSeen(localPose, floor.floorPoints)
+            memory.floorSeen(localPose, floor.floorPoints, startTimeMs)
             memory.add(floor.obstacles, localPose, startTimeMs)
         }
 

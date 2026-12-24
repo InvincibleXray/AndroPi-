@@ -128,7 +128,7 @@ internal object NativeBrainCheck {
                 if (d < end) measured.add(point) else floor.add(point)
             }
             mapper.obstacles.add(measured, pose, now)
-            mapper.obstacles.floorSeen(pose, floor)
+            mapper.obstacles.floorSeen(pose, floor, now)
             val cells = CorridorSector.values().flatMap { sector ->
                 listOf(0.2f to 0.7f, 0.7f to 1.5f, 1.5f to 2.5f, 2.5f to 4f).mapIndexed { ring, (from, to) ->
                     OccupancyCell(sector, ring, from, to, OccupancyCellState.values()[minOf(random.nextInt(8), 3) % 3], confidence = random.nextFloat())

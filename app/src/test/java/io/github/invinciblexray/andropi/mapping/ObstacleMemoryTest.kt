@@ -106,8 +106,44 @@ class ObstacleMemoryTest {
         assertEquals("only the front was measured", 1, memory.positions(start, 0L).size)
         // From the side the camera looks behind it.
         val beside = start.copy(xM = 0.70f, yM = -0.5f, yawDeg = 90f)
-        repeat(2) { memory.floorSeen(beside, listOf(-0.15f, -0.08f, -0.01f).map { ObstaclePoint(0.8f, it) }) }
+        repeat(2) { memory.floorSeen(beside, listOf(-0.15f, -0.08f, -0.01f).map { ObstaclePoint(0.8f, it) }, 0L) }
         assertEquals(listOf(0.55f, 0.60f, 0.65f), known().map { Math.round(it * 100) / 100f })
+    }
+
+    /** Recorded: past a pillar the rover stood for good, held by a place it had seen empty a second before. */
+    @Test
+    fun `nothing is supposed where floor was seen just before`() {
+        val memory = ObstacleMemory().apply { cameraAheadM = 0f }
+        val beside = start.copy(xM = 0.75f, yM = -0.5f, yawDeg = 90f)
+        repeat(2) { memory.floorSeen(beside.copy(xM = 0.75f + it * 0.03f), listOf(-0.11f, -0.08f, -0.04f, 0f, 0.04f, 0.08f, 0.11f).map { left -> ObstaclePoint(0.8f, left) }, 0L) }
+        fun seeThing(t: Long) = repeat(4) { memory.add(listOf(ObstaclePoint(0.55f, 0f), ObstaclePoint(0.55f, 0f)), start.copy(timestampNs = (t + it) * 1_000_000L), t + it) }
+        fun hidden(t: Long) = memory.hiddenPositions(start, t).map { Math.round(it.first * 100) }.sorted()
+        seeThing(100L)
+        assertEquals("20 cm behind it the floor was seen, 10 cm behind it was not", listOf(60, 65), hidden(104L))
+        seeThing(1_000L)
+        assertEquals("and it is not supposed again by the next pictures", listOf(60, 65), hidden(1_004L))
+        seeThing(ObstacleMemory.SEEN_EMPTY_MS + 2_000L)
+        seeThing(ObstacleMemory.SEEN_EMPTY_MS + 2_100L)
+        assertEquals("long after that something may stand there again", listOf(60, 65, 75), hidden(ObstacleMemory.SEEN_EMPTY_MS + 2_104L))
+    }
+
+    @Test
+    fun `half of what tells that floor is empty does not add up with the other half much later`() {
+        val memory = ObstacleMemory().apply { cameraAheadM = 0f }
+        fun look(t: Long, vararg left: Float) = memory.floorSeen(start.copy(xM = 0.75f, yM = -0.5f, yawDeg = 90f, timestampNs = t * 1_000_000L), left.map { ObstaclePoint(0.8f, it) }, t)
+        look(0L, 0f, -0.07f, 0.0f)
+        repeat(4) { memory.add(listOf(ObstaclePoint(0.55f, 0f), ObstaclePoint(0.55f, 0f)), start.copy(timestampNs = 14_000_000_000L + it), 14_000L + it) }
+        look(29_000L, 0.07f)
+        assertEquals(listOf(60, 65, 75), memory.hiddenPositions(start, 29_001L).map { Math.round(it.first * 100) }.sorted())
+    }
+
+    @Test
+    fun `floor seen on one side only does not tell what a thing hides`() {
+        val memory = ObstacleMemory().apply { cameraAheadM = 0f }
+        val beside = start.copy(xM = 0.75f, yM = -0.5f, yawDeg = 90f)
+        repeat(3) { memory.floorSeen(beside.copy(xM = 0.75f + it * 0.03f), listOf(-0.16f, -0.12f, -0.09f).map { left -> ObstaclePoint(0.8f, left) }) }
+        repeat(4) { memory.add(listOf(ObstaclePoint(0.55f, 0f), ObstaclePoint(0.55f, 0f)), start, 100L + it) }
+        assertEquals(listOf(60, 65, 75), memory.hiddenPositions(start, 104L).map { Math.round(it.first * 100) }.sorted())
     }
 
     @Test
@@ -152,5 +188,30 @@ class ObstacleMemoryTest {
         repeat(4) { memory.add(listOf(ObstaclePoint(0.50f, 0f), ObstaclePoint(0.50f, 0f)), start, 0L) }
         see(-0.05f, -0.025f, 0.025f, 0.05f)
         assertEquals("a leg of 4 cm hides the floor right behind it", 1, memory.positions(start, 1L).size)
+    }
+
+    /** One guess in a corner of a cell where floor was seen, then a thing hides the other corner. */
+    @Test
+    fun `floor seen in one corner of a cell does not empty the other`() {
+        val memory = ObstacleMemory().apply { cameraAheadM = 0f }
+        fun hide(x: Float, left: Float, t: Long) = memory.add(listOf(ObstaclePoint(x - 0.20f, left)), start.copy(timestampNs = t * 1_000_000L), t)
+        fun near(t: Long) = memory.hiddenPositions(start, t).count { kotlin.math.hypot(it.first - 0.79f, it.second - 0.09f) < 0.03f }
+        hide(0.72f, 0.02f, 100L)
+        val beside = start.copy(xM = 0.72f, yM = -0.5f, yawDeg = 90f)
+        repeat(3) { memory.floorSeen(beside, listOf(-0.11f, -0.08f, -0.04f, 0f, 0.04f, 0.08f, 0.11f).map { left -> ObstaclePoint(0.8f, left) }, 200L) }
+        repeat(6) { hide(0.79f, 0.09f, 300L + it) }
+        assertEquals(1, near(310L))
+    }
+
+    @Test
+    fun `a guess once seen empty does not come back while nothing new is measured`() {
+        val memory = ObstacleMemory().apply { cameraAheadM = 0f }
+        repeat(4) { memory.add(listOf(ObstaclePoint(0.55f, 0f), ObstaclePoint(0.55f, 0f)), start.copy(timestampNs = it * 1_000_000L), 0L + it) }
+        val beside = start.copy(xM = 0.75f, yM = -0.5f, yawDeg = 90f)
+        fun hidden(t: Long) = memory.hiddenPositions(start, t).count { it.first > 0.7f }
+        assertEquals(1, hidden(10L))
+        repeat(3) { memory.floorSeen(beside, listOf(-0.11f, -0.08f, -0.04f, 0f, 0.04f, 0.08f, 0.11f).map { left -> ObstaclePoint(0.8f, left) }, 100L) }
+        assertEquals(0, hidden(200L))
+        assertEquals("the rover still stands there", 0, hidden(ObstacleMemory.SEEN_EMPTY_MS + 5_000L))
     }
 }

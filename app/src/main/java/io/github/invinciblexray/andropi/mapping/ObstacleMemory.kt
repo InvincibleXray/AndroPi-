@@ -44,6 +44,10 @@ class ObstacleMemory {
         var backY = 0.0
         /** Known from an earlier run, not measured in this one. */
         var earlier = false
+        /** Only for what is supposed: compared with the floor seen before. */
+        var isChecked = false
+        /** Since when floor is known to be here instead of what was supposed. */
+        var emptySinceMs: Long? = null
     }
 
     private val cells = HashMap<Long, Cell>()
@@ -53,6 +57,10 @@ class ObstacleMemory {
      * a rover that only knows the front curves into it as soon as it is past. Solid until floor is seen there.
      */
     private val hidden = HashMap<Long, Cell>()
+
+    /** The floor as seen from the last places, see [supposeOnlyUnseen]. */
+    private class View(val pose: LocalPose, val floor: List<ObstaclePoint>)
+    private val views = ArrayDeque<View>()
 
     /** Everything well measured in this run and what is known from earlier ones; only floor seen behind it removes it. */
     private val lasting = HashMap<Long, Cell>()
@@ -71,12 +79,36 @@ class ObstacleMemory {
             val front = strip.minOf { it.aheadM }
             strip.filter { it.aheadM <= front + CELL_M }
         }
+        hidden.values.removeAll { c -> isOutdated(c, pose, nowMs) || c.emptySinceMs != null && !isKnownEmpty(c, nowMs) }
         // Each depth by itself: where both fall into one place a single picture is enough, which errs on the careful side.
         for (depth in HIDDEN_DEPTHS_M) put(
             hidden, near.map { ObstaclePoint(it.aheadM + depth, it.leftM) }, cameraAheadM, pose, nowMs,
         )
         hidden.values.removeAll { c -> isOutdated(c, pose, nowMs) }
+        supposeOnlyUnseen(pose, nowMs)
     }
+
+    /**
+     * What a thing hides is only a guess: floor seen there from another place, shortly before, is not. Otherwise the
+     * guess stays for good once the rover is past the thing, and holds it fast beside nothing.
+     */
+    private fun supposeOnlyUnseen(pose: LocalPose, nowMs: Long) {
+        val new = hidden.values.filter { !it.isChecked && isSolid(it) }
+        if (new.isEmpty()) return
+        new.forEach { it.isChecked = true }
+        for (view in views.asReversed()) {
+            val ageMs = (pose.timestampNs - view.pose.timestampNs) / 1_000_000L
+            if (ageMs !in 0..SEEN_EMPTY_MS) break
+            val open = new.filter { it.emptySinceMs == null }
+            if (open.isEmpty()) break
+            countSeenThrough(open, view.pose, view.floor)
+            for (c in open) if (c.isSeenThrough) c.emptySinceMs = nowMs - ageMs
+        }
+        // What was seen before must not add up with what is seen much later.
+        new.forEach { it.seenPast.fill(0) }
+    }
+
+    private fun isKnownEmpty(c: Cell, nowMs: Long) = c.emptySinceMs?.let { nowMs - it in 0..SEEN_EMPTY_MS } == true
 
     /**
      * Thin legs seen in one picture, [legs] from the middle of the rover. They hold only a few points to follow, so
@@ -99,6 +131,19 @@ class ObstacleMemory {
             val (x, y) = toMap(p.aheadM + sensorAheadM, p.leftM, pose)
             val k = key(x, y)
             val cell = cells.getOrPut(k) { Cell(0, 0, nowMs) }
+            if ((cell.isChecked || cell.emptySinceMs != null) && hypot(x - cell.x, y - cell.y) > CHECKED_WITHIN_M) {
+                // Another corner of the same cell: that place was not compared with the floor yet, and the old one,
+                // seen empty, must not pull it over there.
+                if (cell.emptySinceMs != null) {
+                    cell.points = 0
+                    cell.pictures = 0
+                    cell.sumX = 0.0
+                    cell.sumY = 0.0
+                    inPicture.remove(k)
+                }
+                cell.isChecked = false
+                cell.emptySinceMs = null
+            }
             cell.points++
             cell.sumX += x
             cell.sumY += y
@@ -148,11 +193,20 @@ class ObstacleMemory {
      * camera. Only what such a line really crosses goes away: floor beside a box says nothing about its edge.
      */
     @Synchronized
-    fun floorSeen(pose: LocalPose, floor: List<ObstaclePoint>) {
+    fun floorSeen(pose: LocalPose, floor: List<ObstaclePoint>, nowMs: Long = System.currentTimeMillis()) {
         // The same cell must not count one picture twice, also when it stands in two of the lists.
         val all = LinkedHashSet<Cell>().apply { addAll(cells.values); addAll(hidden.values); addAll(lasting.values) }
         countSeenThrough(all, pose, floor)
-        for (list in listOf(cells, hidden, lasting)) list.values.removeAll { it.isSeenThrough }
+        for (list in listOf(cells, lasting)) list.values.removeAll { it.isSeenThrough }
+        for (c in hidden.values) if (c.isSeenThrough) { c.emptySinceMs = nowMs; c.seenPast.fill(0) }
+        // The same view again tells nothing new.
+        val last = views.lastOrNull()?.pose
+        if (floor.isNotEmpty() && (last == null || hypot(pose.xM - last.xM, pose.yM - last.yM) >= VIEW_STEP_M ||
+                kotlin.math.abs(Math.IEEEremainder((pose.yawDeg - last.yawDeg).toDouble(), 360.0)) >= VIEW_STEP_DEG)
+        ) {
+            views.addLast(View(pose, floor))
+            if (views.size > MAX_VIEWS) views.removeFirst()
+        }
     }
 
     private fun countSeenThrough(places: Collection<Cell>, pose: LocalPose, floor: List<ObstaclePoint>) {
@@ -200,7 +254,7 @@ class ObstacleMemory {
     @Synchronized
     fun hiddenPositions(pose: LocalPose, nowMs: Long): List<Pair<Float, Float>> =
         hidden.filterKeys { k -> cells[k]?.let(::isSolid) != true }.values
-            .filter { c -> isSolid(c) && !isOutdated(c, pose, nowMs) }.map { Pair(it.x, it.y) } + backs(pose, nowMs)
+            .filter { c -> c.emptySinceMs == null && isSolid(c) && !isOutdated(c, pose, nowMs) }.map { Pair(it.x, it.y) } + backs(pose, nowMs)
 
     /** The far side of thin walls: floor seen past them removes [hidden], and the rover cut the corner it did not know of. */
     private fun backs(pose: LocalPose, nowMs: Long) = cells.values.filter { c -> c.backPoints > 0 && isSolid(c) && !isOutdated(c, pose, nowMs) }
@@ -210,6 +264,7 @@ class ObstacleMemory {
     fun clear() {
         cells.clear()
         hidden.clear()
+        views.clear()
         lasting.clear()
     }
 
@@ -268,6 +323,14 @@ class ObstacleMemory {
         val SEEN_BESIDE_M = 0.03f..0.06f
         const val MIN_SEEN_BESIDE = 1
         const val FAR_M = 3.0f
+        /** So long floor seen at a place counts more than the guess that something is hidden there. */
+        const val SEEN_EMPTY_MS = 15_000L
+        /** A cell is a decimetre wide: floor seen in one corner of it says nothing about the other. */
+        const val CHECKED_WITHIN_M = 0.05f
+        /** A picture taken this far from the last one shows the floor along other lines. */
+        const val VIEW_STEP_M = 0.02f
+        const val VIEW_STEP_DEG = 3.0
+        const val MAX_VIEWS = 60
         const val FORGET_MS = 30_000L
         /** Well measured: the rover often comes back to its other side later than after half a minute. */
         const val FORGET_LASTING_MS = 180_000L
