@@ -285,6 +285,43 @@ class OdometryStallAndFrontierTest {
         assertTrue(navigator.stateMachine.snapshot.value.reason, navigator.stateMachine.snapshot.value.reason.contains(AutonomousNavigator.WAY_BLOCKED))
     }
 
+    /** Recorded: 8 mm outside the tolerance the rover stood for a minute before "Goal blocked". */
+    @Test
+    fun almostAtABlockedGoal_isThere_furtherOffIsNot() = runBlocking {
+        val goal = LocalGoal(targetX = 1.75f, targetY = 0.0f)
+        for ((offM, isThere) in listOf(0.04f to true, 0.12f to true, 0.18f to false)) {
+            markFree(0..23, 0..23)
+            map.cells[19][12].state = MapCellState.FREE
+            val base = System.currentTimeMillis()
+            val navigator = AutonomousNavigator(commandSender = sender)
+            val x = goal.targetX - goal.positionToleranceM - offM
+            navigator.setGoal(goal, world(base, x), nowMs = base)
+            map.cells[19][12].state = MapCellState.OCCUPIED
+            for (k in 0..5) navigator.tickAt(base + k * 100L, x)
+            assertEquals("$offM m outside", isThere, navigator.stateMachine.currentState == NavigationState.GOAL_REACHED)
+        }
+    }
+
+    /** Recorded: 5 cm outside the tolerance the rover turned about for 40 s. */
+    @Test
+    fun justOutsideTheGoal_forLong_isAsNearAsItGets_andSaysHowFar() = runBlocking {
+        markFree(0..23, 0..23)
+        val goal = LocalGoal(targetX = 1.75f, targetY = 0.0f)
+        for ((offM, isThere) in listOf(0.06f to true, 0.13f to false)) {
+            val base = System.currentTimeMillis()
+            val navigator = AutonomousNavigator(commandSender = sender)
+            val x = goal.targetX - goal.positionToleranceM - offM
+            navigator.setGoal(goal, world(base, x), nowMs = base)
+            // Shaken to and fro by a centimetre, so that it does not count as motors that do not turn.
+            fun at(k: Int) = x + if (k / 10 % 2 == 0) 0f else 0.055f * if (offM > 0.1f) 0f else 1f
+            for (k in 0..110) navigator.tickAt(base + k * 100L, at(k))
+            assertFalse(navigator.stateMachine.currentState == NavigationState.GOAL_REACHED)
+            for (k in 111..125) navigator.tickAt(base + k * 100L, at(k))
+            assertEquals("$offM m outside", isThere, navigator.stateMachine.currentState == NavigationState.GOAL_REACHED)
+            if (isThere) assertTrue(navigator.stateMachine.snapshot.value.reason, navigator.stateMachine.snapshot.value.reason.contains("as near to the goal as it gets"))
+        }
+    }
+
     @Test
     fun anOldManualStop_doesNotHoldANewGoal_butAHeldButtonDoes() = runBlocking {
         markFree(10..22, 10..14)

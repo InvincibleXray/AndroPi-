@@ -179,6 +179,7 @@ class AutonomousNavigator(
         _activeGoal.value = goal
         val places = places ?: return
         goalAsSet = Pair(goal, places.mark())
+        almostThereMs = null
         placesVersion = places.version
     }
 
@@ -309,7 +310,25 @@ class AutonomousNavigator(
     }
 
     private fun arrive(distanceM: Float, nowMs: Long): MotionCommand {
-        stateMachine.transition(NavigationState.GOAL_REACHED, "Reached goal tolerance zone ($distanceM m)", nowMs)
+        val isInside = distanceM <= (_activeGoal.value?.positionToleranceM ?: 0f)
+        stateMachine.transition(
+            NavigationState.GOAL_REACHED,
+            if (isInside) "Reached goal tolerance zone ($distanceM m)" else "Stopped as near to the goal as it gets: ${"%.2f".format(distanceM)} m",
+            nowMs,
+        )
+    /** Since when the rover is just outside the tolerance of its goal. */
+    private var almostThereMs: Long? = null
+
+    /** Just outside the tolerance and still not in after [ALMOST_THERE_MS]: turning about there would go on without end. */
+    private fun isAsNearAsItGets(distanceM: Float, goal: LocalGoal, nowMs: Long): Boolean {
+        if (distanceM > goal.positionToleranceM + ALMOST_THERE_M) {
+            almostThereMs = null
+            return false
+        }
+        val since = almostThereMs?.takeIf { it <= nowMs } ?: nowMs.also { almostThereMs = it }
+        return nowMs - since >= ALMOST_THERE_MS
+    }
+
         _activeGoal.value = null
         _activePath.value = null
         resetStallWindow()
@@ -591,7 +610,7 @@ class AutonomousNavigator(
             val distToGoal = hypot(currentGoal.targetX - worldModel.pose.xM, currentGoal.targetY - worldModel.pose.yM)
 
             // Check if arrived at goal
-            if (currentGoal === finalGoal && distToGoal <= currentGoal.positionToleranceM) {
+            if (currentGoal === finalGoal && (distToGoal <= currentGoal.positionToleranceM || isAsNearAsItGets(distToGoal, currentGoal, nowMs))) {
                 autonomousProposed = arrive(distToGoal, nowMs)
             } else if (isOdometryStalled(worldModel, nowMs)) {
                 // N1: forward motion has been commanded for > STALL_WINDOW_MS but the pose did
@@ -623,7 +642,12 @@ class AutonomousNavigator(
                     if (outcome.path == null) waitingReason = outcome.reason
                 }
 
-                if (_activePath.value == null) {
+                if (_activePath.value == null && waitingReason == GOAL_BLOCKED && currentGoal === finalGoal &&
+                    distToGoal <= currentGoal.positionToleranceM + BLOCKED_GOAL_NEAR_M
+                ) {
+                    // Something stands beside the goal and it is almost there: nearer it will not get.
+                    autonomousProposed = arrive(distToGoal, nowMs)
+                } else if (_activePath.value == null) {
                     // Hold STOP; the goal stays active so the next tick re-plans as the map grows.
                     val reason = waitingReason ?: "No path available"
                     val isWaiting = reason.startsWith(WAITING_FOR_PERCEPTION)
@@ -932,6 +956,13 @@ class AutonomousNavigator(
         const val STALL_WINDOW_MS = 2_500L
         /** The rover stops by itself when commands stay away longer than this. */
         const val STALL_MAX_STEP_MS = 500L
+        /**
+         * With the goal itself too near to a thing, this much further off counts as being there: the middle of the
+         * rover keeps 21 cm from a thing, so it cannot come much nearer.
+         */
+        const val BLOCKED_GOAL_NEAR_M = 0.15f
+        const val ALMOST_THERE_M = 0.10f
+        const val ALMOST_THERE_MS = 12_000L
         private const val GOAL_MOVED_M = 0.02f
         /** N1: pose displacement that counts as real progress (resets the window). */
         const val STALL_MIN_PROGRESS_M = 0.05f
