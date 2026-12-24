@@ -236,6 +236,11 @@ class AutonomousNavigator(
         // On the way to a new place, what lies beside the old one is no way on.
         val isBack = isGoingToLook && !look.isGivenUp && towards.path?.takeIf { it.isPartial }?.waypoints?.lastOrNull()?.let { end ->
             look.lookedFrom().any { hypot(it.first - end.xM, it.second - end.yM) < AStarGridPlanner.NEW_PLACE_M }
+        if (goal !== _activeGoal.value && (towards.reason == GOAL_BLOCKED || towards.reason == WAY_BLOCKED)) {
+            // Not the goal, only a place on the way to it that was taken from memory: another one will do.
+            farWay.blocked(goal, nowMs)
+            return PlanOutcome(null, NEXT_PLACE_BLOCKED)
+        }
         } == true
         if (towards.path != null && !isBack || towards.path == null && towards.reason?.startsWith(WAITING_FOR_PERCEPTION) != true) {
             isGoingToLook = false
@@ -628,7 +633,7 @@ class AutonomousNavigator(
                         when {
                             turn != null -> LOOKING_AROUND
                             isWaiting && look.isDone -> noWayReason
-                            isWaiting || reason == GOAL_BLOCKED || reason == WAY_BLOCKED -> reason
+                            isWaiting || reason == GOAL_BLOCKED || reason == WAY_BLOCKED || reason == NEXT_PLACE_BLOCKED -> reason
                             else -> "NO_PATH: $reason"
                         },
                         nowMs,
@@ -692,7 +697,7 @@ class AutonomousNavigator(
                             if (replan.path != null) {
                                 stateMachine.transition(NavigationState.NAVIGATING, "Replanned around obstacle", nowMs)
                             } else {
-                                val blocked = replan.reason == GOAL_BLOCKED || replan.reason == WAY_BLOCKED
+                                val blocked = replan.reason == GOAL_BLOCKED || replan.reason == WAY_BLOCKED || replan.reason == NEXT_PLACE_BLOCKED
                                 stateMachine.transition(
                                     NavigationState.STOPPING, if (blocked) replan.reason!! else "Replan failed: ${replan.reason}", nowMs,
                                 )
@@ -956,3 +961,4 @@ class AutonomousNavigator(
     }
 }
 
+        const val NEXT_PLACE_BLOCKED = "Something stands on the way driven before: taking another place on it"

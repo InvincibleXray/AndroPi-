@@ -17,22 +17,33 @@ class FarWay {
     private var way: List<Pair<Float, Float>>? = null
     private var passed = 0
     private var target: LocalGoal? = null
+    private var takenFromM = 0f
     private var isGivenUp = false
     private var askedMs = 0L
     private var nearestM = Float.MAX_VALUE
     private var nearerMs = 0L
+    /** How many places in a row turned out to be blocked: the next one is taken from another distance. */
+    private var blockedInARow = 0
+    /** How often every one of them was, since the last place reached. */
+    private var roundsInVain = 0
+    private var restSinceMs: Long? = null
 
     /** Where to drive now for [goal]: the goal itself when it is near, or when no way driven leads there. The same object as long as it is the same place. */
+    @Synchronized
     fun towards(goal: LocalGoal, pose: LocalPose, places: KnownPlaces?, nowMs: Long): LocalGoal {
         if (places == null) return goal
         if (goal !== this.goal || places.version != version) {
             // The same goal, only better known: what was tried without success is not tried again.
-            if (this.goal?.timestampMs != goal.timestampMs) isGivenUp = false
+            if (this.goal?.timestampMs != goal.timestampMs) {
+                isGivenUp = false
+                roundsInVain = 0
+                restSinceMs = null
+            }
             this.goal = goal
             version = places.version
             forgetWay()
         }
-        if (isGivenUp || goal.distanceTo(pose.xM, pose.yM) < NEAR_M) return goal
+        if (isGivenUp || restSinceMs?.let { nowMs - it in 0 until REST_MS } == true || goal.distanceTo(pose.xM, pose.yM) < NEAR_M) return goal
         if (way == null) {
             if (nowMs - askedMs in 0 until ASK_AGAIN_MS) return goal
             askedMs = nowMs
@@ -49,7 +60,12 @@ class FarWay {
             if (nowMs - nearerMs > NO_PROGRESS_MS) isGivenUp = true
             return if (isGivenUp) goal else held
         }
-        val ahead = wayBack.ahead(way!!, Pair(pose.xM, pose.yM), LOOK_M, passed)
+        // One that was that near from the start was not driven to.
+        if (held != null && takenFromM > TAKE_NEXT_M) {
+            blockedInARow = 0
+            roundsInVain = 0
+        }
+        val ahead = wayBack.ahead(way!!, Pair(pose.xM, pose.yM), LOOKS_M[blockedInARow], passed)
         if (ahead.offM > OFF_M) {
             forgetWay()
             return goal
@@ -57,19 +73,41 @@ class FarWay {
         passed = ahead.passedIndex
         nearestM = Float.MAX_VALUE
         nearerMs = nowMs
-        return (if (ahead.isLast) goal else goal.copy(targetX = ahead.x, targetY = ahead.y)).also { target = it }
+        return (if (ahead.isLast) goal else goal.copy(targetX = ahead.x, targetY = ahead.y)).also {
+            target = it
+            takenFromM = it.distanceTo(pose.xM, pose.yM)
+        }
+    }
+
+    /**
+     * Something stands on [place] or too near to it. It is only a place on the way, any other one on the way does as
+     * well: a little further on, or not so far. With none the goal itself is tried for a while.
+     */
+    @Synchronized
+    fun blocked(place: LocalGoal, nowMs: Long) {
+        if (place !== target) return
+        target = null
+        if (++blockedInARow < LOOKS_M.size) return
+        blockedInARow = 0
+        restSinceMs = nowMs
+        // Changing the goal over and over would end every look around before it is done.
+        if (++roundsInVain >= MAX_ROUNDS) isGivenUp = true
     }
 
     private fun forgetWay() {
         way = null
         target = null
+        blockedInARow = 0
         askedMs = 0L
     }
 
     private companion object {
         /** So near the planner sees for itself. */
         const val NEAR_M = 1.0f
-        const val LOOK_M = 1.3f
+        /** How far along the way the next place is; the others when that one is blocked. */
+        val LOOKS_M = floatArrayOf(1.3f, 1.6f, 1.0f, 1.9f, 0.75f, 2.2f)
+        const val REST_MS = 3_000L
+        const val MAX_ROUNDS = 3
         const val TAKE_NEXT_M = 0.55f
         const val OFF_M = 1.0f
         const val ASK_AGAIN_MS = 3_000L

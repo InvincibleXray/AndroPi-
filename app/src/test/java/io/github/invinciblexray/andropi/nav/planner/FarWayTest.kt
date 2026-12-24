@@ -68,6 +68,52 @@ class FarWayTest {
         assertNotSame(first, far.towards(home, LocalPose(xM = first.targetX - 0.2f, yM = 3f), places, nowMs + 200))
     }
 
+    /** Recorded: the next place lay beside a door post, and the rover stood 25 s before "Goal blocked" with the goal metres away. */
+    @Test
+    fun aBlockedPlaceOnTheWay_isReplacedByAnother() {
+        roundTheWall()
+        val far = FarWay()
+        val at = LocalPose(xM = 0f, yM = 3f)
+        val seen = ArrayList<Float>()
+        repeat(6) {
+            val target = far.towards(home, at, places, nowMs)
+            assertNotSame("still on the way", home, target)
+            seen.add(target.targetX)
+            far.blocked(target, nowMs)
+        }
+        assertTrue("each one elsewhere: $seen", seen.zipWithNext().all { (a, b) -> abs(a - b) > 0.2f })
+        assertSame("then the goal itself for a while", home, far.towards(home, at, places, nowMs + 100))
+        assertNotSame("and the way again", home, far.towards(home, at, places, nowMs + 5_000))
+    }
+
+    @Test
+    fun aWayBlockedAgainAndAgain_isGivenUp_soThatALookAroundCanEnd() {
+        roundTheWall()
+        val far = FarWay()
+        val at = LocalPose(xM = 0f, yM = 3f)
+        var changes = 0
+        var last: LocalGoal? = null
+        repeat(1_200) {
+            nowMs += 100
+            val target = far.towards(home, at, places, nowMs)
+            if (target !== last) changes++
+            last = target
+            if (target !== home) far.blocked(target, nowMs)
+        }
+        assertTrue("$changes changes in two minutes", changes <= 22)
+        assertSame(home, last)
+    }
+
+    @Test
+    fun onlyThePlaceItIsDrivingTo_canBeBlocked() {
+        roundTheWall()
+        val far = FarWay()
+        val at = LocalPose(xM = 0f, yM = 3f)
+        val target = far.towards(home, at, places, nowMs)
+        far.blocked(home, nowMs)
+        assertSame(target, far.towards(home, at, places, nowMs + 100))
+    }
+
     @Test
     fun aGoalNobodyDroveTo_isLeftToThePlanner() {
         roundTheWall()
