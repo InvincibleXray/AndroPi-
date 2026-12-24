@@ -299,6 +299,10 @@ class SimAutonomyBench {
         // Rust, where there is a library, from the first picture on.
         io.github.invinciblexray.andropi.vision.NativeVision.awaitComparison()
         io.github.invinciblexray.andropi.rust.NativeBrain.awaitComparison()
+        io.github.invinciblexray.andropi.rust.NativeSplit.awaitComparison()
+        io.github.invinciblexray.andropi.rust.NativeMemory.awaitComparison()
+        io.github.invinciblexray.andropi.rust.NativeDecide.awaitComparison()
+        io.github.invinciblexray.andropi.rust.NativeGate.awaitComparison()
         val file = System.getenv("ANDROPI_SIM_BENCH").orEmpty()
         assumeTrue("ANDROPI_SIM_BENCH not set", file.isNotEmpty())
         val scenarios = System.getenv("ANDROPI_SIM_SCENARIOS").orEmpty().ifEmpty { "still,forward,turn,goal,box" }.split(",")

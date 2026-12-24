@@ -46,6 +46,10 @@ class FlightReplay {
         // Rust, where there is a library, from the first picture on.
         io.github.invinciblexray.andropi.vision.NativeVision.awaitComparison()
         io.github.invinciblexray.andropi.rust.NativeBrain.awaitComparison()
+        io.github.invinciblexray.andropi.rust.NativeSplit.awaitComparison()
+        io.github.invinciblexray.andropi.rust.NativeMemory.awaitComparison()
+        io.github.invinciblexray.andropi.rust.NativeDecide.awaitComparison()
+        io.github.invinciblexray.andropi.rust.NativeGate.awaitComparison()
         val localizer = VisualInertialLocalizer()
         val mapper = LocalSpatialMapper.forHouse()
         val pipeline = GeometricVisionPipeline(localizer = localizer, spatialMapper = mapper, places = places)

@@ -245,6 +245,7 @@ class AndroPiController(private val appContext: Context) {
   private var navJob: Job? = null
   private var transportSupervisorJob: Job? = null
   private var lastMotionDecisionDiagnostic: String? = null
+  private var loggedGateProblem: String? = null
   private val txWindow = ArrayDeque<Long>()
   private var cameraOwner: LifecycleOwner? = null
 
@@ -1689,12 +1690,18 @@ class AndroPiController(private val appContext: Context) {
           // Never leave the last motion running on a failed tick (firmware ttl is only a backstop).
           runCatching {
             commandSender.sendCommand(
-              io.github.invinciblexray.andropi.core.model.MotionCommand.STOP.copy(source = "NAV_TICK_FAILED"),
+              // A plain STOP latches nothing: what the operator pressed must reach the rover all the same.
+              (if (navigator.isStoppedByOperator) io.github.invinciblexray.andropi.core.model.MotionCommand.EMERGENCY_STOP
+              else io.github.invinciblexray.andropi.core.model.MotionCommand.STOP).copy(source = "NAV_TICK_FAILED"),
               now,
               force = true,
             )
           }
         }
+
+        val gateProblem = io.github.invinciblexray.andropi.rust.NativeGate.problem
+        if (gateProblem != null && gateProblem != loggedGateProblem) runCatching { logbook.warn("SAFETY", gateProblem) }
+        loggedGateProblem = gateProblem
 
         val hasGoal = navigator.activeGoal.value != null
         if (hadGoal && !hasGoal) {

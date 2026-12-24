@@ -91,6 +91,8 @@ class AutonomousNavigator(
     /** Set by the operator's button, read by the drive loop: two threads. */
     @Volatile
     private var manualEmergencyStop = false
+    /** True while the operator has stopped the rover, also when a tick fails before it can say so. */
+    val isStoppedByOperator: Boolean get() = manualEmergencyStop
     @Volatile
     private var pendingClearEstop = false
     /** Teleoperation command; a held button's command is only valid until [expiresAtMs]. */
