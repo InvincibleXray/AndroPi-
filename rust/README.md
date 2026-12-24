@@ -9,9 +9,10 @@ Rover ke dimaag ka hisaab Rust mein. Do hisse:
 | | `ways.rs` | agle kuch decimetre ki disha (`WayChooser`) |
 | | `map.rs` | ek tasveer ko naksha mein daalna, rukawat ke "aar-paar dikhna" ginna |
 | | `locate.rs` | farsh se chaal, nayi pose, landmarks, relocalization, tilt |
+| `rust/NativeMemory.kt` | `memory.rs` | rukawaton ki yaad (`ObstacleMemory`) |
 
 - Har function Kotlin wale ke **barabar** number deta hai. Kotlin wala code hataya nahi gaya hai.
-- **Rust kuch yaad nahi rakhta.** Naksha, rukawatein, landmarks Kotlin mein hain; har call mein sab diya jaata hai. Isliye drive ke beech bhi Kotlin turant sambhal sakta hai (library mana kare, panic ho, ya koi value NaN ho).
+- **Rust sirf rukawaton ki yaad rakhta hai** (`memory.rs`); mana kare to poori yaad Kotlin mein wapas aati hai aur `clear()` tak wahin rehti hai. Naksha aur landmarks Kotlin mein hain; har call mein sab diya jaata hai. Isliye drive ke beech bhi Kotlin turant sambhal sakta hai (library mana kare, panic ho, ya koi value NaN ho).
 - App pehli tasveer par khud dono ko ek hi banawati kaam par chalakar milati hai, apne alag thread par (`rust/RustComparison.kt`); tab tak Kotlin chalta hai, taaki 1-2 s ki jaanch kabhi navigation loop ko na roke. Zara sa bhi farak ho, ya library na ho, to Kotlin hi chalta hai. Logcat tags: `NativeVision`, `NativeBrain`.
 - **Kotlin mein hi hain:** `NavigationSafetyGate`, `CommandArbiter`, watchdog, `PathValidator` (Rust ke raaste ko alag se jaanchta hai), state machine, UI, sensors, network, E-STOP ka har faisla.
 - **Naap kar Rust mein nahi le gaye** (Redmi, asli camera, simpleperf, 2026-12-23): YOLO ke aage-peeche ke loops app ke kul kaam ka ~5 % hain; bachat ek core ka ~2 % hoti. Sabse bada hissa screen (~28 %) hai, wo Rust ka kaam nahi.

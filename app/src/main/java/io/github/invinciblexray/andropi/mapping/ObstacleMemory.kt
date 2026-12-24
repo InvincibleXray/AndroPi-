@@ -1,8 +1,10 @@
 package io.github.invinciblexray.andropi.mapping
 
 import io.github.invinciblexray.andropi.rust.NativeBrain
+import io.github.invinciblexray.andropi.rust.NativeMemory
 import io.github.invinciblexray.andropi.core.model.RoverSize
 import io.github.invinciblexray.andropi.localization.LocalPose
+import java.util.TreeMap
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -23,6 +25,9 @@ internal fun flat(points: List<ObstaclePoint>) = FloatArray(points.size * 2) { i
  * behind it, or until nothing has confirmed it for [FORGET_MS] ([FORGET_LASTING_MS] when well measured).
  *
  * Thread-safe. Positions are in the map frame of [LocalPose].
+ *
+ * The same is written in Rust ([NativeMemory], `memory.rs`), which does the work where it can; the places are then kept there,
+ * and come back here when it refuses something. Whoever changes a number here has to change it there too.
  */
 class ObstacleMemory {
     private class Cell(var points: Int, var pictures: Int, var lastSeenMs: Long) {
@@ -50,29 +55,141 @@ class ObstacleMemory {
         var emptySinceMs: Long? = null
     }
 
-    private val cells = HashMap<Long, Cell>()
+    /** All three lists in the order of their keys: a list that comes out must not depend on what was in it before, nor on who keeps it. */
+    private val cells = TreeMap<Long, Cell>()
 
     /**
      * What the camera cannot see behind the front of a thing. A box seen from one side has a depth, and
      * a rover that only knows the front curves into it as soon as it is past. Solid until floor is seen there.
      */
-    private val hidden = HashMap<Long, Cell>()
+    private val hidden = TreeMap<Long, Cell>()
 
     /** The floor as seen from the last places, see [supposeOnlyUnseen]. */
     private class View(val pose: LocalPose, val floor: List<ObstaclePoint>)
     private val views = ArrayDeque<View>()
 
     /** Everything well measured in this run and what is known from earlier ones; only floor seen behind it removes it. */
-    private val lasting = HashMap<Long, Cell>()
+    private val lasting = TreeMap<Long, Cell>()
 
     /** Lens ahead of the middle of the rover, see [io.github.invinciblexray.andropi.core.model.CameraGeometry.aheadM]. */
     @Volatile var cameraAheadM = FRONT_AHEAD_M
 
     @Volatile var roverSize = RoverSize()
 
+    /** The memory in Rust, while it is there. The lists here are empty then. */
+    private var held: NativeMemory.Held? = null
+
+    /** Rust refused something: until [clear] the memory stays here, instead of moving to and fro. */
+    private var isRefused = false
+
+    internal val isInRust: Boolean
+        @Synchronized get() = held != null
+
+    /** What Rust answers to [work], or null when the work is to be done here; everything remembered is here then. */
+    private fun <T : Any> inRust(work: (NativeMemory.Held) -> T?): T? {
+        if (NativeMemory.isAvailable) {
+            val rust = held ?: moveToRust()
+            if (rust != null) work(rust)?.let { return it }
+            isRefused = true
+        }
+        moveBack()
+        return null
+    }
+
+    private fun moveToRust(): NativeMemory.Held? {
+        if (isRefused) return null
+        held = NativeMemory.hold(words())
+        if (held != null) forgetAll()
+        return held
+    }
+
+    private fun moveBack() {
+        val rust = held ?: return
+        held = null
+        val words = rust.words()
+        // Reading refuses nothing that is held, so this should never happen; if it does, it must not go unnoticed.
+        if (words != null) read(words) else android.util.Log.e("ObstacleMemory", "What was remembered in Rust is lost")
+        rust.free()
+    }
+
+    /** Everything remembered, in the order in which `memory.rs` reads and writes it. */
+    private fun words(): LongArray {
+        val lists = listOf(cells, hidden, lasting)
+        val w = NativeMemory.Words(LongArray(6 + CELL_WORDS * lists.sumOf { it.size } + views.sumOf { 5 + 2 * it.floor.size }))
+        w.put(rangeYawDeg)
+        w.put(rangeSteady)
+        for (list in lists) {
+            w.put(list.size)
+            for ((k, c) in list) {
+                val isShared = list === lasting && cells[k] === c
+                w.put(k)
+                w.put((if (c.earlier) IS_EARLIER else 0) + (if (c.isChecked) IS_CHECKED else 0) + (if (c.emptySinceMs != null) IS_EMPTY else 0) + (if (isShared) IS_SHARED else 0))
+                w.put(c.points)
+                w.put(c.pictures)
+                w.put(c.lastSeenMs)
+                w.put(c.sumX)
+                w.put(c.sumY)
+                for (n in c.seenPast) w.put(n)
+                w.put(c.backPoints)
+                w.put(c.backX)
+                w.put(c.backY)
+                w.put(c.emptySinceMs ?: 0L)
+            }
+        }
+        w.put(views.size)
+        for (view in views) {
+            w.put(view.pose.timestampNs)
+            w.put(view.pose.xM)
+            w.put(view.pose.yM)
+            w.put(view.pose.yawDeg)
+            w.put(2 * view.floor.size)
+            for (p in view.floor) {
+                w.put(p.aheadM)
+                w.put(p.leftM)
+            }
+        }
+        return w.all
+    }
+
+    private fun read(words: LongArray) {
+        forgetAll()
+        val w = NativeMemory.Words(words)
+        rangeYawDeg = w.float()
+        rangeSteady = w.int()
+        for (list in listOf(cells, hidden, lasting)) repeat(w.int()) {
+            val k = w.long()
+            val flags = w.int()
+            val c = Cell(w.int(), w.int(), w.long())
+            c.sumX = w.double()
+            c.sumY = w.double()
+            for (i in 0..2) c.seenPast[i] = w.int()
+            c.backPoints = w.int()
+            c.backX = w.double()
+            c.backY = w.double()
+            val emptySinceMs = w.long()
+            c.earlier = flags and IS_EARLIER != 0
+            c.isChecked = flags and IS_CHECKED != 0
+            c.emptySinceMs = if (flags and IS_EMPTY != 0) emptySinceMs else null
+            // One object in both lists: what is measured there from now on changes the lasting place too.
+            list[k] = if (flags and IS_SHARED != 0) cells.getValue(k) else c
+        }
+        repeat(w.int()) {
+            val pose = LocalPose(timestampNs = w.long(), xM = w.float(), yM = w.float(), yawDeg = w.float())
+            views.addLast(View(pose, List(w.int() / 2) { ObstaclePoint(w.float(), w.float()) }))
+        }
+    }
+
+    private fun forgetAll() {
+        cells.clear()
+        hidden.clear()
+        views.clear()
+        lasting.clear()
+    }
+
     /** Adds what one picture showed, taken at [pose]; distances are from the lens. */
     @Synchronized
     fun add(points: List<ObstaclePoint>, pose: LocalPose, nowMs: Long) {
+        if (inRust { it.add(points, cameraAheadM, pose, nowMs) } != null) return
         place(points, cameraAheadM, pose, nowMs, hasBack = true)
         // Only the front of things: what is seen behind something else has its own front elsewhere.
         val near = points.filter { it.aheadM in MIN_RANGE_M..MAX_RANGE_M }.groupBy { floor(it.leftM / CELL_M).toInt() }.values.flatMap { strip ->
@@ -115,8 +232,10 @@ class ObstacleMemory {
      * [add] learns of them late or never. Nothing is supposed behind them: a leg is as deep as it is wide.
      */
     @Synchronized
-    fun addLegs(legs: List<ObstaclePoint>, pose: LocalPose, nowMs: Long) =
+    fun addLegs(legs: List<ObstaclePoint>, pose: LocalPose, nowMs: Long) {
+        if (inRust { it.addLegs(legs, pose, nowMs) } != null) return
         place(legs.flatMap { leg -> List(MIN_POINTS / MIN_PICTURES) { leg } }, 0f, pose, nowMs, maxRangeM = MAX_LEG_RANGE_M)
+    }
 
     private fun place(points: List<ObstaclePoint>, sensorAheadM: Float, pose: LocalPose, nowMs: Long, hasBack: Boolean = false, maxRangeM: Float = MAX_RANGE_M) {
         put(cells, points.filter { it.aheadM in MIN_RANGE_M..maxRangeM }, sensorAheadM, pose, nowMs, hasBack)
@@ -124,7 +243,7 @@ class ObstacleMemory {
         cells.values.removeAll { c -> isOutdated(c, pose, nowMs) }
     }
 
-    private fun put(cells: HashMap<Long, Cell>, points: List<ObstaclePoint>, sensorAheadM: Float, pose: LocalPose, nowMs: Long, hasBack: Boolean = false) {
+    private fun put(cells: TreeMap<Long, Cell>, points: List<ObstaclePoint>, sensorAheadM: Float, pose: LocalPose, nowMs: Long, hasBack: Boolean = false) {
         val yaw = Math.toRadians(pose.yawDeg.toDouble())
         val inPicture = HashSet<Long>()
         for (p in points) {
@@ -168,6 +287,7 @@ class ObstacleMemory {
      */
     @Synchronized
     fun addRange(distanceM: Float?, pose: LocalPose, nowMs: Long) {
+        if (inRust { it.addRange(distanceM, pose, nowMs) } != null) return
         rangeSteady = if (kotlin.math.abs(Math.IEEEremainder((pose.yawDeg - rangeYawDeg).toDouble(), 360.0)) <= 3.0) rangeSteady + 1 else 0
         rangeYawDeg = pose.yawDeg
         if (distanceM == null || distanceM !in MIN_RANGE_M..MAX_SONAR_M || rangeSteady < STEADY_READINGS) return
@@ -177,6 +297,7 @@ class ObstacleMemory {
     /** Distance from the front of the rover to the nearest remembered obstacle in its way, or null. */
     @Synchronized
     fun nearestAheadM(pose: LocalPose, directionDeg: Float, nowMs: Long): Float? {
+        inRust { it.nearestAhead(pose, directionDeg, roverSize.halfWidthM, nowMs) }?.let { return it.firstOrNull()?.toFloat() }
         var nearest: Float? = null
         for (c in cells.values) {
             if (!isSolid(c) || isOutdated(c, pose, nowMs)) continue
@@ -194,6 +315,7 @@ class ObstacleMemory {
      */
     @Synchronized
     fun floorSeen(pose: LocalPose, floor: List<ObstaclePoint>, nowMs: Long = System.currentTimeMillis()) {
+        if (inRust { it.floorSeen(floor, cameraAheadM, pose, nowMs) } != null) return
         // The same cell must not count one picture twice, also when it stands in two of the lists.
         val all = LinkedHashSet<Cell>().apply { addAll(cells.values); addAll(hidden.values); addAll(lasting.values) }
         countSeenThrough(all, pose, floor)
@@ -231,6 +353,7 @@ class ObstacleMemory {
     /** What an earlier run found around this place, in the map of this one. */
     @Synchronized
     fun loadEarlier(places: List<Pair<Float, Float>>) {
+        if (inRust { it.loadEarlier(places) } != null) return
         for ((x, y) in places) {
             if (!x.isFinite() || !y.isFinite()) continue
             lasting.getOrPut(key(x, y)) { Cell(1, 0, 0L).apply { sumX = x.toDouble(); sumY = y.toDouble(); earlier = true } }
@@ -239,22 +362,26 @@ class ObstacleMemory {
 
     /** Places known only from an earlier run: good for choosing a way, not a measurement. */
     @Synchronized
-    fun earlierPositions(): List<Pair<Float, Float>> = lasting.values.filter { it.earlier }.map { Pair(it.x, it.y) }
+    fun earlierPositions(): List<Pair<Float, Float>> =
+        inRust { it.lastingPositions(onlyEarlier = true) } ?: lasting.values.filter { it.earlier }.map { Pair(it.x, it.y) }
 
     /** Everything worth keeping for the next run from this place. */
     @Synchronized
-    fun lastingPositions(): List<Pair<Float, Float>> = lasting.values.map { Pair(it.x, it.y) }
+    fun lastingPositions(): List<Pair<Float, Float>> =
+        inRust { it.lastingPositions(onlyEarlier = false) } ?: lasting.values.map { Pair(it.x, it.y) }
 
     /** Map positions (x, y) of everything measured. */
     @Synchronized
     fun positions(pose: LocalPose, nowMs: Long): List<Pair<Float, Float>> =
-        cells.values.filter { c -> isSolid(c) && !isOutdated(c, pose, nowMs) }.map { Pair(it.x, it.y) }
+        inRust { it.positions(pose, nowMs) } ?: cells.values.filter { c -> isSolid(c) && !isOutdated(c, pose, nowMs) }.map { Pair(it.x, it.y) }
 
     /** Where the camera could not see behind them. */
     @Synchronized
-    fun hiddenPositions(pose: LocalPose, nowMs: Long): List<Pair<Float, Float>> =
-        hidden.filterKeys { k -> cells[k]?.let(::isSolid) != true }.values
+    fun hiddenPositions(pose: LocalPose, nowMs: Long): List<Pair<Float, Float>> {
+        inRust { it.hiddenPositions(pose, nowMs) }?.let { return it }
+        return hidden.filterKeys { k -> cells[k]?.let(::isSolid) != true }.values
             .filter { c -> c.emptySinceMs == null && isSolid(c) && !isOutdated(c, pose, nowMs) }.map { Pair(it.x, it.y) } + backs(pose, nowMs)
+    }
 
     /** The far side of thin walls: floor seen past them removes [hidden], and the rover cut the corner it did not know of. */
     private fun backs(pose: LocalPose, nowMs: Long) = cells.values.filter { c -> c.backPoints > 0 && isSolid(c) && !isOutdated(c, pose, nowMs) }
@@ -262,10 +389,8 @@ class ObstacleMemory {
 
     @Synchronized
     fun clear() {
-        cells.clear()
-        hidden.clear()
-        views.clear()
-        lasting.clear()
+        if (inRust { it.clear() } == null) forgetAll()
+        isRefused = false
     }
 
     /** One picture may be wrong; noise does not hit the same 10 cm again and again. */
@@ -296,6 +421,9 @@ class ObstacleMemory {
         (floor(x / CELL_M).toLong() shl 32) or (floor(y / CELL_M).toLong() and 0xffffffffL)
 
     companion object {
+        /** What a memory that knows nothing looks like in Rust. */
+        internal fun emptyWords(): LongArray = ObstacleMemory().words()
+
         const val CELL_M = 0.10f
         /** The front of the rover with its range sensor; the pose is its middle. */
         const val FRONT_AHEAD_M = 0.11f
@@ -335,5 +463,13 @@ class ObstacleMemory {
         /** Well measured: the rover often comes back to its other side later than after half a minute. */
         const val FORGET_LASTING_MS = 180_000L
         const val KEEP_WITHIN_M = 0.50f
+
+        /** One place in [words], and its flags; the same stand in `memory.rs`. */
+        private const val CELL_WORDS = 14
+        private const val IS_EARLIER = 1
+        private const val IS_CHECKED = 2
+        private const val IS_EMPTY = 4
+        /** Among the lasting ones: the very object that stands in [cells]. */
+        private const val IS_SHARED = 8
     }
 }
