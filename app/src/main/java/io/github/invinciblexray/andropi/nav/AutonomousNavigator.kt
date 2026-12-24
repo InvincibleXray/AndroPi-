@@ -88,6 +88,8 @@ class AutonomousNavigator(
     private val _lastSafetyVerdict = MutableStateFlow<SafetyGateVerdict?>(null)
     val lastSafetyVerdict: StateFlow<SafetyGateVerdict?> = _lastSafetyVerdict.asStateFlow()
 
+    /** Set by the operator's button, read by the drive loop: two threads. */
+    @Volatile
     private var manualEmergencyStop = false
     @Volatile
     private var pendingClearEstop = false
@@ -177,9 +179,9 @@ class AutonomousNavigator(
 
     private fun takeGoal(goal: LocalGoal) {
         _activeGoal.value = goal
+        almostThereMs = null
         val places = places ?: return
         goalAsSet = Pair(goal, places.mark())
-        almostThereMs = null
         placesVersion = places.version
     }
 
@@ -234,14 +236,14 @@ class AutonomousNavigator(
         noWay?.takeIf { (at, since) -> at === goal && nowMs - since in 0 until NO_WAY_AGAIN_MS && look.isDoneAt(worldModel.pose, goal) }?.let { return it.third }
         noWay = null
         val towards = planTowards(worldModel, goal)
-        // On the way to a new place, what lies beside the old one is no way on.
-        val isBack = isGoingToLook && !look.isGivenUp && towards.path?.takeIf { it.isPartial }?.waypoints?.lastOrNull()?.let { end ->
-            look.lookedFrom().any { hypot(it.first - end.xM, it.second - end.yM) < AStarGridPlanner.NEW_PLACE_M }
         if (goal !== _activeGoal.value && (towards.reason == GOAL_BLOCKED || towards.reason == WAY_BLOCKED)) {
             // Not the goal, only a place on the way to it that was taken from memory: another one will do.
             farWay.blocked(goal, nowMs)
             return PlanOutcome(null, NEXT_PLACE_BLOCKED)
         }
+        // On the way to a new place, what lies beside the old one is no way on.
+        val isBack = isGoingToLook && !look.isGivenUp && towards.path?.takeIf { it.isPartial }?.waypoints?.lastOrNull()?.let { end ->
+            look.lookedFrom().any { hypot(it.first - end.xM, it.second - end.yM) < AStarGridPlanner.NEW_PLACE_M }
         } == true
         if (towards.path != null && !isBack || towards.path == null && towards.reason?.startsWith(WAITING_FOR_PERCEPTION) != true) {
             isGoingToLook = false
@@ -309,13 +311,6 @@ class AutonomousNavigator(
         return turn ?: MotionCommand.STOP.copy(source = WAITING_FOR_PERCEPTION)
     }
 
-    private fun arrive(distanceM: Float, nowMs: Long): MotionCommand {
-        val isInside = distanceM <= (_activeGoal.value?.positionToleranceM ?: 0f)
-        stateMachine.transition(
-            NavigationState.GOAL_REACHED,
-            if (isInside) "Reached goal tolerance zone ($distanceM m)" else "Stopped as near to the goal as it gets: ${"%.2f".format(distanceM)} m",
-            nowMs,
-        )
     /** Since when the rover is just outside the tolerance of its goal. */
     private var almostThereMs: Long? = null
 
@@ -329,6 +324,13 @@ class AutonomousNavigator(
         return nowMs - since >= ALMOST_THERE_MS
     }
 
+    private fun arrive(distanceM: Float, nowMs: Long): MotionCommand {
+        val isInside = distanceM <= (_activeGoal.value?.positionToleranceM ?: 0f)
+        stateMachine.transition(
+            NavigationState.GOAL_REACHED,
+            if (isInside) "Reached goal tolerance zone ($distanceM m)" else "Stopped as near to the goal as it gets: ${"%.2f".format(distanceM)} m",
+            nowMs,
+        )
         _activeGoal.value = null
         _activePath.value = null
         resetStallWindow()
@@ -396,8 +398,6 @@ class AutonomousNavigator(
         return turnSteps.next(command, errorDeg, pose.yawDeg, takenMs(pose, nowMs), nowMs)
     }
 
-    private fun resetStallWindow() {
-        stallForwardMs = 0L
     /** The sender refuses a whole command that turns too fast, and the next one would be the same. */
     private fun withinLimit(c: MotionCommand): MotionCommand {
         // Motors that need a high duty cannot turn an inner wheel slowly backwards. Asked for that they drive a wider
@@ -409,6 +409,8 @@ class AutonomousNavigator(
         return if (w == c.angularVelocityRadS) c else c.copy(linearVelocityMps = v, angularVelocityRadS = w)
     }
 
+    private fun resetStallWindow() {
+        stallForwardMs = 0L
         lastForwardSentMs = null
         motorStart?.forget()
     }
@@ -439,7 +441,12 @@ class AutonomousNavigator(
         }
     }
 
-    fun triggerEmergencyStop(reason: String = "Operator Emergency Stop") {
+    /** Counts every stop, so that one pressed while the last is just being cleared is not cleared with it. */
+    private val stops = java.util.concurrent.atomic.AtomicInteger()
+    private val stopLock = Any()
+
+    fun triggerEmergencyStop(reason: String = "Operator Emergency Stop") = synchronized(stopLock) {
+        stops.incrementAndGet()
         manualEmergencyStop = true
         pendingClearEstop = false
         dropManualCommand()
@@ -574,12 +581,16 @@ class AutonomousNavigator(
                 // telemetry and navigation prerequisites establish that the cause cleared.
                 // Nothing to release on the rover when neither the operator nor the app latched it.
                 val roverNeedsClear = explicitClearRequired || latchedByApp
-                if (!roverNeedsClear || commandSender.sendClearEstop(nowMs)) {
-                    if (roverNeedsClear) clearSentAtMs = nowMs
-                    manualEmergencyStop = false
-                    pendingClearEstop = false
-                    latchedByApp = false
-                    stateMachine.transition(NavigationState.IDLE, "Safety prerequisites freshly verified", nowMs)
+                val stopsBefore = stops.get()
+                if (!roverNeedsClear || commandSender.sendClearEstop(nowMs)) synchronized(stopLock) {
+                    // The operator may have pressed STOP again while that was sent: then the stop stays, and is sent again below.
+                    if (stops.get() == stopsBefore) {
+                        if (roverNeedsClear) clearSentAtMs = nowMs
+                        manualEmergencyStop = false
+                        pendingClearEstop = false
+                        latchedByApp = false
+                        stateMachine.transition(NavigationState.IDLE, "Safety prerequisites freshly verified", nowMs)
+                    }
                 }
             }
         }
@@ -945,7 +956,15 @@ class AutonomousNavigator(
         const val WAITING_FOR_PERCEPTION = "WAITING_FOR_PERCEPTION"
 
         const val GOAL_BLOCKED = "Goal blocked: something stands on it or too close to it. Choose another goal"
+        /**
+         * With the goal itself too near to a thing, this much further off counts as being there: the middle of the
+         * rover keeps 21 cm from a thing, so it cannot come much nearer.
+         */
+        const val BLOCKED_GOAL_NEAR_M = 0.15f
+        const val ALMOST_THERE_M = 0.10f
+        const val ALMOST_THERE_MS = 12_000L
         const val WAY_BLOCKED = "Goal blocked: obstacles close every way to it. Choose another goal"
+        const val NEXT_PLACE_BLOCKED = "Something stands on the way driven before: taking another place on it"
         const val SEEN_NO_WAY = "$WAITING_FOR_PERCEPTION: looked around and saw no free way to the goal. Choose another goal"
 
         /** A motion command from the backend drives this long unless it is sent again. */
@@ -969,13 +988,6 @@ class AutonomousNavigator(
         const val STALL_WINDOW_MS = 2_500L
         /** The rover stops by itself when commands stay away longer than this. */
         const val STALL_MAX_STEP_MS = 500L
-        /**
-         * With the goal itself too near to a thing, this much further off counts as being there: the middle of the
-         * rover keeps 21 cm from a thing, so it cannot come much nearer.
-         */
-        const val BLOCKED_GOAL_NEAR_M = 0.15f
-        const val ALMOST_THERE_M = 0.10f
-        const val ALMOST_THERE_MS = 12_000L
         private const val GOAL_MOVED_M = 0.02f
         /** N1: pose displacement that counts as real progress (resets the window). */
         const val STALL_MIN_PROGRESS_M = 0.05f
@@ -1005,4 +1017,3 @@ class AutonomousNavigator(
     }
 }
 
-        const val NEXT_PLACE_BLOCKED = "Something stands on the way driven before: taking another place on it"

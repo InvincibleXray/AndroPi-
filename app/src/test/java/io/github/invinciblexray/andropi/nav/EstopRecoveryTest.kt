@@ -313,4 +313,26 @@ class EstopRecoveryTest {
         assertTrue(sent("STOP") > 0)
         assertFalse(transport.sentRawLines.last().contains("\"DRIVE\""))
     }
+
+    /** The clear is written to a slow link, and in that moment the operator presses STOP again. */
+    @Test
+    fun stopPressedWhileTheClearIsBeingSent_stays() = runBlocking {
+        val slow = object : io.github.invinciblexray.andropi.robot.transport.RobotTransport by transport {
+            override suspend fun sendRaw(line: String): Boolean {
+                if ("CLEAR_ESTOP" in line) navigator.triggerEmergencyStop()
+                return transport.sendRaw(line)
+            }
+        }
+        navigator = AutonomousNavigator(commandSender = RoverCommandSender(slow))
+        navigator.triggerEmergencyStop()
+        tick(latched = true)
+        navigator.clearEmergencyStop()
+        tick(latched = true)
+        assertEquals(1, sent("CLEAR_ESTOP"))
+        assertEquals(NavigationState.ESTOP, state)
+        navigator.setManualCommand(forward)
+        repeat(20) { tick() }
+        assertEquals("nothing drives until it is cleared once more", 0, sent("DRIVE"))
+        assertEquals(NavigationState.ESTOP, state)
+    }
 }
