@@ -6,6 +6,7 @@
 //! stricter answer is the one that is sent.
 
 mod brain;
+mod decide;
 mod floor_match;
 mod gate;
 mod jni;

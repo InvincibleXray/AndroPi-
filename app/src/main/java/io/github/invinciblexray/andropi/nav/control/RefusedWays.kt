@@ -1,6 +1,8 @@
 package io.github.invinciblexray.andropi.nav.control
 
 import io.github.invinciblexray.andropi.localization.LocalPose
+import io.github.invinciblexray.andropi.rust.NativeDecide
+import io.github.invinciblexray.andropi.rust.Sent
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -25,6 +27,7 @@ class RefusedWays {
     }
 
     fun isClosed(pose: LocalPose, nowMs: Long): Boolean {
+        inRust(NativeDecide.REFUSED_IS_CLOSED, pose, isRefused = false, nowMs = nowMs)?.let { return it }
         if (hypot(pose.xM - placeX, pose.yM - placeY) > SAME_PLACE_M) {
             reset()
             placeX = pose.xM
@@ -43,6 +46,7 @@ class RefusedWays {
 
     /** What became of this tick's command. */
     fun note(pose: LocalPose, isRefused: Boolean, nowMs: Long) {
+        if (inRust(NativeDecide.REFUSED_NOTE, pose, isRefused, nowMs) != null) return
         val since = sinceMs
         when {
             !isRefused -> sinceMs = null
@@ -55,6 +59,23 @@ class RefusedWays {
                 sinceMs = null
             }
         }
+    }
+
+    /** Either of the two in Rust (`decide.rs`): whether the way is closed. Null and nothing has changed when it was not done. */
+    private fun inRust(what: Int, pose: LocalPose, isRefused: Boolean, nowMs: Long): Boolean? {
+        if (!NativeDecide.isAvailable) return null
+        val sent = Sent().put(pose.xM).put(pose.yM).put(pose.yawDeg).put(nowMs).put(isRefused)
+            .put(placeX).put(placeY).maybe(sinceMs).put(sinceYawDeg)
+        for (c in closed) sent.put(c.yawDeg).put(c.untilMs)
+        val got = NativeDecide.ask(what, sent, fixed = 6, each = 2) ?: return null
+        val isClosed = got.flag()
+        placeX = got.float()
+        placeY = got.float()
+        sinceMs = got.longOrNull()
+        sinceYawDeg = got.float()
+        closed.clear()
+        while (got.left > 0) closed.add(Closed(got.float(), got.long()))
+        return isClosed
     }
 
     private fun differenceDeg(a: Float, b: Float) = abs(Math.IEEEremainder((a - b).toDouble(), 360.0))

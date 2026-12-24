@@ -5,6 +5,10 @@ import io.github.invinciblexray.andropi.core.model.RoverSize
 import io.github.invinciblexray.andropi.localization.LocalPose
 import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
 import io.github.invinciblexray.andropi.nav.safety.BodyRoom
+import io.github.invinciblexray.andropi.rust.NativeBrain
+import io.github.invinciblexray.andropi.rust.NativeDecide
+import io.github.invinciblexray.andropi.rust.NativeGate
+import io.github.invinciblexray.andropi.rust.Sent
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -60,13 +64,62 @@ class BackingOff {
     /** True once after every second without room: another direction has to be found. */
     fun needsOtherWay(nowMs: Long): Boolean {
         val since = noRoomSinceMs ?: return false
-        if (nowMs - since in 0 until PATIENCE_MS) return false
+        val isOver = NativeDecide.isNoRoomForLong(since, nowMs) ?: (nowMs - since !in 0 until PATIENCE_MS)
+        if (!isOver) return false
         noRoomSinceMs = null
         return true
     }
 
     /** [wanted], or what has to come before it. */
-    fun check(wanted: MotionCommand, world: NavigationWorldModel, nowMs: Long): MotionCommand {
+    fun check(wanted: MotionCommand, world: NavigationWorldModel, nowMs: Long): MotionCommand =
+        checkInRust(wanted, world, nowMs) ?: checkHere(wanted, world, nowMs)
+
+    /** The same in Rust (`decide.rs`), or null and nothing has changed. */
+    private fun checkInRust(wanted: MotionCommand, world: NavigationWorldModel, nowMs: Long): MotionCommand? {
+        if (!NativeDecide.isAvailable) return null
+        val w = way
+        val a = w?.ahead
+        val sent = Sent().put(wanted.linearVelocityMps).put(wanted.angularVelocityRadS).put(world.pose.yawDeg).put(nowMs)
+            .put(doing.ordinal).maybe(lastTickMs).maybe(lastMotionMs).maybe(noRoomSinceMs)
+            .put(w != null).put(w?.x ?: 0f).put(w?.y ?: 0f).put(w?.yawDeg ?: 0f).put(w?.commandedMs ?: 0L).put(w?.furthestM ?: 0f).put(w?.isUsedUp == true)
+            .put(a != null).put(a?.fromBackM ?: 0f).put(a?.commandedMs ?: 0L).put(a?.furthestM ?: 0f)
+        // Only a turn on the spot asks what stands around it.
+        val isSpotTurn = wanted.linearVelocityMps == 0f && wanted.angularVelocityRadS != 0f
+        val cells = NativeGate.putBody(sent, world, withCells = isSpotTurn)
+        for ((x, y, atMs) in starts) sent.put(x).put(y).put(atMs)
+        val map = world.spatialMap
+        val got = NativeDecide.ask(
+            NativeDecide.BACK_OFF, sent, fixed = 19, each = 3,
+            points = if (isSpotTurn) NativeBrain.flat(map.solidPoints) else FloatArray(0), others = if (isSpotTurn) NativeGate.walls(map) else FloatArray(0), cells = cells,
+        ) ?: return null
+        val command = when (got.int()) {
+            0 -> wanted
+            1 -> stop(nowMs)
+            2 -> go(-BACK_MPS, nowMs)
+            3 -> go(BACK_MPS, nowMs)
+            else -> return null
+        }
+        doing = Doing.entries.getOrNull(got.int()) ?: return null
+        lastTickMs = got.longOrNull()
+        lastMotionMs = got.longOrNull()
+        noRoomSinceMs = got.longOrNull()
+        val isOnWay = got.flag()
+        val next = Way(got.float(), got.float(), got.float())
+        next.commandedMs = got.long()
+        next.furthestM = got.float()
+        next.isUsedUp = got.flag()
+        val isGoingOn = got.flag()
+        val ahead = Ahead(got.float())
+        ahead.commandedMs = got.long()
+        ahead.furthestM = got.float()
+        if (isGoingOn) next.ahead = ahead
+        way = if (isOnWay) next else null
+        starts.clear()
+        while (got.left > 0) starts.addLast(Triple(got.float(), got.float(), got.long()))
+        return command
+    }
+
+    private fun checkHere(wanted: MotionCommand, world: NavigationWorldModel, nowMs: Long): MotionCommand {
         val pose = world.pose
         val sinceTickMs = lastTickMs?.let { nowMs - it }?.takeIf { it in 0..MAX_TICK_MS } ?: 0L
         lastTickMs = nowMs
@@ -108,7 +161,7 @@ class BackingOff {
         }
         doing = Doing.GOING_BACK
         noRoomSinceMs = null
-        return MotionCommand(linearVelocityMps = -BACK_MPS, source = SOURCE, timestampNs = nowMs * 1_000_000L)
+        return go(-BACK_MPS, nowMs)
     }
 
     /** Back is no room: straight on instead, where the camera looks. Never back again on the same way. */
@@ -118,8 +171,10 @@ class BackingOff {
         if (isUsedUp || !BodyRoom.isAheadFree(world)) return noRoom(nowMs)
         doing = Doing.GOING_ON
         noRoomSinceMs = null
-        return MotionCommand(linearVelocityMps = BACK_MPS, source = SOURCE, timestampNs = nowMs * 1_000_000L)
+        return go(BACK_MPS, nowMs)
     }
+
+    private fun go(mps: Float, nowMs: Long) = MotionCommand(linearVelocityMps = mps, source = SOURCE, timestampNs = nowMs * 1_000_000L)
 
     private fun pass(wanted: MotionCommand, nowMs: Long): MotionCommand {
         noRoomSinceMs = null

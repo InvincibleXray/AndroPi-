@@ -2,6 +2,8 @@ package io.github.invinciblexray.andropi.nav.safety
 
 import io.github.invinciblexray.andropi.localization.LocalPose
 import io.github.invinciblexray.andropi.nav.model.NavigationWorldModel
+import io.github.invinciblexray.andropi.rust.NativeDecide
+import io.github.invinciblexray.andropi.rust.Sent
 import io.github.invinciblexray.andropi.vision.RecommendedCorridor
 import kotlin.math.abs
 import kotlin.math.cos
@@ -35,6 +37,7 @@ class LosingSight {
     @Synchronized
     fun look(score: Float?, pictureMs: Long) {
         if (score == null || pictureMs == lastMs) return
+        if (lookInRust(score, pictureMs)) return
         val dt = (pictureMs - lastMs).coerceIn(0L, 1_000L)
         lastMs = pictureMs
         val usual = level
@@ -47,15 +50,44 @@ class LosingSight {
         } else if (isLosing && clearInARow >= IN_A_ROW) isLosing = false
     }
 
+    /** The same in Rust (`decide.rs`); false and nothing has changed when it was not done. */
+    private fun lookInRust(score: Float, pictureMs: Long): Boolean {
+        if (!NativeDecide.isAvailable) return false
+        val sent = Sent().put(score).put(pictureMs - lastMs).maybe(level).put(lowInARow).put(clearInARow).put(isNew).put(isLosing)
+        val got = NativeDecide.ask(NativeDecide.SIGHT_LOOK, sent, fixed = 5) ?: return false
+        lastMs = pictureMs
+        level = got.float()
+        lowInARow = got.int()
+        clearInARow = got.int()
+        isNew = got.flag()
+        isLosing = got.flag()
+        return true
+    }
+
+    /** The places to remember from here on. */
+    private fun remember(pose: LocalPose, isNewSpot: Boolean, nowMs: Long) {
+        if (NativeDecide.isAvailable) {
+            val sent = Sent().put(isNewSpot).put(pose.xM).put(pose.yM).put(Math.toRadians(pose.yawDeg.toDouble())).put(nowMs)
+            for (s in spots) sent.put(s.x).put(s.y).put(s.untilMs)
+            val got = NativeDecide.ask(NativeDecide.SIGHT_SPOTS, sent, fixed = 0, each = 3)
+            if (got != null) {
+                spots.clear()
+                while (got.left > 0) spots.add(Spot(got.float(), got.float(), got.long()))
+                return
+            }
+        }
+        if (isNewSpot) spots += ahead(pose, nowMs + REMEMBER_MS)
+        spots.removeAll { nowMs > it.untilMs }
+    }
+
     /**
      * [world] with the way ahead closed while sight is going. The place is remembered for a while as a hint for
      * choosing ways, when the rover got there by [droveForward]; it is no measurement and is not kept with the room.
      */
     @Synchronized
     fun applyTo(world: NavigationWorldModel, droveForward: Boolean, nowMs: Long): NavigationWorldModel {
-        if (isLosing && isNew && droveForward) spots += ahead(world.pose, nowMs + REMEMBER_MS)
+        if (spots.isNotEmpty() || isLosing && isNew && droveForward) remember(world.pose, isLosing && isNew && droveForward, nowMs)
         isNew = false
-        spots.removeAll { nowMs > it.untilMs }
         if (spots.isNotEmpty()) world.spatialMap.earlierPoints += spots.map { Pair(it.x, it.y) }
         if (!isLosing) return world
         return world.copy(
