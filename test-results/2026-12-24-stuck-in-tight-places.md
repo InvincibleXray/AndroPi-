@@ -24,7 +24,7 @@ Sab simulator mein, sirf camera se. Asli robot par kuch nahi chala (robot nahi h
 | Kya | Pehle | Baad |
 |---|---|---|
 | BO motor, 11 kamre | 29/33 | review se pehle 32/33; aakhri version 9/11 (ek round) + tulna mein 2/2; neeche dekho |
-| Normal motor, 11 kamre | 22/22, 1 takkar | 10/10, 0 takkar; `pocket` nahi chala (round beech mein roka) |
+| Normal motor, 11 kamre | 22/22, 1 takkar | 10/10, 0 takkar; `pocket` adhoora (round beech mein roka) |
 | `pillars`, BO motor, 3 baar | nahi naapa alag se | 3/3 (33, 61, 39 s), 0 takkar, ek mein sirf 1 cm bacha |
 | Bada ghar (10 × 8 m) | 20/20 stop | is version par nahi naapa |
 | Raftaar "nahi pata" (9,599 tasveer) | 213 | 5 |
