@@ -11,6 +11,10 @@ const MIN_GROUND_POINTS: usize = 6;
 const MAX_PLAUSIBLE_SPEED_MPS: f32 = 1.5;
 const UNCOMPENSATED: f32 = 0.6;
 const MIN_FLOOR_GROUP: usize = 4;
+const COMMON_WITHIN: f32 = 0.15;
+const COMMON_TIMES: usize = 5;
+const MOST_BAD: usize = 6;
+const COMMON_SPAN: f64 = 1.6;
 const MAD_TO_SIGMA: f32 = 1.4826;
 const MIN_SIGMA_M: f32 = 0.003;
 const OUTLIER_SIGMAS: f32 = 3.0;
@@ -58,7 +62,7 @@ pub fn floor_step(rows: &[f32], pitch_deg: f32, fy: f32, cy: f32, height_m: f32,
     let n = steps.len();
     let compensation = if is_compensated { 1.0 } else { UNCOMPENSATED };
 
-    if let Some(floor) = lowest_agreement(&steps) {
+    if let Some(floor) = lowest_agreement(&steps, &angles.iter().map(|a| height / a.tan()).collect::<Vec<f64>>()) {
         let step = median(&floor);
         let explained = steps.iter().filter(|&&s| s.abs() >= step.abs() * 0.8 && s * step > 0.0).count();
         let share = explained as f32 / n as f32;
@@ -109,21 +113,40 @@ pub fn floor_step(rows: &[f32], pitch_deg: f32, fy: f32, cy: f32, height_m: f32,
 }
 
 /// Points that agree on a step clearly below the common one are the floor, the rest stands on it.
-fn lowest_agreement(steps: &[f32]) -> Option<Vec<f32>> {
+fn lowest_agreement(steps: &[f32], ranges: &[f64]) -> Option<Vec<f32>> {
     let common = median(steps);
-    let mut sorted: Vec<f32> = steps.iter().copied().filter(|s| s * common > 0.0 && s.abs() >= MIN_SIGMA_M).collect();
-    sorted.sort_by(|a, b| a.abs().total_cmp(&b.abs()));
+    let mut sorted: Vec<usize> = (0..steps.len()).filter(|&i| steps[i] * common > 0.0 && steps[i].abs() >= MIN_SIGMA_M).collect();
+    sorted.sort_by(|&a, &b| steps[a].abs().total_cmp(&steps[b].abs()));
     for i in 0..sorted.len() {
-        if sorted[i].abs() > 0.7 * common.abs() {
+        let lowest = steps[sorted[i]].abs();
+        if lowest > 0.7 * common.abs() {
             return None;
         }
-        let limit = sorted[i].abs() * 1.2 + 0.0015;
-        let group: Vec<f32> = sorted[i..].iter().copied().take_while(|s| s.abs() <= limit).collect();
-        if group.len() >= MIN_FLOOR_GROUP && median(&group).abs() <= 0.7 * common.abs() {
-            return Some(group);
+        let limit = lowest * 1.2 + 0.0015;
+        let group: Vec<usize> = sorted[i..].iter().copied().take_while(|&k| steps[k].abs() <= limit).collect();
+        let said: Vec<f32> = group.iter().map(|&k| steps[k]).collect();
+        if group.len() >= MIN_FLOOR_GROUP && median(&said).abs() <= 0.7 * common.abs() {
+            // Without those few there may still be true floor before a low thing.
+            if is_common_floor(steps, ranges, common, &group) {
+                continue;
+            }
+            return Some(said);
         }
     }
     None
+}
+
+/// Whether the common step is the floor all the same, and `low` only a few badly followed points far away.
+/// An upright front agrees this closely only over 1.35 times the distance, the floor from near to far. What
+/// lies flat on the floor has true floor before it, nearer than itself.
+fn is_common_floor(steps: &[f32], ranges: &[f64], common: f32, low: &[usize]) -> bool {
+    let mut agreeing: Vec<f64> = (0..steps.len()).filter(|&i| (steps[i] - common).abs() <= COMMON_WITHIN * common.abs()).map(|i| ranges[i]).collect();
+    if low.len() > MOST_BAD || agreeing.len() < COMMON_TIMES * low.len() {
+        return false;
+    }
+    agreeing.sort_by(f64::total_cmp);
+    let near = agreeing[agreeing.len() / 10];
+    agreeing[agreeing.len() - 1 - agreeing.len() / 10] >= COMMON_SPAN * near && low.iter().filter(|&&i| ranges[i] < near).count() < 2
 }
 
 const ALPHA_VISUAL_YAW: usize = 0;

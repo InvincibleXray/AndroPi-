@@ -65,6 +65,10 @@ object GroundPlaneOdometry {
     const val UNCOMPENSATED_CONFIDENCE_SCALE = 0.6f
 
     private const val MIN_FLOOR_GROUP = 4
+    private const val COMMON_WITHIN = 0.15f
+    private const val COMMON_TIMES = 5
+    private const val MOST_BAD = 6
+    private const val COMMON_SPAN = 1.6
     private const val MAD_TO_SIGMA = 1.4826f
     private const val MIN_SIGMA_M = 0.003f
     private const val OUTLIER_SIGMAS = 3.0f
@@ -138,7 +142,7 @@ object GroundPlaneOdometry {
         }
         if (displacements.size < MIN_GROUND_POINTS) return null
 
-        val floor = lowestAgreement(displacements)
+        val floor = lowestAgreement(displacements, angles.map { heightM / tan(it) })
         if (floor != null) {
             val step = median(floor)
             // Larger steps are explained (points above the floor); smaller ones are not.
@@ -199,17 +203,37 @@ object GroundPlaneOdometry {
      * closely on a step clearly below the common one, those are the floor and the rest is an
      * obstacle. Returns them (too few to measure with: the caller gives up instead of believing
      * the obstacle), or null when there is no such group.
+     * [ranges]: how far away each point is if it lies on the floor.
      */
-    private fun lowestAgreement(steps: List<Float>): List<Float>? {
+    private fun lowestAgreement(steps: List<Float>, ranges: List<Double>): List<Float>? {
         val common = median(steps)
-        val sorted = steps.filter { it * common > 0f && abs(it) >= MIN_SIGMA_M }.sortedBy { abs(it) }
+        val sorted = steps.indices.filter { steps[it] * common > 0f && abs(steps[it]) >= MIN_SIGMA_M }.sortedBy { abs(steps[it]) }
         for (i in sorted.indices) {
-            if (abs(sorted[i]) > 0.7f * abs(common)) return null
-            val limit = abs(sorted[i]) * 1.2f + 0.0015f
-            val group = sorted.drop(i).takeWhile { abs(it) <= limit }
-            if (group.size >= MIN_FLOOR_GROUP && abs(median(group)) <= 0.7f * abs(common)) return group
+            val lowest = abs(steps[sorted[i]])
+            if (lowest > 0.7f * abs(common)) return null
+            val limit = lowest * 1.2f + 0.0015f
+            val group = sorted.drop(i).takeWhile { abs(steps[it]) <= limit }
+            val said = group.map { steps[it] }
+            if (group.size >= MIN_FLOOR_GROUP && abs(median(said)) <= 0.7f * abs(common)) {
+                // Without those few there may still be true floor before a low thing.
+                if (isCommonFloor(steps, ranges, common, group)) continue
+                return said
+            }
         }
         return null
+    }
+
+    /**
+     * Whether the [common] step is the floor all the same, and [low] only a few badly followed points. At creep speed
+     * one step is 8 mm, and four such points far away are soon found: then the whole floor passed for things standing
+     * before the rover. Points of an upright front agree within [COMMON_WITHIN] only over 1.35 times the distance,
+     * the floor does from near to far. What lies flat on the floor has true floor before it, nearer than itself.
+     */
+    private fun isCommonFloor(steps: List<Float>, ranges: List<Double>, common: Float, low: List<Int>): Boolean {
+        val agreeing = steps.indices.filter { abs(steps[it] - common) <= COMMON_WITHIN * abs(common) }.map { ranges[it] }.sorted()
+        if (low.size > MOST_BAD || agreeing.size < COMMON_TIMES * low.size) return false
+        val near = agreeing[agreeing.size / 10]
+        return agreeing[agreeing.size - 1 - agreeing.size / 10] >= COMMON_SPAN * near && low.count { ranges[it] < near } < 2
     }
 
     private fun median(values: List<Float>): Float {

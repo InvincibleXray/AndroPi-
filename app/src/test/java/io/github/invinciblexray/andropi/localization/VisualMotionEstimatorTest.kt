@@ -9,6 +9,7 @@ import io.github.invinciblexray.andropi.vision.RansacResult
 import io.github.invinciblexray.andropi.vision.RobustFoeEstimator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -547,5 +548,70 @@ class VisualMotionEstimatorTest {
         assertEquals("too little floor to measure", null, step(box + groundFlow(g, 640, 480, 0.013f, count = 4), g))
         val back = step(boxFlow(g, 0.6, -0.013, 16) + groundFlow(g, 640, 480, -0.013f, count = 9), g)!!
         assertEquals(-0.013f, back.forwardDisplacementM, 0.001f)
+    }
+
+    /** One floor point [rangeM] ahead that seems to come nearer by [stepM]. */
+    private fun floorPoint(g: CameraGeometry, rangeM: Double, stepM: Double, heightM: Double = 0.0): FlowVector {
+        fun row(z: Double) = 240 + g.focalPxY(480) * ((g.heightM - heightM) / z).toFloat()
+        return FlowVector(prevX = 300f, prevY = row(rangeM), currX = 300f, currY = row(rangeM - stepM), confidence = 0.9f)
+    }
+
+    /** Recorded in an empty corridor: 43 points said 8 mm, 5 far ones 4 mm, and the speed was halved for a moment. */
+    @Test
+    fun aFewBadPointsFarAwayDoNotHalveTheSpeed() {
+        val g = CameraGeometry(heightM = 0.2f, mountPitchDeg = 0f, hfovDeg = 68f, vfovDeg = 53.69f, isCalibrated = true)
+        val floor = List(40) { floorPoint(g, 0.42 + it * 0.03, 0.008) }
+        val bad = listOf(1.05 to 0.0043, 1.25 to 0.0039, 1.43 to 0.0037, 1.6 to 0.0049, 1.13 to 0.0054, 1.7 to 0.0045).map { floorPoint(g, it.first, it.second) }
+        for (n in listOf(4, 5, 6)) assertEquals("$n bad points", 0.008f, step(floor + bad.take(n), g)!!.forwardDisplacementM, 0.0004f)
+    }
+
+    /** The top of a low flat thing also agrees from near to far, but floor is seen before it. */
+    @Test
+    fun aFlatThingWithFloorBeforeItIsNotTakenForTheFloor() {
+        val g = CameraGeometry(heightM = 0.2f, mountPitchDeg = 0f, hfovDeg = 68f, vfovDeg = 53.69f, isCalibrated = true)
+        val top = List(24) { floorPoint(g, 0.45 + it * 0.025, 0.013, heightM = 0.09) }
+        val before = List(8) { floorPoint(g, 0.42 + it * 0.01, 0.013) }
+        assertEquals(0.013f, step(top + before, g)!!.forwardDisplacementM, 0.001f)
+    }
+
+    private val low = CameraGeometry(heightM = 0.2f, mountPitchDeg = 0f, hfovDeg = 68f, vfovDeg = 53.69f, isCalibrated = true)
+
+    @Test
+    fun fourFarBadPointsBeforeALowPlatform_doNotHideNearFloor() {
+        val top = List(24) { floorPoint(low, 0.45 + it * 0.025, 0.013, heightM = 0.09) }
+        val before = List(8) { floorPoint(low, 0.42 + it * 0.01, 0.013) }
+        val bad = listOf(1.05 to 0.0043, 1.25 to 0.0039, 1.43 to 0.0037, 1.6 to 0.0049)
+            .map { floorPoint(low, it.first, it.second) }
+        val seen = step(top + before + bad, low)!!
+        assertEquals("near floor must still beat the platform", 0.013f, seen.forwardDisplacementM, 0.001f)
+    }
+
+    @Test
+    fun boxWithSmallTopNoiseAndNoNearFloor_isNotTakenForFloor() {
+        val box = boxFlow(low, distanceM = 0.6, stepM = 0.013, count = 16).mapIndexed { i, v ->
+            when (i) {
+                0 -> v.copy(currY = v.currY - 0.33f)
+                6 -> v.copy(currY = v.currY + 0.02f)
+                else -> v
+            }
+        }
+        val floor = List(5) { floorPoint(low, 0.90 + it * 0.15, 0.013) }
+        assertNull("five floor points are too few, must give up instead of believing the box", step(box + floor, low))
+    }
+
+    @Test
+    fun lowPlatformWithFloorOnlyBehind_isNotTakenForFloor() {
+        val platform = List(24) { floorPoint(low, 0.24 + it * 0.015, 0.013, heightM = 0.09) }
+        val behind = List(10) { floorPoint(low, 0.65 + it * 0.10, 0.013) }
+        val seen = step(platform + behind, low)!!
+        assertEquals("platform top must not pass as the floor", 0.013f, seen.forwardDisplacementM, 0.001f)
+    }
+
+    @Test
+    fun aFewBadPointsFarAwayWhileBackingUp_doNotHalveSpeed() {
+        val floor = List(40) { floorPoint(low, 0.42 + it * 0.03, -0.008) }
+        val bad = listOf(1.05 to -0.0043, 1.25 to -0.0039, 1.43 to -0.0037, 1.6 to -0.0049, 1.13 to -0.0054)
+            .map { floorPoint(low, it.first, it.second) }
+        assertEquals(-0.008f, step(floor + bad, low)!!.forwardDisplacementM, 0.0004f)
     }
 }
