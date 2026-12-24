@@ -83,19 +83,19 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `StepBridge.kt` (58): The way driven during short gaps in the measuring.
 - `TiltLearner.kt` (129): Finds out how far off the assumed tilt of the camera is, from the floor alone.
 - `VisualInertialLocalizer.kt` (167): Concrete visual-inertial localizer implementing [LocalizationProvider].
-- `VisualMotionEstimator.kt` (380): One frame-to-frame ground-plane odometry measurement.
+- `VisualMotionEstimator.kt` (404): One frame-to-frame ground-plane odometry measurement.
 **mapping**
 - `LocalMapModels.kt` (59): State of a single spatial grid cell in the local map.
-- `LocalSpatialMap.kt` (357): Bounded 2D spatial grid map with temporal decay and bounded keyframe storage.
-- `LocalSpatialMapper.kt` (250): Concrete local spatial mapper implementing [MappingEngine].
+- `LocalSpatialMap.kt` (378): Bounded 2D spatial grid map with temporal decay and bounded keyframe storage.
+- `LocalSpatialMapper.kt` (251): Concrete local spatial mapper implementing [MappingEngine].
 - `MapCoordinateTransformer.kt` (98): 2D rigid-body coordinate transformer that converts egocentric polar sector observations and body-frame positions into persistent local map coordinates.
 - `MappingEngine.kt` (18): 2D Local Costmap & Occupancy Grid mapping boundary interface.
-- `ObstacleMemory.kt` (277): A point that stands above the floor, as measured from the camera:
+- `ObstacleMemory.kt` (340): A point that stands above the floor, as measured from the camera:
 - `PlaceView.kt` (85): A small grey picture of what the camera sees from one place, to recognise the place again.
 - `RoomMemory.kt` (111): What stood around a place where the rover once started.
 - `ThingMemory.kt` (77): Remembers recognised things (a chair, a bag) where they were seen, also when they are out of view.
 **nav**
-- `AutonomousNavigator.kt` (959): Master Autonomous Navigation Orchestrator.
+- `AutonomousNavigator.kt` (1020): Master Autonomous Navigation Orchestrator.
 - `FollowMe.kt` (114): Keeps the goal of the navigator [GAP_M] behind one person.
 **nav/arbiter**
 - `CommandArbiter.kt` (177): Strict priority tiers for vehicle control commands.
@@ -103,14 +103,14 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `LocalObstacleAvoidance.kt` (102): Tactical avoidance action produced by the local obstacle avoidance assessor.
 **nav/control**
 - `BackingOff.kt` (163): Wants the rover to turn on the spot where a corner would come too near to a thing, then it first goes back a few centimetres, slowly and straight, over floor it has se...
-- `BlindStarts.kt` (56): A standing camera measures no distance, so the first centimetres are driven on an allowance.
+- `BlindStarts.kt` (82): A standing camera measures no distance, so the first centimetres are driven on an allowance.
 - `DifferentialDriveController.kt` (232): Deterministic differential drive kinematic controller.
 - `LookAround.kt` (426): The camera sees only ahead.
 - `MotionIntent.kt` (56): Directional category of rover locomotion.
 - `MotorStartLearner.kt` (110): Finds the duty from which the motors really start, so that nobody has to try values by hand.
 - `RefusedWays.kt` (70): The safety gate may refuse to drive the way the navigator wants.
 - `TurnSteps.kt` (208): Turns on the spot in short timed steps, pausing until the heading settles.
-- `WayChooser.kt` (288): Chooses the direction of the next decimetres, like a dynamic window planner:
+- `WayChooser.kt` (296): Chooses the direction of the next decimetres, like a dynamic window planner:
 **nav/model**
 - `LocalGoal.kt` (85): Local 2D navigation goal defined in the rover's local spatial frame (meters).
 - `NavigationWorldModel.kt` (70): Aggregated navigation world model capturing spatial, perceptual, and kinematic state.
@@ -118,19 +118,19 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `WorldObject.kt` (78): Metric certainty classification for monocular distance estimates.
 **nav/planner**
 - `AStarGridPlanner.kt` (634): 2D spatial waypoint along a planned route.
-- `FarWay.kt` (80): Leads to a far goal over the places driven before.
+- `FarWay.kt` (118): Leads to a far goal over the places driven before.
 - `PathValidator.kt` (88): Result of validating an active planned path against real-time spatial map evidence.
 - `WayBack.kt` (215): Steering target along a route, with progress index and distance off route in metres.
 **nav/safety**
-- `BodyRoom.kt` (118): Whether the outline of the rover, a rectangle, has room for a motion among everything it remembers.
+- `BodyRoom.kt` (144): Whether the outline of the rover, a rectangle, has room for a motion among everything it remembers.
 - `HoldStill.kt` (80): Between driving and the E-stop:
 - `LosingSight.kt` (105): Notices that the camera is about to see nothing any more, while it still sees:
-- `NavigationSafetyGate.kt` (411): Operator text for why nothing moves, or null while motion is allowed.
+- `NavigationSafetyGate.kt` (420): Operator text for why nothing moves, or null while motion is allowed.
 - `RoverSafetyInputs.kt` (51): What the safety chain (SafetyController, CommandArbiter, NavigationSafetyGate) looks at.
 **nav/state**
 - `AutonomousNavigationStateMachine.kt` (93): Deterministic operational states of the autonomous navigation architecture.
 **nav/transport**
-- `RoverCommandSender.kt` (291): Validating transport sender managing command sequencing, timestamping, rate limiting, and keepalive heartbeats for the ESP32 rover chassis.
+- `RoverCommandSender.kt` (304): Validating transport sender managing command sequencing, timestamping, rate limiting, and keepalive heartbeats for the ESP32 rover chassis.
 **net**
 - `BackendClient.kt` (130): HTTP half of the backend contract.
 - `BackendRadarClient.kt` (196): BackendRadarClient
@@ -249,7 +249,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `FloorShake.kt` (134): What the gyro leaves over when the phone rocks:
 - `FlowValidator.kt` (77): Validates optical flow vectors and rejects outliers, extreme jumps, and noise.
 - `FoeEstimator.kt` (20): Focus of Expansion horizontal coordinate in normalized [0, 1] frame space.
-- `GeometricVisionPipeline.kt` (969): Production-ready lightweight Camera + IMU Visual-Inertial Geometric Vision Pipeline.
+- `GeometricVisionPipeline.kt` (975): Production-ready lightweight Camera + IMU Visual-Inertial Geometric Vision Pipeline.
 - `ImuRotationCompensator.kt` (134): Disentangles camera ego-rotation from scene translation in sparse optical flow.
 - `LegFinder.kt` (803): One upright thin leg seen in a camera picture.
 - `LocalVisualOccupancyGrid.kt` (162): Geometric state of a local visual occupancy cell.
@@ -277,7 +277,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `floor_match.rs` (2603): Floor texture matching for drift correction on a small robot with a forward-looking phone camera.
 - `jni.rs` (204): The functions Kotlin calls for the vision (`NativeVision`), and the way to Java's arrays.
 - `lib.rs` (19): The computing of the rover's brain:
-- `locate.rs` (339): Where the rover is:
+- `locate.rs` (362): Where the rover is:
 - `map.rs` (271): Puts one picture into the map, see `LocalSpatialMapper.updateFromVision` and `ObstacleMemory.floorSeen`.
 - `math.rs` (119): Numbers the way Java makes them, so that Rust and Kotlin agree to the last bit.
 - `picture.rs` (246): Corners, grain and small pictures.
@@ -303,7 +303,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 
 **public**
 - `app.js` (586): 
-- `eye.js` (319): How far the floor at the lower edge of the picture moves when the camera moves one metre.
+- `eye.js` (322): How far the floor at the lower edge of the picture moves when the camera moves one metre.
 - `index.html` (230): 
 - `scene.js` (1247): 
 - `textures.js` (871): Generates ONE non-repeating procedural stone/tile floor texture for the whole room (up to 2048 px).

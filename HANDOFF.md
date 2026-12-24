@@ -12,7 +12,7 @@
 ## 1. Abhi kahan hain
 
 - **Robot abhi nahi hai, sirf phone** (Redmi Note 7 Pro, USB). Sab simulator mein, BO motor wala chhota robot maan kar (user, 2026-12-22).
-- **Sabse nayi APK:** `releases/andropi-sim-17/AndroPi-debug.apk` (local, GitHub release nahi). Purani APK asli robot par mat chalao.
+- **Sabse nayi APK:** `releases/andropi-sim-17/AndroPi-debug.apk` (local, GitHub release nahi). Subah ke 10 sudhaar is mein **nahi** hain: naya APK banana aur Redmi par jaanchna baaki. Purani APK asli robot par mat chalao.
 - **Firmware 1.2 abhi compile/flash nahi hua** (user Arduino IDE se karega). Physical gate ek bhi pass nahi.
 
 | Hissa | Haalat |
@@ -20,7 +20,7 @@
 | Khula raasta, ek dabba (sirf camera) | ✅ simulator + Redmi |
 | 11 kamre (sirf camera) | ✅ 20/20 simulator; jagah kabhi sirf 4 cm |
 | Cheez ke bagal mein mudna | ✅ simulator |
-| BO motor | ⚠️ 11 kamre: 10/11, 0 takkar; `pillars` mein goal ke paas atakta hai |
+| BO motor | ⚠️ 11 kamre: 9–11/11, 0 takkar; `chairs`, `clutter` mein kabhi atakta hai |
 | Band jagah (`pocket`) | ✅ 4/4 simulator, Redmi 27 s |
 | Patle paaye (4 cm) | ⚠️ `chairs` 0/6 takkar; `twoboxes`, `pocket` mein kabhi 1–3 mm chhuna |
 | Bada ghar (10 × 8 m, naksha 20 × 20 m) | ✅ simulator: 48 m, 20/20 stop |
@@ -37,10 +37,10 @@
 ## 2. Agla kaam (user ne manzoor kiya, 2026-12-23)
 
 1. ~~Mudne se pehle jagah banana~~ ✅ Ho gaya: [`test-results/`](test-results/2026-12-23-back-off-before-turning.md).
-2. ~~360° jaayza~~ ✅, ~~"Goal blocked"~~ ✅ [`test-results/`](test-results/2026-12-23-goal-blocked.md). **Baaki:** BO motor `pocket` mein kabhi ek jagah mudta rehta hai.
+2. ~~360° jaayza~~ ✅, ~~"Goal blocked"~~ ✅ [`test-results/`](test-results/2026-12-23-goal-blocked.md). Tang jagah mein atakna ✅ [`test-results/`](test-results/2026-12-24-stuck-in-tight-places.md).
 3. **ARCore tulna haath mein phone lekar** (user ke saath, 5 minute). ARCore behtar nikle tabhi Auto.
-4. **Tang jagah mein aage-peeche** (doorway, `pocket`, BO motor ke saath `pillars`): kabhi 20 s se zyada lagta hai. Cheezon se doori badhana (abhi kabhi 3–8 cm). Dabbe/deewar ka door wala kinara camera ko nahi dikhta, wahin halka chhuna hota hai; kinare ki pehchan ek baar aazmayi, kaam ki nahi thi. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
-5. **Baaki dimaag Rust mein: ROKA GAYA** (user, 2026-12-23). Kharcha zyada, fayda kam (faisla-engine app CPU ka 1.9 %). User ke kahe bina shuru mat karo. Adhoora kaam local branches `worktree-agent-aef3041b9d6f06ffe` aur `worktree-agent-af252df8df9f3a7ce` mein, push nahi. "Gaadi ka prakaar" alag rakhna hai.
+4. **Tang jagah mein doori aur waqt:** BO motor se `chairs`/`clutter` kabhi 80 s mein bhi nahi pahunchta (jad nahi dhoondhi). BO motor ke saath cheezon se kabhi 1–4 cm hi bachta hai aur `pillars` mein 33–61 s lagte hain. Doori badhana. Dabbe/deewar ka door wala kinara camera ko nahi dikhta, wahin halka chhuna hota hai; kinare ki pehchan ek baar aazmayi, kaam ki nahi thi. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
+5. **Baaki dimaag Rust mein: CHAL RAHA HAI** (user, 2026-12-24: "naapne ki zaroorat nahi, Rust mein karo"): farsh/cheez alag karna, cheezon ki yaad, faisla-engine, safety gate + E-STOP. Kotlin fallback rahega; gate mein dono ka jawab nikalta hai aur zyada sakht wala maana jaata hai. "Gaadi ka prakaar" alag rakhna hai.
 6. Screen Kotlin mein hi. Poori Rust screen baad mein alag se aazma sakte hain.
 
 Aage ka sapna: zyada sensor, 4 pahiye, steering, self-driving jaisa system.
@@ -88,6 +88,15 @@ Logs: F7 ke baad app se export karke agent ko do.
 ---
 
 ## 6. Pichhla session
+
+### 2026-12-24 (subah) — Claude Code + 2 agent + Helium
+- **Tang jagah mein atakna theek:** 10 jad mili, har ek ka apna commit. Number, tareeka aur kya baaki: [`stuck-in-tight-places`](test-results/2026-12-24-stuck-in-tight-places.md).
+- App tests 860, Rust 15, 0 fail.
+- Simulator ka Chrome GTX 1650 par: `--force_high_performance_gpu`. Do simulator saath mat chalao, CPU 100 % aur tasveerein atakti hain.
+- User ne simulation band karwaya (PC par kaam tha). Dobara tabhi jab user bole.
+- **Rust ke teen hisse** agent alag worktree mein likh rahe hain; compile, Kotlin se milaan aur merge baaki.
+- Dekhne ke liye `http://127.0.0.1:8090/?watch`: ye page robot ko tasveer nahi bhejta.
+- Physical: kuch nahi. **Next:** naya APK + Redmi, Rust ke hisse milana, `pocket` aur bada ghar ek baar, phir user ke saath ARCore tulna.
 
 ### 2026-12-24 (raat) — Claude Code + Helium (Antigravity)
 - **User ki raat wali list:** ghar jitna naksha, jaani jagah ki pehchan, loop closure (dono Rust), bada ghar simulator mein, ARCore Off/On, seekhna: mudne ka kadam aur gyro. Sab `main` par.

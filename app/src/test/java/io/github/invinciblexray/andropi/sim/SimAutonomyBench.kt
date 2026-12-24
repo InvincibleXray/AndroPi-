@@ -447,7 +447,27 @@ class SimAutonomyBench {
                     }
                 }
             }
+            // ANDROPI_SIM_REPLAY_TRUE=1: of the places near the rover it keeps clear of, how many centimetres each is from anything real.
+            val off = ArrayList<Double>()
+            if (System.getenv("ANDROPI_SIM_REPLAY_TRUE") == "1") {
+                val all = Json.parseToJsonElement(File("$file.world.json").readText()).jsonObject["obstacles"]!!.jsonArray.map { it.jsonObject }
+                r.onTick = { t, localizer, mapper ->
+                    val p = localizer.localPoseFlow.value
+                    val turn = Math.toRadians((t.yawDeg - p.yawDeg).toDouble())
+                    for ((x, y) in mapper.spatialMap.hiddenPoints) {
+                        val dx = (x - p.xM).toDouble(); val dy = (y - p.yM).toDouble()
+                        if (hypot(dx, dy) > 0.30) continue
+                        val wx = t.x + dx * cos(turn) - dy * sin(turn); val wy = t.y + dx * sin(turn) + dy * cos(turn)
+                        off.add(all.minOf { o ->
+                            fun n(k: String) = o[k]?.jsonPrimitive?.double ?: 0.0
+                            if ("r" in o) hypot(wx - n("x"), wy - n("y")) - n("r")
+                            else { val ax = abs(wx - n("x")) - n("w") / 2; val ay = abs(wy - n("y")) - n("d") / 2; hypot(maxOf(ax, 0.0), maxOf(ay, 0.0)) }
+                        })
+                    }
+                }
+            }
             file.inputStream().buffered().use { r.run(it) }
+            if (off.isNotEmpty()) println("  HIDDEN near ${off.size}: within 3 cm of something real ${off.count { it <= 0.03 }}, 3-10 cm ${off.count { it > 0.03 && it <= 0.10 }}, further off ${off.count { it > 0.10 }}")
             // Every number of every picture, to compare two versions exactly.
             System.getenv("ANDROPI_SIM_REPLAY_DUMP")?.let { dump -> File("$dump.${file.name}.txt").writeText(r.rows.joinToString("\n") { it.pc.toString() }) }
             val first = r.ticks.firstOrNull() ?: continue
