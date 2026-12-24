@@ -126,19 +126,23 @@ class BackingOff {
         val pose = world.pose
         val sinceTickMs = lastTickMs?.let { nowMs - it }?.takeIf { it in 0..MAX_TICK_MS } ?: 0L
         lastTickMs = nowMs
+        val wasPassing = doing == Doing.NOTHING
         val wasGoingBack = doing == Doing.GOING_BACK
         val wasGoingOn = doing == Doing.GOING_ON
         doing = Doing.NOTHING
         way?.let { w ->
+            var isDrivenOn = false
             if (wasGoingBack) w.commandedMs += sinceTickMs
             val back = w.backM(pose)
             w.furthestM = maxOf(w.furthestM, back)
             val turned = abs(Math.IEEEremainder((pose.yawDeg - w.yawDeg).toDouble(), 360.0))
             w.ahead?.let { a ->
                 if (wasGoingOn) a.commandedMs += sinceTickMs
-                a.furthestM = maxOf(a.furthestM, a.fromBackM - back)
+                // What it drives by the usual commands is not part of this. Left counted, a later tight place found it all spent.
+                if (!wasPassing) a.furthestM = maxOf(a.furthestM, a.fromBackM - back)
+                isDrivenOn = a.fromBackM - back - a.furthestM >= DRIVEN_AWAY_M
             }
-            if (turned >= TURNED_DEG || (w.ahead == null && w.furthestM - back >= DRIVEN_ON_M)) way = null
+            if (turned >= TURNED_DEG || isDrivenOn || (w.ahead == null && w.furthestM - back >= DRIVEN_ON_M)) way = null
         }
 
         val isSpotTurn = wanted.linearVelocityMps == 0f && wanted.angularVelocityRadS != 0f
@@ -212,6 +216,8 @@ class BackingOff {
         private const val MAX_TICK_MS = 500L
         private const val TURNED_DEG = 15.0
         private const val DRIVEN_ON_M = 0.05f
+        /** More than it rolls on by itself after a stop. */
+        private const val DRIVEN_AWAY_M = 0.10f
         private const val SPARE_M = 0.01f
         private const val SAME_PLACE_M = 0.25f
         private const val MAX_STARTS = 4

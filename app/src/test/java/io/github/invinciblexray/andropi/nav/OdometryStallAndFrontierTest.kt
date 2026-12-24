@@ -298,8 +298,27 @@ class OdometryStallAndFrontierTest {
             navigator.setGoal(goal, world(base, x), nowMs = base)
             map.cells[19][12].state = MapCellState.OCCUPIED
             for (k in 0..5) navigator.tickAt(base + k * 100L, x)
+            assertFalse("one wrong picture is no arrival", navigator.stateMachine.currentState == NavigationState.GOAL_REACHED)
+            for (k in 6..15) navigator.tickAt(base + k * 100L, x)
             assertEquals("$offM m outside", isThere, navigator.stateMachine.currentState == NavigationState.GOAL_REACHED)
         }
+    }
+
+    /** Recorded: "obstacles close every way" for 27 s, and it never looked again. */
+    @Test
+    fun everyWayClosedInTheMap_looksAroundForItself_andNeverDrives() = runBlocking {
+        markFree(0..23, 0..23)
+        val base = System.currentTimeMillis()
+        val navigator = AutonomousNavigator(commandSender = sender)
+        for (y in 0..23) map.cells[16][y].state = MapCellState.OCCUPIED
+        navigator.setGoal(LocalGoal(targetX = 1.75f, targetY = 0.0f), world(base))
+        var turnedAtMs: Long? = null
+        for (k in 0..100) {
+            val c = navigator.tickAt(base + k * 100L).command
+            assertEquals(0f, c.linearVelocityMps, 0f)
+            if (c.angularVelocityRadS != 0f && turnedAtMs == null) turnedAtMs = k * 100L
+        }
+        assertTrue("turned after $turnedAtMs ms", turnedAtMs != null && turnedAtMs!! >= AutonomousNavigator.SHUT_IN_MS)
     }
 
     /** Recorded: 5 cm outside the tolerance the rover turned about for 40 s. */

@@ -186,6 +186,26 @@ class BodyRoomTest {
         assertEquals("a thing ahead", 0f, BackingOff().check(auto(0f, 0.6f), w(0f, now, Pair(0.17f, 0f)), now).linearVelocityMps)
     }
 
+    /** What was driven by the usual commands since does not count: at the next tight place it may go on again. */
+    @Test
+    fun afterDrivingOn_theNextTightPlaceHasItsOwnLimit_butRollingOnGivesNoNewOne() {
+        fun w(x: Float, t: Long) = world(Pair(x + beside.first, beside.second), x = x, atMs = t).apply {
+            for (cell in spatialMap.cells.flatten()) if (cell.mapXM < x - 0.08f) cell.state = MapCellState.UNCERTAIN
+        }
+        for ((drivenM, mayGoOn) in listOf(0.05f to false, 0.15f to true)) {
+            val backing = BackingOff()
+            var x = 0f
+            var t = now
+            // The same thing beside it all along: goes on until the limit.
+            while (t < now + 6_000) { t += 100; x += backing.check(auto(0f, 0.6f), w(x, t), t).linearVelocityMps * 0.1f }
+            assertTrue("went on $x m", x in 0.2f..BackingOff.MAX_ON_M + 0.02f)
+            val from = x
+            while (x < from + drivenM) { t += 100; x += backing.check(auto(0.1f, 0f), w(x, t), t).linearVelocityMps * 0.1f }
+            t += 1_000
+            assertEquals("driven $drivenM m", mayGoOn, backing.check(auto(0f, 0.6f), w(x, t), t).linearVelocityMps > 0f)
+        }
+    }
+
     /** The foot of a slanted wall ahead of the corner stops the turn. It must not send the rover on towards that wall, or back into one. */
     @Test
     fun theFootOfAWall_stopsTheTurn_andIsNotDrivenAt() {

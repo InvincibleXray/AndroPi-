@@ -154,6 +154,8 @@ class AutonomousNavigator(
         backingOff.reset()
         noRoomClosedMs = null
         isGoingToLook = false
+        leavingFor = null
+        lookedInVainMs = null
         look.reset()
         wayOpenMs = 0L
         steer.reset()
@@ -244,6 +246,7 @@ class AutonomousNavigator(
             farWay.blocked(goal, nowMs)
             return PlanOutcome(null, NEXT_PLACE_BLOCKED)
         }
+        if (towards.path != null) wayAround(worldModel, goal, nowMs)?.let { return PlanOutcome(it, null) }
         // On the way to a new place, what lies beside the old one is no way on.
         val isBack = isGoingToLook && !look.isGivenUp && towards.path?.takeIf { it.isPartial }?.waypoints?.lastOrNull()?.let { end ->
             look.lookedFrom().any { hypot(it.first - end.xM, it.second - end.yM) < AStarGridPlanner.NEW_PLACE_M }
@@ -264,6 +267,37 @@ class AutonomousNavigator(
         map.deadEnds = emptyList()
         // Standing with no way at all, it need not search ten times a second.
         return planTowards(worldModel, goal).also { if (it.path == null) noWay = Triple(goal, nowMs, it) }
+    }
+
+    /** The goal for which it leaves a place where the way in the map is closed in truth, and since when. */
+    private var leavingFor: Pair<LocalGoal, Long>? = null
+    private var lookedInVainMs: Long? = null
+
+    /**
+     * The map knows a way to the goal, but here it is closed, and looking all the way round did not open it: that way
+     * would hold the rover for good. Then to another place, over floor seen free as always, if a look found the way
+     * there open. Null: nothing like that.
+     */
+    private fun wayAround(worldModel: NavigationWorldModel, goal: LocalGoal, nowMs: Long): PlannedPath? {
+        val pose = worldModel.pose
+        val since = if (look.isDoneAt(pose, goal)) lookedInVainMs?.takeIf { it <= nowMs } ?: nowMs else null
+        lookedInVainMs = since
+        val isLeaving = leavingFor?.let { (to, sinceMs) ->
+            to === goal && nowMs - sinceMs in 0..LEAVING_MS && look.lookedFrom().any { hypot(it.first - pose.xM, it.second - pose.yM) < AStarGridPlanner.NEW_PLACE_M }
+        } == true
+        if (!isLeaving) leavingFor = null
+        if (look.isGivenUp || !isLeaving && (since == null || nowMs - since < IN_VAIN_MS)) return null
+        val lastEnd = _activePath.value?.takeIf { it.isPartial }?.waypoints?.lastOrNull()
+        val other = (planner.planToNewPlace(worldModel, goal, look.lookedFrom(), lastEnd) as? PlanningResult.Success)?.path
+        if (other != null && isLeaving) return other
+        if (other == null || !look.sawOpen(bearingOf(other, pose), pose)) {
+            // Not ten times a second.
+            lookedInVainMs = nowMs
+            return null
+        }
+        ways.reopen()
+        leavingFor = goal to nowMs
+        return other
     }
 
     private var noWay: Triple<LocalGoal, Long, PlanOutcome>? = null
@@ -316,9 +350,25 @@ class AutonomousNavigator(
 
     /** Since when the rover is just outside the tolerance of its goal. */
     private var almostThereMs: Long? = null
+    private var almostThereTickMs: Long? = null
 
-    /** Just outside the tolerance and still not in after [ALMOST_THERE_MS]: turning about there would go on without end. */
-    private fun isAsNearAsItGets(distanceM: Float, goal: LocalGoal, nowMs: Long): Boolean {
+    /** Since when the planner says the same again and again that nothing leads to the goal: from when on, and the last time. */
+    private var blockedMs: Pair<Long, Long>? = null
+
+    private fun blockedForMs(nowMs: Long): Long {
+        val since = blockedMs?.takeIf { nowMs - it.second in 0..TICK_GAP_MS }?.first ?: nowMs
+        blockedMs = since to nowMs
+        return nowMs - since
+    }
+
+    /**
+     * Just outside the tolerance and still not in after [ALMOST_THERE_MS]: turning about there would go on without end.
+     * Time in which it was held or could not see does not count: then it did not try.
+     */
+    private fun isAsNearAsItGets(distanceM: Float, goal: LocalGoal, isHeld: Boolean, nowMs: Long): Boolean {
+        val gapMs = nowMs - (almostThereTickMs ?: nowMs)
+        almostThereTickMs = nowMs
+        if (isHeld || gapMs !in 0..TICK_GAP_MS) almostThereMs = almostThereMs?.plus(gapMs)
         if (distanceM > goal.positionToleranceM + ALMOST_THERE_M) {
             almostThereMs = null
             return false
@@ -640,7 +690,7 @@ class AutonomousNavigator(
             val distToGoal = hypot(currentGoal.targetX - worldModel.pose.xM, currentGoal.targetY - worldModel.pose.yM)
 
             // Check if arrived at goal
-            if (currentGoal === finalGoal && (distToGoal <= currentGoal.positionToleranceM || isAsNearAsItGets(distToGoal, currentGoal, nowMs))) {
+            if (currentGoal === finalGoal && (distToGoal <= currentGoal.positionToleranceM || isAsNearAsItGets(distToGoal, currentGoal, safetyState.holdStill, nowMs))) {
                 autonomousProposed = arrive(distToGoal, nowMs)
             } else if (isOdometryStalled(worldModel, nowMs)) {
                 // N1: forward motion has been commanded for > STALL_WINDOW_MS but the pose did
@@ -672,16 +722,20 @@ class AutonomousNavigator(
                     if (outcome.path == null) waitingReason = outcome.reason
                 }
 
+                val isBlocked = _activePath.value == null && (waitingReason == GOAL_BLOCKED || waitingReason == WAY_BLOCKED)
+                val blockedForMs = if (isBlocked) blockedForMs(nowMs) else 0L
                 if (_activePath.value == null && waitingReason == GOAL_BLOCKED && currentGoal === finalGoal &&
-                    distToGoal <= currentGoal.positionToleranceM + BLOCKED_GOAL_NEAR_M
+                    distToGoal <= currentGoal.positionToleranceM + BLOCKED_GOAL_NEAR_M && blockedForMs >= BLOCKED_SURE_MS
                 ) {
-                    // Something stands beside the goal and it is almost there: nearer it will not get.
+                    // Something stands beside the goal and it is almost there: nearer it will not get. One wrong point is no such thing.
                     autonomousProposed = arrive(distToGoal, nowMs)
                 } else if (_activePath.value == null) {
                     // Hold STOP; the goal stays active so the next tick re-plans as the map grows.
                     val reason = waitingReason ?: "No path available"
                     val isWaiting = reason.startsWith(WAITING_FOR_PERCEPTION)
-                    val turn = if (isWaiting) lookAround(worldModel, currentGoal, nowMs) else null
+                    // One misplaced point can close every way in the map, and standing there nothing would ever correct it.
+                    val isShutIn = reason == WAY_BLOCKED && blockedForMs >= SHUT_IN_MS
+                    val turn = if (isWaiting || isShutIn) lookAround(worldModel, currentGoal, nowMs) else null
                     stateMachine.transition(
                         NavigationState.STOPPING,
                         when {
@@ -969,6 +1023,15 @@ class AutonomousNavigator(
         const val BLOCKED_GOAL_NEAR_M = 0.15f
         const val ALMOST_THERE_M = 0.10f
         const val ALMOST_THERE_MS = 12_000L
+        /** So long the map has to say it before "something stands beside the goal" counts as having arrived. */
+        const val BLOCKED_SURE_MS = 1_000L
+        /** So long no way at all in the map before it looks around for itself. */
+        const val SHUT_IN_MS = 3_000L
+        /** After looking all the way round in vain, before it tries another place. */
+        private const val IN_VAIN_MS = 2_000L
+        private const val LEAVING_MS = 15_000L
+        /** A longer pause between two ticks was no driving. */
+        private const val TICK_GAP_MS = 500L
         const val WAY_BLOCKED = "Goal blocked: obstacles close every way to it. Choose another goal"
         const val NEXT_PLACE_BLOCKED = "Something stands on the way driven before: taking another place on it"
         const val SEEN_NO_WAY = "$WAITING_FOR_PERCEPTION: looked around and saw no free way to the goal. Choose another goal"

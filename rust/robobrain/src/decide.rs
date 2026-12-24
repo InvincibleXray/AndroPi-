@@ -63,6 +63,8 @@ const PATIENCE_MS: i64 = 1_000;
 const MAX_TICK_MS: i64 = 500;
 const TURNED_DEG: f64 = 15.0;
 const DRIVEN_ON_M: f32 = 0.05;
+/// More than it rolls on by itself after a stop.
+const DRIVEN_AWAY_M: f32 = 0.10;
 const SPARE_M: f32 = 0.01;
 const SAME_START_M: f32 = 0.25;
 const MAX_BACK_STARTS: usize = 4;
@@ -112,6 +114,7 @@ impl BackingOff {
     fn check(&mut self, v: f32, w: f32, yaw_deg: f32, now: i64, world: &World) -> Option<i32> {
         let since_tick = self.last_tick_ms.map(|t| now - t).filter(|d| (0..=MAX_TICK_MS).contains(d)).unwrap_or(0);
         self.last_tick_ms = Some(now);
+        let was_passing = self.doing == NOTHING;
         let was_going_back = self.doing == GOING_BACK;
         let was_going_on = self.doing == GOING_ON;
         self.doing = NOTHING;
@@ -122,13 +125,18 @@ impl BackingOff {
             }
             let back = way.back_m(world.x, world.y);
             way.furthest_m = way.furthest_m.max(back);
+            let mut is_driven_on = false;
             if let Some(a) = way.ahead.as_mut() {
                 if was_going_on {
                     a.commanded_ms += since_tick;
                 }
-                a.furthest_m = a.furthest_m.max(a.from_back_m - back);
+                // What it drives by the usual commands is not part of this.
+                if !was_passing {
+                    a.furthest_m = a.furthest_m.max(a.from_back_m - back);
+                }
+                is_driven_on = a.from_back_m - back - a.furthest_m >= DRIVEN_AWAY_M;
             }
-            is_over = degrees_apart(yaw_deg, way.yaw_deg) >= TURNED_DEG || (way.ahead.is_none() && way.furthest_m - back >= DRIVEN_ON_M);
+            is_over = degrees_apart(yaw_deg, way.yaw_deg) >= TURNED_DEG || is_driven_on || (way.ahead.is_none() && way.furthest_m - back >= DRIVEN_ON_M);
         }
         if is_over {
             self.way = None;
