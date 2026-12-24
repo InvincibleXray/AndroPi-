@@ -737,7 +737,8 @@ class GeometricVisionPipeline(
             val stands = placeM < FLOOR_TOLERANCE * floorM && movePx >= minMovePx && (!grainy || overFloorPx >= minMovePx) &&
                 placeM <= ObstacleMemory.MAX_RANGE_M && topM in MIN_OBSTACLE_HEIGHT_M..MAX_OBSTACLE_HEIGHT_M
             // The rover drove on during the two pictures.
-            if (stands) obstacles.add(ObstaclePoint((placeM - stepM).toFloat(), (-(v.prevX - width / 2f) / fx * placeM).toFloat()))
+            // Too little to remember a place by, but no floor either.
+            if (stands && movePx >= PLACE_MOVE_PX) obstacles.add(ObstaclePoint((placeM - stepM).toFloat(), (-(v.prevX - width / 2f) / fx * placeM).toFloat()))
             if (!looksDown) return@filter true
             // A move of less than half a pixel is too small to tell the floor from a box.
             if (!isAbove && !stands && rangeM <= floorM / FLOOR_TOLERANCE && rDot >= minMovePx) {
@@ -800,6 +801,11 @@ class GeometricVisionPipeline(
         const val ROCKING_RAD = 0.0017
         const val ROCKING_HOLD_NS = 500_000_000L
         const val CLEAR_MOVE_PX = 0.5f
+        /**
+         * To remember where something stands. Of the points that moved less, nearly half stood somewhere else (55 drives:
+         * 1835 right, 1491 wrong; above it 38112 right, 2642 wrong): a wall 3 m away closed a goal 0.7 m ahead.
+         */
+        const val PLACE_MOVE_PX = 1.0f
         /** Below this the free space estimator calls a direction unknown. */
         const val MIN_KNOWN_CONFIDENCE = 0.15f
         const val KNOWN_NEARER_M = 0.10f
