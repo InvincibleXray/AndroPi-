@@ -693,7 +693,7 @@ class AutonomousNavigator(
                     // Tactical Avoidance & Corridor Assessment
                     // Starting and turning take the camera its measure of speed for a moment. What it saw
                     // free just before is still there.
-                    val isUsedUp = blindStarts.isUsedUp(worldModel.pose) && worldModel.isStandingAllowance
+                    val isUsedUp = worldModel.isStandingAllowance && blindStarts.isUsedUp(worldModel.pose, BodyRoom.isAheadFree(worldModel), nowMs)
                     val isOpen = worldModel.recommendedCorridor != RecommendedCorridor.NONE_AVAILABLE && !isUsedUp
                     val isRefused = refusedWays.isClosed(worldModel.pose, nowMs)
                     if (isOpen) wayOpenMs = nowMs
@@ -775,7 +775,7 @@ class AutonomousNavigator(
                     } else null
                     blindStarts.note(
                         worldModel.pose, drivesForward = drive != null && drive.linearVelocityMps > 0f, isAllowance = worldModel.isStandingAllowance,
-                        isMeasuredFree = isOpen && !worldModel.isStandingAllowance,
+                        isMeasuredFree = isOpen && !worldModel.isStandingAllowance, nowMs = nowMs,
                     )
                     if (drive != null) {
                         if (!wayAheadClosed) look.interrupt()
