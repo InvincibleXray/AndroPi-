@@ -33,6 +33,7 @@ import io.github.invinciblexray.andropi.nav.safety.SafetyGateVerdict
 import io.github.invinciblexray.andropi.nav.state.AutonomousNavigationStateMachine
 import io.github.invinciblexray.andropi.nav.state.NavigationState
 import io.github.invinciblexray.andropi.nav.transport.RoverCommandSender
+import io.github.invinciblexray.andropi.rust.NativeDecide
 import io.github.invinciblexray.andropi.vision.GeometryTrustLevel
 import io.github.invinciblexray.andropi.vision.RecommendedCorridor
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -458,7 +459,7 @@ class AutonomousNavigator(
     }
 
     /** Operator's Clear. Without an active E-stop it does nothing, so it cannot release a later one. */
-    fun clearEmergencyStop() {
+    fun clearEmergencyStop() = synchronized(stopLock) {
         pendingClearEstop = manualEmergencyStop || stateMachine.currentState == NavigationState.ESTOP
     }
 
@@ -554,8 +555,11 @@ class AutonomousNavigator(
             worldModel.geometryTrust != GeometryTrustLevel.UNTRUSTED
 
         // After a short trouble everything below goes by "hold still" until the rover knows its surroundings again.
+        val evaluated = safetyState
         @Suppress("NAME_SHADOWING")
-        val safetyState = hold.next(safetyState, recoveryPrerequisitesVerified, worldModel.timestampMs, nowMs)
+        val safetyState = NativeDecide.unless(manualEmergencyStop || !isTransportConnected) {
+            hold.next(evaluated, recoveryPrerequisitesVerified, worldModel.timestampMs, nowMs)
+        }
         val heldMs = hold.lastsMs(nowMs)
         if (heldMs != null && heldMs >= HOLD_KEEPS_BUTTON_MS && manualSlot?.expiresAtMs != null) {
             // Nobody expects a button to work again after so long: it has to be pressed anew. A command that does
@@ -577,13 +581,13 @@ class AutonomousNavigator(
             !safetyState.holdStill && worldModel.isLocalizationValid && !worldModel.isStale(nowMs)
 
         if (stateMachine.currentState == NavigationState.ESTOP) {
-            val explicitClearRequired = manualEmergencyStop
-            if (recoveryPrerequisitesVerified && (!explicitClearRequired || pendingClearEstop)) {
+            // All three at one moment: a STOP pressed between them would pass for the old one and be cleared with it.
+            val (stopsBefore, explicitClearRequired, isClearAsked) = synchronized(stopLock) { Triple(stops.get(), manualEmergencyStop, pendingClearEstop) }
+            if (recoveryPrerequisitesVerified && (!explicitClearRequired || isClearAsked)) {
                 // Never release either software or firmware E-stop until fresh, connected
                 // telemetry and navigation prerequisites establish that the cause cleared.
                 // Nothing to release on the rover when neither the operator nor the app latched it.
                 val roverNeedsClear = explicitClearRequired || latchedByApp
-                val stopsBefore = stops.get()
                 if (!roverNeedsClear || commandSender.sendClearEstop(nowMs)) synchronized(stopLock) {
                     // The operator may have pressed STOP again while that was sent: then the stop stays, and is sent again below.
                     if (stops.get() == stopsBefore) {

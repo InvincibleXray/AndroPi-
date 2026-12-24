@@ -21,11 +21,13 @@ class RefusedWays {
     private var sinceMs: Long? = null
     private var sinceYawDeg = 0f
 
+    @Synchronized
     fun reset() {
         closed.clear()
         sinceMs = null
     }
 
+    @Synchronized
     fun isClosed(pose: LocalPose, nowMs: Long): Boolean {
         inRust(NativeDecide.REFUSED_IS_CLOSED, pose, isRefused = false, nowMs = nowMs)?.let { return it }
         if (hypot(pose.xM - placeX, pose.yM - placeY) > SAME_PLACE_M) {
@@ -39,12 +41,14 @@ class RefusedWays {
     }
 
     /** It only goes back to have room for turning: that is no new place, and the way stays closed. */
+    @Synchronized
     fun wentBack(pose: LocalPose) {
         placeX = pose.xM
         placeY = pose.yM
     }
 
     /** What became of this tick's command. */
+    @Synchronized
     fun note(pose: LocalPose, isRefused: Boolean, nowMs: Long) {
         if (inRust(NativeDecide.REFUSED_NOTE, pose, isRefused, nowMs) != null) return
         val since = sinceMs

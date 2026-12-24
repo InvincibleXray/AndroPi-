@@ -52,6 +52,7 @@ class BackingOff {
     private var noRoomSinceMs: Long? = null
     private val starts = ArrayDeque<Triple<Float, Float, Long>>()
 
+    @Synchronized
     fun reset() {
         doing = Doing.NOTHING
         way = null
@@ -62,6 +63,7 @@ class BackingOff {
     }
 
     /** True once after every second without room: another direction has to be found. */
+    @Synchronized
     fun needsOtherWay(nowMs: Long): Boolean {
         val since = noRoomSinceMs ?: return false
         val isOver = NativeDecide.isNoRoomForLong(since, nowMs) ?: (nowMs - since !in 0 until PATIENCE_MS)
@@ -71,6 +73,7 @@ class BackingOff {
     }
 
     /** [wanted], or what has to come before it. */
+    @Synchronized
     fun check(wanted: MotionCommand, world: NavigationWorldModel, nowMs: Long): MotionCommand =
         checkInRust(wanted, world, nowMs) ?: checkHere(wanted, world, nowMs)
 
@@ -97,9 +100,9 @@ class BackingOff {
             1 -> stop(nowMs)
             2 -> go(-BACK_MPS, nowMs)
             3 -> go(BACK_MPS, nowMs)
-            else -> return null
+            else -> return NativeDecide.notUsed()
         }
-        doing = Doing.entries.getOrNull(got.int()) ?: return null
+        doing = Doing.entries.getOrNull(got.int()) ?: return NativeDecide.notUsed()
         lastTickMs = got.longOrNull()
         lastMotionMs = got.longOrNull()
         noRoomSinceMs = got.longOrNull()

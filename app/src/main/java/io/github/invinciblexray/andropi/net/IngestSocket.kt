@@ -185,7 +185,11 @@ class IngestSocket(
           frame.isCommand -> {
             val cmd = CommandFrame.from(frame, System.currentTimeMillis()) ?: return
             logbook.info(TAG, "Command received: ${cmd.label}")
-            if (!_commands.tryEmit(cmd)) {
+            if (_commands.tryEmit(cmd)) return
+            if (cmd.type == "EMERGENCY_STOP") {
+              // Never dropped, and still after what came before it: an older Clear must not follow it.
+              scope.launch { _commands.emit(cmd) }
+            } else {
               logbook.warn(TAG, "Command buffer full — dropped ${cmd.type}")
             }
           }

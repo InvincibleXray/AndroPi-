@@ -1241,6 +1241,9 @@ class AndroPiController(private val appContext: Context) {
     logbook.info(TAG, "AndroPi stopping")
     flightRecorder.stop()
     navigator.setManualCommand(io.github.invinciblexray.andropi.core.model.MotionCommand.STOP)
+    // The loop that drives goes on, and a goal kept here would set the rover off again after the next start.
+    stopFollowing()
+    navigator.clearGoal("AndroPi stopped")
     uplinkJob?.cancel()
     uplinkJob = null
     healthJob?.cancel()
@@ -1591,12 +1594,14 @@ class AndroPiController(private val appContext: Context) {
         )
         // Like everything extra in this loop it must never stop the loop: that carries every stop.
         val worldModel = runCatching {
+          io.github.invinciblexray.andropi.rust.NativeDecide.unless(navigator.isStoppedByOperator) {
           navigator.losingSight.look(seenNow?.score, seenNow?.timestamp ?: 0L)
           if (navigator.activeGoal.value == null) seenWorld else navigator.losingSight.applyTo(
             seenWorld,
             droveForward = commandSender.lastSentMotion?.let { io.github.invinciblexray.andropi.nav.safety.LosingSight.isDrivingForward(it.linearMps, it.angularRadS) } == true,
             nowMs = now,
           )
+          }
         }.getOrDefault(seenWorld)
 
         _worldModel.value = worldModel

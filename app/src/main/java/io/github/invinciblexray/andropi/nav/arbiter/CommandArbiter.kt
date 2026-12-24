@@ -86,7 +86,7 @@ class CommandArbiter {
         val own = choose(inputs)
         val result = commandFor(own, inputs)
         // Emergency stops and a lost link never wait for Rust.
-        if (own.choice.isEstop || manualEmergencyStop || !isTransportConnected || !NativeGate.isAvailable) return result
+        if (result.command.emergencyStop || manualEmergencyStop || !isTransportConnected || !NativeGate.isAvailable) return result
         val answer = NativeGate.ask { question(inputs) }
         if (answer.isLate) return if (own.choice.mayMove) standStill(NativeGate.LATE, false, nowMs) else result
         val other = chosenBy(answer.numbers ?: return result, inputs)

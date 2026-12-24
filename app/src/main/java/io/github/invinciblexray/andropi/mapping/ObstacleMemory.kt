@@ -82,6 +82,9 @@ class ObstacleMemory {
     /** Rust refused something: until [clear] the memory stays here, instead of moving to and fro. */
     private var isRefused = false
 
+    /** What Rust remembered could not be read back. */
+    private var isLost = false
+
     internal val isInRust: Boolean
         @Synchronized get() = held != null
 
@@ -90,6 +93,7 @@ class ObstacleMemory {
         if (NativeMemory.isAvailable) {
             val rust = held ?: moveToRust()
             if (rust != null) work(rust)?.let { return it }
+            if (!isRefused) android.util.Log.w("ObstacleMemory", "Rust refused, the memory stays in Kotlin until it is cleared")
             isRefused = true
         }
         moveBack()
@@ -105,10 +109,15 @@ class ObstacleMemory {
 
     private fun moveBack() {
         val rust = held ?: return
-        held = null
+        // Whatever fails here, for want of memory say: as long as it was not read completely, it stays in Rust.
         val words = rust.words()
-        // Reading refuses nothing that is held, so this should never happen; if it does, it must not go unnoticed.
-        if (words != null) read(words) else android.util.Log.e("ObstacleMemory", "What was remembered in Rust is lost")
+        if (words != null) read(words) else {
+            // Reading refuses nothing that is held, so this should never happen. If it does, "nothing remembered" must not
+            // be taken for "nothing there".
+            isLost = true
+            android.util.Log.e("ObstacleMemory", "What was remembered in Rust is lost: the way ahead counts as closed until the memory is cleared")
+        }
+        held = null
         rust.free()
     }
 
@@ -297,6 +306,7 @@ class ObstacleMemory {
     /** Distance from the front of the rover to the nearest remembered obstacle in its way, or null. */
     @Synchronized
     fun nearestAheadM(pose: LocalPose, directionDeg: Float, nowMs: Long): Float? {
+        if (isLost) return 0f
         inRust { it.nearestAhead(pose, directionDeg, roverSize.halfWidthM, nowMs) }?.let { return it.firstOrNull()?.toFloat() }
         var nearest: Float? = null
         for (c in cells.values) {
@@ -391,6 +401,7 @@ class ObstacleMemory {
     fun clear() {
         if (inRust { it.clear() } == null) forgetAll()
         isRefused = false
+        isLost = false
     }
 
     /** One picture may be wrong; noise does not hit the same 10 cm again and again. */

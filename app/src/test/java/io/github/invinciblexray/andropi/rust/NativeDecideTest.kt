@@ -102,6 +102,10 @@ class NativeDecideTest {
             val estop = SafetyState(isEmergencyStop = true)
             assertEquals(estop, hold.next(estop, false, now, now + 100))
         }
+        // Just over, nothing new seen yet: Rust alone does not let it go.
+        val refused = NativeDecide.refused
+        assertTrue(NativeDecide.using(rust = true) { HoldStill().also { it.next(trouble, false, now, now) }.next(SafetyState.NOMINAL, true, now, now + 50) }.holdStill)
+        assertTrue(NativeDecide.refused > refused)
         NativeDecide.fake = null
         assertFalse(NativeDecide.using(rust = false) { hold.next(SafetyState.NOMINAL, true, now, now + 200) }.holdStill)
     }

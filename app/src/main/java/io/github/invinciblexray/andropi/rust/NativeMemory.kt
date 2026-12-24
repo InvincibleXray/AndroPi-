@@ -39,6 +39,17 @@ internal object NativeMemory {
         }
     }
 
+    /** Does [work] with the memory in Kotlin; what that asks of [NativeBrain] is left to the caller. */
+    fun <T> inKotlin(work: () -> T): T {
+        val before = chosen.get()
+        chosen.set(false)
+        try {
+            return work()
+        } finally {
+            chosen.set(before)
+        }
+    }
+
     val isAvailable: Boolean
         get() {
             if (!NativeBrain.isOn || NativeVision.problem != null) return false

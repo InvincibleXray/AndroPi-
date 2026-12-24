@@ -1,6 +1,7 @@
 //! When the rover turns, stops or goes back: `BackingOff`, `BlindStarts`, `RefusedWays`, `SteerInSteps`,
 //! `DifferentialDriveController`, `HoldStill` and `LosingSight`. Each keeps in Kotlin what it remembers; it comes in with every
-//! call and goes out again as it is afterwards. All of it only proposes: the arbiter and the gate come later.
+//! call and goes out again as it is afterwards. All of it only proposes: the arbiter and the gate come later. The gate goes
+//! by `HoldStill` though, so there Kotlin looks again before it lets the rover go on.
 
 use crate::gate::{cos, number, places, sin, Numbers, World, PLACE_ERROR_M};
 use crate::jni::{answer, Env, Java, Object};

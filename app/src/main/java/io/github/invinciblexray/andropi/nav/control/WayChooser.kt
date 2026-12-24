@@ -264,6 +264,7 @@ class SteerInSteps(private val trackWidthM: Float = 0.20f) {
      * Turn rate to command with the forward speed [v] to get from [yawRad] to [headingRad].
      * [yawAtMs]: when the picture was taken that [yawRad] comes from, on any clock.
      */
+    @Synchronized
     fun turnRate(v: Float, headingRad: Float, yawRad: Float, yawAtMs: Long): Float {
         turnRateInRust(v, headingRad, yawRad, yawAtMs)?.let { return it }
         while (sent.isNotEmpty() && yawAtMs - sent.first().first !in 0..SEEN_AFTER_MS) sent.removeFirst()
@@ -290,6 +291,7 @@ class SteerInSteps(private val trackWidthM: Float = 0.20f) {
         return rate
     }
 
+    @Synchronized
     fun reset() = sent.clear()
 
     companion object {

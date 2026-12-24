@@ -60,7 +60,7 @@ internal object NativeBrainCheck {
             for (seed in 0 until times0) {
                 val results = listOf(false, true).map { rust ->
                     val start = System.nanoTime()
-                    val r = NativeBrain.using(rust) { task(Random(seed * 7919L + 13)) }
+                    val r = NativeMemory.inKotlin { NativeBrain.using(rust) { task(Random(seed * 7919L + 13)) } }
                     ns[if (rust) 1 else 0] += System.nanoTime() - start
                     r
                 }

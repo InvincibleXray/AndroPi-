@@ -25,7 +25,8 @@ import kotlin.math.sin
  * When the rover turns, stops or goes back, in Rust (`decide.rs`): [BackingOff], [BlindStarts], [RefusedWays],
  * [SteerInSteps], [DifferentialDriveController], [HoldStill] and [LosingSight]. Each keeps in Kotlin what it remembers and hands it
  * over with every call, so Kotlin can go on at any tick. Whatever comes out still passes the arbiter and
- * the safety gate, which always decide in Kotlin too ([NativeGate]).
+ * the safety gate, which always decide in Kotlin too ([NativeGate]). Only [HoldStill] is no proposal: the gate goes by
+ * it, so Kotlin itself looks again before it lets the rover go on.
  *
  * Used only once both versions gave equal results on this very phone, see [NativeDecideCheck].
  */
@@ -55,6 +56,9 @@ internal object NativeDecide {
             chosen.set(before)
         }
     }
+
+    /** Does [work] in Kotlin alone when [isStopping]: nothing in front of an emergency stop waits for Rust. */
+    fun <T> unless(isStopping: Boolean, work: () -> T): T = if (isStopping) using(false, work) else work()
 
     /** For tests only: answers in place of the library. */
     @Volatile
@@ -105,6 +109,12 @@ internal object NativeDecide {
             return null
         }
         return Got(r)
+    }
+
+    /** For an answer whose size was right but that makes no sense: it counts as refused. */
+    fun notUsed(): Nothing? {
+        refusals.incrementAndGet()
+        return null
     }
 
     /** See [BackingOff.needsOtherWay]. */
@@ -183,7 +193,7 @@ internal object NativeDecideCheck {
         val side = if (random.nextBoolean()) 0.6f else -0.6f
         var now = START_MS
         repeat(80) {
-            now += if (random.nextInt(30) == 0) 700 else 60 + random.nextInt(80)
+            now += when (random.nextInt(60)) { 0 -> 31_000; 1 -> -500; 2, 3 -> 700; else -> 60 + random.nextInt(80) }
             val wanted = when (random.nextInt(12)) {
                 0 -> MotionCommand(0.1f, 0f, source = "AUTONOMOUS_NAV", timestampNs = now)
                 1 -> MotionCommand(0f, 0f, source = "TURN_PAUSE", timestampNs = now)
@@ -214,7 +224,7 @@ internal object NativeDecideCheck {
         var pose = LocalPose()
         var now = START_MS
         repeat(80) {
-            now += if (d.random.nextInt(8) == 0) 3_000 else 60 + d.random.nextInt(300)
+            now += when (d.random.nextInt(40)) { 0 -> -500; in 1..5 -> 3_000; else -> 60 + d.random.nextInt(300) }
             pose = d.near(pose)
             val isUsedUp = d.note { b.isUsedUp(pose, false, now) }
             d.hit("allowance used up", isUsedUp)
@@ -289,7 +299,7 @@ internal object NativeDecideCheck {
         var picture = now
         var isTrouble = false
         repeat(200) {
-            now += 50 + random.nextInt(100)
+            now += if (random.nextInt(80) == 0) -500 else 50 + random.nextInt(100)
             if (random.nextInt(4) != 0) telemetry = now
             if (random.nextInt(4) != 0) picture = now
             if (random.nextInt(if (isTrouble) 4 else 25) == 0) isTrouble = !isTrouble
@@ -313,7 +323,7 @@ internal object NativeDecideCheck {
         var now = START_MS
         var usual = random.between(0.4f, 0.9f)
         repeat(150) {
-            now += random.nextInt(400)
+            now += when (random.nextInt(60)) { 0 -> 121_000; 1 -> -500; else -> random.nextInt(400) }
             if (random.nextInt(15) == 0) usual = random.between(0.1f, 0.9f)
             d.inTurn { s.look((usual + random.between(-0.05f, 0.05f)).takeIf { random.nextInt(20) != 0 }, now) }
             map.earlierPoints = emptyList()

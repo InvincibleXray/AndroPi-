@@ -26,12 +26,14 @@ class BlindStarts {
     private var placeY = 0f
     private var drivingAtMs: Long? = null
 
+    @Synchronized
     fun reset() {
         tried.clear()
         drivingAtMs = null
     }
 
     /** True when the allowance is used up in the direction the rover faces. [isFloorSeen]: the floor under its next centimetres is in the map as free. */
+    @Synchronized
     fun isUsedUp(pose: LocalPose, isFloorSeen: Boolean = false, nowMs: Long = 0L): Boolean {
         inRust(NativeDecide.BLIND_IS_USED_UP, pose, nowMs, isFloorSeen, false, false)?.let { return it }
         if (hypot(pose.xM - placeX, pose.yM - placeY) > SAME_PLACE_M) {
@@ -51,6 +53,7 @@ class BlindStarts {
      * Tells what the rover does now.
      * @param isAllowance the picture was taken standing still; @param isMeasuredFree it measured the way as free.
      */
+    @Synchronized
     fun note(pose: LocalPose, drivesForward: Boolean, isAllowance: Boolean, isMeasuredFree: Boolean, nowMs: Long = 0L) {
         if (inRust(NativeDecide.BLIND_NOTE, pose, nowMs, drivesForward, isAllowance, isMeasuredFree) != null) return
         if (isMeasuredFree) tried.removeAll { isSame(it, pose) }

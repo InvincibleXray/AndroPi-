@@ -83,7 +83,9 @@ class HoldStill {
         val got = NativeDecide.ask(NativeDecide.HOLD_STILL, sent, fixed = 10, each = 1) ?: return null
         val what = got.int()
         // Trouble right now is never talked away.
-        if (what !in 0..2 || safety.holdStill != (what == 1)) return null
+        if (what !in 0..2 || safety.holdStill != (what == 1)) return NativeDecide.notUsed()
+        // The gate goes by this one, so the rover is let go only when Kotlin finds the same.
+        if (what == 0 && sinceMs != null && !mayGoOn(safety, isVerified, pictureMs, nowMs)) return NativeDecide.notUsed()
         sinceMs = got.longOrNull()
         clearSinceMs = got.longOrNull()
         lastTelemetryMs = got.longOrNull()
@@ -94,6 +96,13 @@ class HoldStill {
         while (got.left > 0) starts.addLast(got.long())
         if (what == 1) cause = safety.reasons.lastOrNull().orEmpty()
         return if (what == 2) notYet(safety) else safety
+    }
+
+    private fun mayGoOn(safety: SafetyState, isVerified: Boolean, pictureMs: Long, nowMs: Long): Boolean {
+        val since = clearSinceMs ?: return false
+        return isVerified && nowMs - since >= settleMs() &&
+            newTelemetry + (if (safety.telemetryTimestampMs != lastTelemetryMs) 1 else 0) >= MIN_NEW &&
+            newPictures + (if (pictureMs != lastPictureMs) 1 else 0) >= MIN_NEW
     }
 
     private fun settleMs(): Long = (SETTLE_MS shl (starts.size - 1).coerceIn(0, 3))

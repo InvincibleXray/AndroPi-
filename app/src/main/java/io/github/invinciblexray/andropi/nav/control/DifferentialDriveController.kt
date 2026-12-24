@@ -120,7 +120,7 @@ class DifferentialDriveController(
             .put(goal.targetX).put(goal.targetY).put(goal.positionToleranceM).put(speedLimitMps)
         val got = NativeDecide.ask(NativeDecide.MOTION, sent, fixed = 6, points = flat(path.waypoints)) ?: return null
         val kind = got.int()
-        val direction = MotionDirection.entries.getOrNull(got.int()) ?: return null
+        val direction = MotionDirection.entries.getOrNull(got.int()) ?: return NativeDecide.notUsed()
         return when (kind) {
             0 -> MotionIntent.STOP.copy(source = "EMPTY_PATH", timestampMs = nowMs)
             1 -> MotionIntent.STOP.copy(source = "GOAL_REACHED", timestampMs = nowMs)
@@ -134,7 +134,7 @@ class DifferentialDriveController(
                 source = "AUTONOMOUS_NAV",
                 timestampMs = nowMs,
             )
-            else -> null
+            else -> NativeDecide.notUsed()
         }
     }
 
