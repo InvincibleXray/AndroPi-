@@ -4,7 +4,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 bad = False
-for name in ("NativeVisionTest", "NativeBrainTest"):
+for name in ("NativeVisionTest", "NativeBrainTest", "NativeSplitTest", "NativeMemoryTest", "NativeGateTest", "NativeDecideTest"):
     files = list(pathlib.Path(sys.argv[1]).glob(f"TEST-*.{name}.xml"))
     ran = skipped = 0
     for f in files:

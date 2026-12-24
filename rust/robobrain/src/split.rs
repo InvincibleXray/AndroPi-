@@ -73,6 +73,8 @@ const FLOOR_TOLERANCE: f64 = 0.8;
 const MIN_OBSTACLE_HEIGHT_M: f64 = 0.03;
 const MAX_OBSTACLE_HEIGHT_M: f64 = 0.60;
 const MIN_FLOOR_SPAN: f32 = 1.6;
+/// To remember where something stands.
+const PLACE_MOVE_PX: f64 = 1.0;
 /// `ObstacleMemory.MAX_RANGE_M`.
 const MAX_RANGE_M: f32 = 0.80;
 
@@ -146,7 +148,8 @@ fn split_floor(light: &Light, points: &[Flow], d: &Drive) -> Split {
             && place_m <= MAX_RANGE_M as f64
             && (MIN_OBSTACLE_HEIGHT_M..=MAX_OBSTACLE_HEIGHT_M).contains(&top_m);
         let aside = -(v.x - width / 2.0) / d.fx;
-        if stands {
+        // Too little to remember a place by, but no floor either.
+        if stands && move_px >= PLACE_MOVE_PX {
             out.obstacles.push(((place_m - step_m as f64) as f32, (aside as f64 * place_m) as f32));
         }
         if !looks_down || is_above {

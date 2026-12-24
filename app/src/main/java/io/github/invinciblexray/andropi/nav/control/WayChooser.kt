@@ -1,6 +1,8 @@
 package io.github.invinciblexray.andropi.nav.control
 
 import io.github.invinciblexray.andropi.rust.NativeBrain
+import io.github.invinciblexray.andropi.rust.NativeDecide
+import io.github.invinciblexray.andropi.rust.Sent
 import io.github.invinciblexray.andropi.localization.LocalPose
 import io.github.invinciblexray.andropi.mapping.LocalSpatialMap
 import io.github.invinciblexray.andropi.mapping.MapCellState
@@ -263,6 +265,7 @@ class SteerInSteps(private val trackWidthM: Float = 0.20f) {
      * [yawAtMs]: when the picture was taken that [yawRad] comes from, on any clock.
      */
     fun turnRate(v: Float, headingRad: Float, yawRad: Float, yawAtMs: Long): Float {
+        turnRateInRust(v, headingRad, yawRad, yawAtMs)?.let { return it }
         while (sent.isNotEmpty() && yawAtMs - sent.first().first !in 0..SEEN_AFTER_MS) sent.removeFirst()
         // Commands of the last moments that the measured heading does not show yet.
         val pending = sent.map { it.second }.sum()
@@ -273,6 +276,18 @@ class SteerInSteps(private val trackWidthM: Float = 0.20f) {
         val side = if (error > 0) 1f else -1f
         sent.addLast(yawAtMs to side * perTick)
         return side * rate
+    }
+
+    /** The same in Rust (`decide.rs`), or null and nothing has changed. */
+    private fun turnRateInRust(v: Float, headingRad: Float, yawRad: Float, yawAtMs: Long): Float? {
+        if (!NativeDecide.isAvailable) return null
+        val numbers = Sent().put(v).put(headingRad).put(yawRad).put(yawAtMs).put(trackWidthM)
+        for ((atMs, turnRad) in sent) numbers.put(atMs).put(turnRad)
+        val got = NativeDecide.ask(NativeDecide.STEER, numbers, fixed = 1, each = 2) ?: return null
+        val rate = got.float()
+        sent.clear()
+        while (got.left > 0) sent.addLast(got.long() to got.float())
+        return rate
     }
 
     fun reset() = sent.clear()

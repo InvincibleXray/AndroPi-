@@ -8,6 +8,9 @@ import io.github.invinciblexray.andropi.vision.SectorClearancePolicy
 import io.github.invinciblexray.andropi.nav.model.LocalGoal
 import io.github.invinciblexray.andropi.nav.planner.PlannedPath
 import io.github.invinciblexray.andropi.nav.planner.Waypoint
+import io.github.invinciblexray.andropi.rust.NativeBrain
+import io.github.invinciblexray.andropi.rust.NativeDecide
+import io.github.invinciblexray.andropi.rust.Sent
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -44,6 +47,7 @@ class DifferentialDriveController(
         speedLimitMps: Float = maxLinearVelocityMps,
         nowMs: Long = System.currentTimeMillis(),
     ): MotionIntent {
+        motionInRust(path, currentPose, goal, speedLimitMps, nowMs)?.let { return it }
         if (path.isEmpty) {
             return MotionIntent.STOP.copy(source = "EMPTY_PATH", timestampMs = nowMs)
         }
@@ -81,7 +85,7 @@ class DifferentialDriveController(
             direction = if (headingErrorRad > 0) MotionDirection.TURN_LEFT else MotionDirection.TURN_RIGHT
         } else {
             // Forward motion scaled by heading alignment and goal distance
-            v = forwardSpeed(speedLimitMps, absHeadingError, distToGoal)
+            v = forwardSpeedHere(speedLimitMps, absHeadingError, distToGoal)
 
             direction = when {
                 w > 0.15f -> MotionDirection.ARC_LEFT
@@ -108,8 +112,44 @@ class DifferentialDriveController(
         )
     }
 
+    /** The same in Rust (`decide.rs`), or null. */
+    private fun motionInRust(path: PlannedPath, pose: LocalPose, goal: LocalGoal, speedLimitMps: Float, nowMs: Long): MotionIntent? {
+        if (!NativeDecide.isAvailable) return null
+        val sent = Sent().put(trackWidthM).put(maxLinearVelocityMps).put(maxAngularVelocityRadS).put(lookaheadDistanceM).put(headingGainKp)
+            .put(pose.xM).put(pose.yM).put(Math.toRadians(pose.yawDeg.toDouble()))
+            .put(goal.targetX).put(goal.targetY).put(goal.positionToleranceM).put(speedLimitMps)
+        val got = NativeDecide.ask(NativeDecide.MOTION, sent, fixed = 6, points = flat(path.waypoints)) ?: return null
+        val kind = got.int()
+        val direction = MotionDirection.entries.getOrNull(got.int()) ?: return null
+        return when (kind) {
+            0 -> MotionIntent.STOP.copy(source = "EMPTY_PATH", timestampMs = nowMs)
+            1 -> MotionIntent.STOP.copy(source = "GOAL_REACHED", timestampMs = nowMs)
+            2 -> MotionIntent(
+                direction = direction,
+                linearVelocityMps = got.float(),
+                angularVelocityRadS = got.float(),
+                leftWheelMps = got.float(),
+                rightWheelMps = got.float(),
+                confidence = pose.confidence,
+                source = "AUTONOMOUS_NAV",
+                timestampMs = nowMs,
+            )
+            else -> null
+        }
+    }
+
+    private fun flat(waypoints: List<Waypoint>) = FloatArray(waypoints.size * 2) { i -> waypoints[i / 2].let { if (i % 2 == 0) it.xM else it.yM } }
+
     /** Slower with a large heading error and near the goal. */
     fun forwardSpeed(speedLimitMps: Float, headingErrorRad: Float, distToGoalM: Float): Float {
+        if (NativeDecide.isAvailable) {
+            val sent = Sent().put(maxLinearVelocityMps).put(speedLimitMps).put(headingErrorRad).put(distToGoalM)
+            NativeDecide.ask(NativeDecide.FORWARD_SPEED, sent, fixed = 1)?.let { return it.float() }
+        }
+        return forwardSpeedHere(speedLimitMps, headingErrorRad, distToGoalM)
+    }
+
+    private fun forwardSpeedHere(speedLimitMps: Float, headingErrorRad: Float, distToGoalM: Float): Float {
         val limit = speedLimitMps.coerceIn(0.0f, maxLinearVelocityMps)
         return (limit * cos(headingErrorRad).coerceIn(0.2f, 1.0f) * (distToGoalM / 0.80f).coerceIn(0.35f, 1.0f))
             .coerceAtLeast(minOf(limit, MIN_DRIVE_MPS))
@@ -124,22 +164,35 @@ class DifferentialDriveController(
         path: PlannedPath, pose: LocalPose, nowMs: Long, obstacles: List<Pair<Float, Float>> = emptyList(), halfWidthM: Float = RoverSize().halfWidthM,
     ): MotionCommand? {
         if (path.isEmpty) return null
+        if (NativeDecide.isAvailable) {
+            val sent = Sent().put(lookaheadDistanceM).put(pose.xM).put(pose.yM).put(Math.toRadians(pose.yawDeg.toDouble())).put(LOOK_AHEAD_M).put(halfWidthM)
+            NativeDecide.ask(NativeDecide.TURN_TOWARDS, sent, fixed = 2, points = flat(path.waypoints), others = NativeBrain.flat(obstacles))?.let { got ->
+                return if (got.flag()) turnToPath(got.float(), nowMs) else null
+            }
+        }
         val target = selectLookaheadWaypoint(path.waypoints, pose)
         val yaw = Math.toRadians(pose.yawDeg.toDouble()).toFloat()
         val bearing = atan2(target.yM - pose.yM, target.xM - pose.xM)
-        fun isOpen(direction: Float) = isOpen(pose, direction, obstacles, LOOK_AHEAD_M, halfWidthM)
+        fun isOpen(direction: Float) = isOpenHere(pose, direction, obstacles, LOOK_AHEAD_M, halfWidthM)
         val offset = OPEN_OFFSETS_RAD.firstOrNull { isOpen(bearing + it) } ?: return null
         val error = normalizeAngleRad(bearing + offset - yaw)
         if (Math.abs(error) < if (isOpen(yaw)) MIN_TURN_RAD else MIN_TURN_ASIDE_RAD) return null
-        return MotionCommand(
-            angularVelocityRadS = if (error > 0) 0.60f else -0.60f,
-            source = "TURN_TO_PATH",
-            timestampNs = nowMs * 1_000_000L,
-        )
+        return turnToPath(if (error > 0) 0.60f else -0.60f, nowMs)
     }
 
+    private fun turnToPath(radS: Float, nowMs: Long) =
+        MotionCommand(angularVelocityRadS = radS, source = "TURN_TO_PATH", timestampNs = nowMs * 1_000_000L)
+
     /** True when nothing of [obstacles] stands in the rover's width up to [aheadM] in the map direction [direction] (radians). */
-    fun isOpen(pose: LocalPose, direction: Float, obstacles: List<Pair<Float, Float>>, aheadM: Float, halfWidthM: Float = RoverSize().halfWidthM): Boolean = obstacles.none { (x, y) ->
+    fun isOpen(pose: LocalPose, direction: Float, obstacles: List<Pair<Float, Float>>, aheadM: Float, halfWidthM: Float = RoverSize().halfWidthM): Boolean {
+        if (NativeDecide.isAvailable) {
+            val sent = Sent().put(pose.xM).put(pose.yM).put(direction).put(aheadM).put(halfWidthM)
+            NativeDecide.ask(NativeDecide.IS_OPEN, sent, fixed = 1, points = NativeBrain.flat(obstacles))?.let { return it.flag() }
+        }
+        return isOpenHere(pose, direction, obstacles, aheadM, halfWidthM)
+    }
+
+    private fun isOpenHere(pose: LocalPose, direction: Float, obstacles: List<Pair<Float, Float>>, aheadM: Float, halfWidthM: Float): Boolean = obstacles.none { (x, y) ->
         val dx = x - pose.xM
         val dy = y - pose.yM
         val ahead = dx * cos(direction) + dy * sin(direction)

@@ -106,12 +106,28 @@ class CommandArbitrationAndSafetyTest {
             safetyState = SafetyState.NOMINAL,
             isTransportConnected = true,
             localizationQuality = TrackingQuality.TRACKING,
-            manualEmergencyStop = true, // Priority 5
+            manualEmergencyStop = true, // Priority 4
             manualCommand = manualCmd,
             autonomousCommand = autoCmd,
         )
 
-        assertEquals(CommandPriority.PRIORITY_5_MANUAL_EMERGENCY_OVERRIDE, arbitrated.activePriority)
+        assertEquals(CommandPriority.PRIORITY_4_MANUAL_EMERGENCY_OVERRIDE, arbitrated.activePriority)
+        assertTrue(arbitrated.command.emergencyStop)
+    }
+
+    /** The rover got a plain STOP then, and latched nothing until it knew its place again. */
+    @Test
+    fun testEStopPriority_AlsoWhenThePlaceIsLost() {
+        val arbitrated = arbiter.arbitrate(
+            hardwareEStop = false,
+            safetyState = SafetyState.NOMINAL,
+            isTransportConnected = true,
+            localizationQuality = TrackingQuality.LOST,
+            manualEmergencyStop = true,
+            autonomousCommand = MotionCommand(linearVelocityMps = 0.35f, source = "AUTONOMOUS_NAV"),
+        )
+
+        assertEquals(CommandPriority.PRIORITY_4_MANUAL_EMERGENCY_OVERRIDE, arbitrated.activePriority)
         assertTrue(arbitrated.command.emergencyStop)
     }
 
@@ -124,12 +140,12 @@ class CommandArbitrationAndSafetyTest {
             hardwareEStop = false,
             safetyState = SafetyState.NOMINAL,
             isTransportConnected = true,
-            localizationQuality = TrackingQuality.LOST, // Priority 4
+            localizationQuality = TrackingQuality.LOST, // Priority 5
             manualEmergencyStop = false,
             autonomousCommand = autoCmd,
         )
 
-        assertEquals(CommandPriority.PRIORITY_4_LOCALIZATION_FAILURE, arbitrated.activePriority)
+        assertEquals(CommandPriority.PRIORITY_5_LOCALIZATION_FAILURE, arbitrated.activePriority)
         assertEquals(0.0f, arbitrated.command.linearVelocityMps, 0.001f)
         assertEquals(0.0f, arbitrated.command.angularVelocityRadS, 0.001f)
     }

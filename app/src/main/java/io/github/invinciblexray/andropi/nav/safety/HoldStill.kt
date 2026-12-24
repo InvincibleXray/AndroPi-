@@ -2,6 +2,8 @@ package io.github.invinciblexray.andropi.nav.safety
 
 import io.github.invinciblexray.andropi.core.model.SafetyLevel
 import io.github.invinciblexray.andropi.core.model.SafetyState
+import io.github.invinciblexray.andropi.rust.NativeDecide
+import io.github.invinciblexray.andropi.rust.Sent
 
 /**
  * Between driving and the E-stop: a short trouble (late rover data, a bump, a covered lens) stops every motion at
@@ -34,6 +36,7 @@ class HoldStill {
             sinceMs = null
             return safety
         }
+        nextInRust(safety, isVerified, pictureMs, nowMs)?.let { return it }
         if (safety.holdStill) {
             if (sinceMs == null) {
                 sinceMs = nowMs
@@ -63,10 +66,34 @@ class HoldStill {
             lastTelemetryMs = safety.telemetryTimestampMs
             lastPictureMs = pictureMs
         }
-        return safety.copy(
-            level = SafetyLevel.CAUTION, holdStill = true, speedLimitMps = 0f,
-            reasons = safety.reasons + "Goes on by itself in a moment, after: $cause",
-        )
+        return notYet(safety)
+    }
+
+    private fun notYet(safety: SafetyState) = safety.copy(
+        level = SafetyLevel.CAUTION, holdStill = true, speedLimitMps = 0f,
+        reasons = safety.reasons + "Goes on by itself in a moment, after: $cause",
+    )
+
+    /** The same in Rust (`decide.rs`), or null and nothing has changed. */
+    private fun nextInRust(safety: SafetyState, isVerified: Boolean, pictureMs: Long, nowMs: Long): SafetyState? {
+        if (!NativeDecide.isAvailable) return null
+        val sent = Sent().put(safety.holdStill).put(isVerified).maybe(safety.telemetryTimestampMs).put(pictureMs).put(nowMs)
+            .maybe(sinceMs).maybe(clearSinceMs).maybe(lastTelemetryMs).put(lastPictureMs).put(newTelemetry).put(newPictures)
+        for (s in starts) sent.put(s)
+        val got = NativeDecide.ask(NativeDecide.HOLD_STILL, sent, fixed = 10, each = 1) ?: return null
+        val what = got.int()
+        // Trouble right now is never talked away.
+        if (what !in 0..2 || safety.holdStill != (what == 1)) return null
+        sinceMs = got.longOrNull()
+        clearSinceMs = got.longOrNull()
+        lastTelemetryMs = got.longOrNull()
+        lastPictureMs = got.long()
+        newTelemetry = got.int()
+        newPictures = got.int()
+        starts.clear()
+        while (got.left > 0) starts.addLast(got.long())
+        if (what == 1) cause = safety.reasons.lastOrNull().orEmpty()
+        return if (what == 2) notYet(safety) else safety
     }
 
     private fun settleMs(): Long = (SETTLE_MS shl (starts.size - 1).coerceIn(0, 3))
