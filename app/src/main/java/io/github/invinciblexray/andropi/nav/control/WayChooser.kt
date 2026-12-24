@@ -267,11 +267,12 @@ class SteerInSteps(private val trackWidthM: Float = 0.20f) {
         // Commands of the last moments that the measured heading does not show yet.
         val pending = sent.map { it.second }.sum()
         val error = Math.IEEEremainder((headingRad - yawRad - pending).toDouble(), 2 * Math.PI).toFloat()
-        val perTick = maxOf(MIN_WHEEL_MPS, 2 * v) / trackWidthM * TICK_S
+        val rate = minOf(2 * v / trackWidthM, MAX_TURN_RAD_S)
+        val perTick = maxOf(MIN_WHEEL_MPS / trackWidthM, rate) * TICK_S
         if (abs(error) < maxOf(DEAD_BAND_RAD, perTick * 0.6f)) return 0f
         val side = if (error > 0) 1f else -1f
         sent.addLast(yawAtMs to side * perTick)
-        return side * 2 * v / trackWidthM
+        return side * rate
     }
 
     fun reset() = sent.clear()
@@ -279,6 +280,13 @@ class SteerInSteps(private val trackWidthM: Float = 0.20f) {
     companion object {
         /** PWM_MIN_THRESHOLD of the firmware, 45 of 255. */
         const val MIN_WHEEL_MPS = 45f / 255f
+        /** The rover takes no command that turns faster, it would stand and be told the same for ever. */
+        const val MAX_TURN_RAD_S = 2f
+
+        /** The same curve as [v] and [w], only as slow as the rover can turn. */
+        fun withinLimit(v: Float, w: Float): Pair<Float, Float> =
+            if (abs(w) <= MAX_TURN_RAD_S) v to w else v * MAX_TURN_RAD_S / abs(w) to if (w > 0) MAX_TURN_RAD_S else -MAX_TURN_RAD_S
+
         private const val TICK_S = 0.1f
         private const val SEEN_AFTER_MS = 250L
         /** 7 degrees: a turn takes the camera its measure of speed for a moment, so not for less. */

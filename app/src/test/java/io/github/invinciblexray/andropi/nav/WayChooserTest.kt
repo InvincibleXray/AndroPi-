@@ -168,4 +168,17 @@ class WayChooserTest {
             assertTrue("and gets on: $x $y", x > 0.18f)
         }
     }
+
+    /** Recorded: 0.22 m/s and 2.21 rad/s. The sender refuses more than 2, and the rover stood for the rest of the drive. */
+    @Test
+    fun noCurveIsFasterThanTheRoverTakes_andItStaysTheSameCurve() {
+        for (v in listOf(0.05f, 0.12f, 0.2f, 0.22f, 0.35f)) for (h in listOf(-1.5f, -0.4f, 0.4f, 1.5f)) {
+            val w = SteerInSteps().turnRate(v, h, 0f, 1_000L)
+            assertTrue("$v towards $h: $w", kotlin.math.abs(w) in 0.1f..SteerInSteps.MAX_TURN_RAD_S && w * h > 0)
+        }
+        val (v, w) = SteerInSteps.withinLimit(0.22f, -2.21f)
+        assertEquals(-2f, w, 0f)
+        assertEquals("same radius", 0.22f / 2.21f, v / 2f, 1e-4f)
+        assertEquals(Pair(0.1f, 1.5f), SteerInSteps.withinLimit(0.1f, 1.5f))
+    }
 }

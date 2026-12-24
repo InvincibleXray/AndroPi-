@@ -51,7 +51,7 @@ class RoverCommandSender(
      * [trackWidthM] has to be the one the firmware splits the command with.
      */
     @Volatile var driveMinPwm: Int = NO_DRIVE_MIN_PWM
-    @Volatile var trackWidthM: Float = 0.20f
+    @Volatile var trackWidthM: Float = DEFAULT_TRACK_M
 
     /**
      * (v, w) that makes the firmware give both wheels a duty between [driveMinPwm] and full, in the
@@ -66,7 +66,16 @@ class RoverCommandSender(
         fun lift(wheel: Float) = if (abs(wheel) < STILL_WHEEL_MPS) 0f else sign(wheel) * (min + abs(wheel) * (1f - min))
         val left = lift(v - w * trackWidthM / 2f)
         val right = lift(v + w * trackWidthM / 2f)
-        return ((left + right) / 2f).coerceIn(-1f, 1f) to ((right - left) / trackWidthM).coerceIn(-2f, 2f)
+        val lifted = (right - left) / trackWidthM
+        val turn = lifted.coerceIn(-MAX_TURN_RAD_S, MAX_TURN_RAD_S)
+        // The rover turns no faster than that. Taken from both wheels, neither would start any more (seen: it stood
+        // until the drive was given up). So the wheel that has to do the work keeps its duty.
+        val speed = when {
+            turn == lifted -> (left + right) / 2f
+            abs(left) >= abs(right) -> left + turn * trackWidthM / 2f
+            else -> right - turn * trackWidthM / 2f
+        }
+        return speed.coerceIn(-1f, 1f) to turn
     }
 
     val currentSeq: Long get() = sequenceNumber
@@ -272,6 +281,10 @@ class RoverCommandSender(
     }
 
     companion object {
+        /** Between the wheels, unless the operator measured something else. */
+        const val DEFAULT_TRACK_M = 0.20f
+        /** The firmware turns no faster, whatever is asked. */
+        private const val MAX_TURN_RAD_S = 2f
         /** 150 ms with a 10 Hz nav tick => an identical DRIVE goes out every 2nd tick (<= ~200 ms). */
         const val DEFAULT_MOTION_REFRESH_MS = 150L
         /** An automatic turn goes out on every 10 Hz tick, well inside its short lifetime. */

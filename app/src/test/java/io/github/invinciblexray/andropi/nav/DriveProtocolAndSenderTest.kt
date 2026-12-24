@@ -80,6 +80,13 @@ class DriveProtocolAndSenderTest {
             val d = doc(wire(v, w, "NAV"))
             assertTrue("in range and never backwards: $d", d.f("v") in 0f..1f && d.f("w") in -2f..2f)
         }
+        // Recorded: told this for 2.5 s, both wheels got less than BO motors need to start, and the drive was given up.
+        for (min in listOf(60, 75, 90)) for (w in listOf(-1.08f, 1.08f)) {
+            sender.driveMinPwm = min
+            val (left, right) = duties(wire(0.08f, w, "NAV"))
+            assertTrue("$min: the outer wheel starts: $left $right", (if (w < 0) left else right) >= min + 20)
+            assertTrue("turns to the side asked", (left - right) * w < 0)
+        }
     }
 
     // ------------------------------------------------------------------ codec

@@ -341,8 +341,10 @@ class AutonomousNavigator(
         val way = ways.choose(path, pose, worldModel.spatialMap, worldModel.roverSize.halfWidthM, mayDrive = true) ?: return null
         if (!way.drive) return turnOnTheSpot(way.headingRad, worldModel, nowMs)
         val yaw = Math.toRadians(pose.yawDeg.toDouble()).toFloat()
-        val v = controller.forwardSpeed(speedLimitMps, way.headingRad - yaw, hypot(goal.targetX - pose.xM, goal.targetY - pose.yM))
-        val w = steer.turnRate(v, way.headingRad, yaw, pose.timestampNs / 1_000_000L)
+        val asked = controller.forwardSpeed(speedLimitMps, way.headingRad - yaw, hypot(goal.targetX - pose.xM, goal.targetY - pose.yM))
+        val w = steer.turnRate(asked, way.headingRad, yaw, pose.timestampNs / 1_000_000L)
+        // In a curve its inner wheel stands, so the rover goes only as fast as it can turn.
+        val v = if (w == 0f) asked else minOf(asked, kotlin.math.abs(w) * RoverCommandSender.DEFAULT_TRACK_M / 2)
         // Its side would come too close in the curve: turn on the spot instead of being stopped half way.
         if (w != 0f && safetyGate.wouldTouch(v, w, worldModel)) return turnOnTheSpot(way.headingRad, worldModel, nowMs)
         return MotionCommand(linearVelocityMps = v, angularVelocityRadS = w, source = "AUTONOMOUS_NAV", timestampNs = nowMs * 1_000_000L)
@@ -396,6 +398,17 @@ class AutonomousNavigator(
 
     private fun resetStallWindow() {
         stallForwardMs = 0L
+    /** The sender refuses a whole command that turns too fast, and the next one would be the same. */
+    private fun withinLimit(c: MotionCommand): MotionCommand {
+        // Motors that need a high duty cannot turn an inner wheel slowly backwards. Asked for that they drive a wider
+        // curve than the one the safety gate looked at, so that wheel stands instead.
+        val most = if (c.linearVelocityMps > 0f && commandSender.driveMinPwm > RoverCommandSender.NO_DRIVE_MIN_PWM) {
+            2 * c.linearVelocityMps / commandSender.trackWidthM
+        } else Float.MAX_VALUE
+        val (v, w) = io.github.invinciblexray.andropi.nav.control.SteerInSteps.withinLimit(c.linearVelocityMps, c.angularVelocityRadS.coerceIn(-most, most))
+        return if (w == c.angularVelocityRadS) c else c.copy(linearVelocityMps = v, angularVelocityRadS = w)
+    }
+
         lastForwardSentMs = null
         motorStart?.forget()
     }
@@ -841,7 +854,7 @@ class AutonomousNavigator(
             localizationQuality = worldModel.pose.trackingState,
             manualEmergencyStop = manualEmergencyStop || estopActive,
             manualCommand = manualCommand,
-            autonomousCommand = if (currentGoal != null) inSteps(autonomousProposed, worldModel.pose, nowMs) else null,
+            autonomousCommand = if (currentGoal != null) inSteps(withinLimit(autonomousProposed), worldModel.pose, nowMs) else null,
             nowMs = nowMs,
         )
         _lastArbitratedCommand.value = arbitrated
