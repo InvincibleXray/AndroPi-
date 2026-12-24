@@ -32,7 +32,7 @@ Ek **vision-based autonomous ground robot**:
 | Path | Kya hai | Status |
 |---|---|---|
 | `app/` + root Gradle files | **AndroPi Android app** (Kotlin, Compose, package `io.github.invinciblexray.andropi`) | **ACTIVE — yahi code badalna hai** |
-| `rust/` | Vision, planner, naksha aur localization ka hisaab Rust mein (`rust/README.md`); Kotlin wale barabar ke versions app mein hain. Yaad rakhna, safety gate, arbiter aur PathValidator Kotlin mein | ACTIVE |
+| `rust/` | Vision, planner, naksha, localization, cheezon ki yaad aur faisla-engine ka hisaab Rust mein (`rust/README.md`); Kotlin wale barabar ke versions app mein hain. Safety gate, arbiter aur E-STOP ka faisla Kotlin hi karta hai; Rust doosri raay hai jo faisla sirf aur sakht kar sakti hai | ACTIVE |
 | `esp32_controller/firmware/` | **V1 ESP32 firmware** (Wi-Fi password `secrets.h` mein, gitignored) | **ACTIVE — firmware changes yahan** |
 | `simulator/` | PC par nakli ESP32 + 3D kamra (Node + Three.js); chalana: `simulator/README.md` | ACTIVE — firmware ka behaviour badlo to yahan bhi badlo |
 | `README.md`, `.github/workflows/android-release.yml` | GitHub README + `v*` tag par APK release banane wala workflow | GitHub |

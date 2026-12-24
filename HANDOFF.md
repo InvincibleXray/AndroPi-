@@ -40,7 +40,8 @@
 2. ~~360° jaayza~~ ✅, ~~"Goal blocked"~~ ✅ [`test-results/`](test-results/2026-12-23-goal-blocked.md). Tang jagah mein atakna ✅ [`test-results/`](test-results/2026-12-24-stuck-in-tight-places.md).
 3. **ARCore tulna haath mein phone lekar** (user ke saath, 5 minute). ARCore behtar nikle tabhi Auto.
 4. **Tang jagah mein doori aur waqt:** BO motor se `chairs`/`clutter` kabhi 80 s mein bhi nahi pahunchta (jad nahi dhoondhi). BO motor ke saath cheezon se kabhi 1–4 cm hi bachta hai aur `pillars` mein 33–61 s lagte hain. Doori badhana. Dabbe/deewar ka door wala kinara camera ko nahi dikhta, wahin halka chhuna hota hai; kinare ki pehchan ek baar aazmayi, kaam ki nahi thi. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
-5. **Baaki dimaag Rust mein: CHAL RAHA HAI** (user, 2026-12-24: "naapne ki zaroorat nahi, Rust mein karo"): farsh/cheez alag karna, cheezon ki yaad, faisla-engine, safety gate + E-STOP. Kotlin fallback rahega; gate mein dono ka jawab nikalta hai aur zyada sakht wala maana jaata hai. "Gaadi ka prakaar" alag rakhna hai.
+5. **Baaki dimaag Rust mein: CODE LIKHA, CHALAYA NAHI** (branch `rust-rest`, sirf local): farsh/cheez alag karna, yaad, faisla-engine, safety gate + E-STOP ki doosri raay, mudne ke kadam, idhar-udhar dekhna. User ke "start" ke baad: Rust + Kotlin compile, saare test (6 Native milaan bhi), recorded drives par barabari, naya APK `andropi-sim-18` + Redmi, `pocket` aur bada ghar ek baar, report, tab `main` mein merge + push. Us se pehle `rust-rest` push/merge **mat karo**.
+   Code jaanch aur khule sawaal: [`CODE_REVIEW_2026-12-24`](reports/CODE_REVIEW_2026-12-24.md).
 6. Screen Kotlin mein hi. Poori Rust screen baad mein alag se aazma sakte hain.
 
 Aage ka sapna: zyada sensor, 4 pahiye, steering, self-driving jaisa system.
@@ -84,10 +85,16 @@ Logs: F7 ke baad app se export karke agent ko do.
 3. Mi 11X par Wireless debugging try kiya?
 4. "Robo Remote" baad mein Arbiter ke manual channel se judega: sahi hai?
 5. User ko haath se jaanchna hai: Simulator mode OFF, Start, phone ko ek landscape se doosre mein ghumao. Do ungli wala test: Forward dabaye rakho, doosri ungli se E-STOP, Clear; robot na hile.
+6. Peeche hatte waqt robot us farsh par ja sakta hai jahan wo khud abhi khada tha, bhale naksha use FREE na kahe? Abhi code haan kehta hai, CONTEXT niyam 12 nahi.
 
 ---
 
 ## 6. Pichhla session
+
+### 2026-12-24 (din) — Claude Code + 5 agent, sirf code
+- Teeno Rust hisse `rust-rest` mein jode, aaj ke niyam unme bhi laaye. Phir poori code jaanch aur theek karna: [`CODE_REVIEW_2026-12-24`](reports/CODE_REVIEW_2026-12-24.md).
+- **Kuch compile/test/simulate nahi hua.** User ke "start" se pehle gradle, cargo, simulator, adb **mat chalao**.
+- Physical: kuch nahi.
 
 ### 2026-12-24 (subah) — Claude Code + 2 agent + Helium
 - **Tang jagah mein atakna theek:** 10 jad mili, har ek ka apna commit. Number, tareeka aur kya baaki: [`stuck-in-tight-places`](test-results/2026-12-24-stuck-in-tight-places.md).
