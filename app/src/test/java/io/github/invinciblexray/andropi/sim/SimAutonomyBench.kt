@@ -192,7 +192,8 @@ internal class SimRig(val host: String, private val scope: CoroutineScope) {
     fun world(now: Long = System.currentTimeMillis()): NavigationWorldModel {
         val g = geo
         return NavigationWorldModel(
-            pose = localizer.localPoseFlow.value,
+            // Where it points now, as the app does.
+            pose = localizer.localPoseFlow.value.let { it.turnedBy(camera.turnSince(it.timestampNs)) },
             spatialMap = mapper.spatialMap.snapshot(),
             mapSummary = mapper.mapStateFlow.value,
             geometryTrust = g?.geometryTrust ?: GeometryTrustLevel.UNTRUSTED,
@@ -362,6 +363,7 @@ class SimAutonomyBench {
                 rig.recorder.awaitSaved()
                 say("measured: tilt ${rig.localizer.motionEstimator.tiltLearner.tiltErrorDeg} degrees off, distance x${rig.calibration.distance.scale}, motors start at ${rig.motorStart.learned}")
                 rig.rooms.save(rig.mapper.obstacles.lastingPositions(), 0L)
+                say("RUST gate: ${io.github.invinciblexray.andropi.rust.NativeGate.problem ?: "in use"}, ${io.github.invinciblexray.andropi.rust.NativeGate.differences} differences, ${io.github.invinciblexray.andropi.rust.NativeGate.late} late; memory in Rust: ${rig.mapper.obstacles.isInRust}; refused: ${io.github.invinciblexray.andropi.rust.NativeBrain.refused} ways, ${io.github.invinciblexray.andropi.rust.NativeMemory.refused} memory, ${io.github.invinciblexray.andropi.rust.NativeDecide.refused} decisions")
                 rig.calibration.onDriveEnd(rig.learned)?.let { rig.learned = it; say("LEARNED $it") }
             }
             for (id in CONDITIONS) rig.action("""{"action":"condition","id":"$id","value":false}""")

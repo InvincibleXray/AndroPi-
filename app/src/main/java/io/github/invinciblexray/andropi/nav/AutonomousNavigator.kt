@@ -453,9 +453,9 @@ class AutonomousNavigator(
 
     /** The sender refuses a whole command that turns too fast, and the next one would be the same. */
     private fun withinLimit(c: MotionCommand): MotionCommand {
-        // Motors that need a high duty cannot turn an inner wheel slowly backwards. Asked for that they drive a wider
+        // No motor turns an inner wheel slowly backwards. Asked for that the rover drives another
         // curve than the one the safety gate looked at, so that wheel stands instead.
-        val most = if (c.linearVelocityMps > 0f && commandSender.driveMinPwm > RoverCommandSender.NO_DRIVE_MIN_PWM) {
+        val most = if (c.linearVelocityMps > 0f) {
             2 * c.linearVelocityMps / commandSender.trackWidthM
         } else Float.MAX_VALUE
         val (v, w) = io.github.invinciblexray.andropi.nav.control.SteerInSteps.withinLimit(c.linearVelocityMps, c.angularVelocityRadS.coerceIn(-most, most))
@@ -957,7 +957,7 @@ class AutonomousNavigator(
             } else {
                 verdict.safeCommand
             }
-            sentOk = commandSender.sendCommand(toSend, nowMs)
+            sentOk = commandSender.sendCommand(toSend, nowMs, headingDeg = worldModel.pose.yawDeg)
             // Only what the rover says right now counts: in a gap of its data somebody else may have latched it.
             if (toSend.emergencyStop && automaticStop && safetyState.firmwareEstopLatched == false) latchedByApp = true
             commandSender.maybeSendHeartbeat(nowMs)

@@ -86,14 +86,14 @@ class BackingOff {
             .put(doing.ordinal).maybe(lastTickMs).maybe(lastMotionMs).maybe(noRoomSinceMs)
             .put(w != null).put(w?.x ?: 0f).put(w?.y ?: 0f).put(w?.yawDeg ?: 0f).put(w?.commandedMs ?: 0L).put(w?.furthestM ?: 0f).put(w?.isUsedUp == true)
             .put(a != null).put(a?.fromBackM ?: 0f).put(a?.commandedMs ?: 0L).put(a?.furthestM ?: 0f)
-        // Only a turn on the spot asks what stands around it.
-        val isSpotTurn = wanted.linearVelocityMps == 0f && wanted.angularVelocityRadS != 0f
-        val cells = NativeGate.putBody(sent, world, withCells = isSpotTurn, withPoints = isSpotTurn)
+        // Only a turn on the spot, or going back, asks what stands around it.
+        val looksAround = wanted.linearVelocityMps == 0f && wanted.angularVelocityRadS != 0f || doing == Doing.GOING_BACK
+        val cells = NativeGate.putBody(sent, world, withCells = looksAround, withPoints = looksAround)
         for ((x, y, atMs) in starts) sent.put(x).put(y).put(atMs)
         val map = world.spatialMap
         val got = NativeDecide.ask(
             NativeDecide.BACK_OFF, sent, fixed = 19, each = 3,
-            points = if (isSpotTurn) NativeBrain.flat(map.solidPoints) else FloatArray(0), others = if (isSpotTurn) NativeGate.walls(map) else FloatArray(0), cells = cells,
+            points = if (looksAround) NativeBrain.flat(map.solidPoints) else FloatArray(0), others = if (looksAround) NativeGate.walls(map) else FloatArray(0), cells = cells,
         ) ?: return null
         val command = when (got.int()) {
             0 -> wanted
@@ -145,6 +145,16 @@ class BackingOff {
             if (turned >= TURNED_DEG || isDrivenOn || (w.ahead == null && w.furthestM - back >= DRIVEN_ON_M)) way = null
         }
 
+        // After the first centimetre back the way ahead may look right again, and from there the turn: it went to and fro
+        // on every tick (seen in the simulator). So a way back once begun is long enough to be of use.
+        way?.let { w ->
+            if (wasGoingBack && wanted.linearVelocityMps > 0f && w.ahead == null && w.furthestM < LEAST_BACK_M && w.commandedMs <= BLIND_MS && BodyRoom.isBackFree(world)) {
+                doing = Doing.GOING_BACK
+                noRoomSinceMs = null
+                return go(-BACK_MPS, nowMs)
+            }
+        }
+
         val isSpotTurn = wanted.linearVelocityMps == 0f && wanted.angularVelocityRadS != 0f
         // Once on the way back a little more room, or it would stop and start at the limit.
         val margin = RoverSize.PLACE_ERROR_M + if (wasGoingBack || wasGoingOn) SPARE_M else 0f
@@ -174,7 +184,7 @@ class BackingOff {
     /** Back is no room: straight on instead, where the camera looks. Never back again on the same way. */
     private fun goOn(way: Way, world: NavigationWorldModel, nowMs: Long): MotionCommand {
         val a = way.ahead ?: Ahead(way.backM(world.pose)).also { way.ahead = it }
-        val isUsedUp = a.furthestM >= MAX_ON_M || a.commandedMs > BLIND_MS + a.furthestM / BACK_MPS * 1_500
+        val isUsedUp = a.furthestM >= MAX_ON_M || a.commandedMs > ON_BLIND_MS + a.furthestM / BACK_MPS * 1_500
         if (isUsedUp || !BodyRoom.isAheadFree(world)) return noRoom(nowMs)
         doing = Doing.GOING_ON
         noRoomSinceMs = null
@@ -211,6 +221,10 @@ class BackingOff {
         const val MAX_ON_M = 0.30f
         /** So long it may be told to go back without the camera having seen any of it. */
         const val BLIND_MS = 700L
+        /** Ahead it sees where it goes. Long enough for [MotorStartLearner] to find the duty of weak motors, and less than the stall guard. */
+        const val ON_BLIND_MS = 2_200L
+        /** At least so far once it goes back. */
+        const val LEAST_BACK_M = 0.04f
         private const val SETTLE_MS = 400L
         private const val PATIENCE_MS = 1_000L
         private const val MAX_TICK_MS = 500L

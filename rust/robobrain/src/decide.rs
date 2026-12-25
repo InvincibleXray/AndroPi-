@@ -60,6 +60,10 @@ const BACK_MPS: f32 = 0.12;
 const MAX_BACK_M: f32 = 0.12;
 const MAX_ON_M: f32 = 0.30;
 const BLIND_MS: f32 = 700.0;
+/// Ahead it sees where it goes, and the duty of weak motors has to be found in this time.
+const ON_BLIND_MS: f32 = 2_200.0;
+/// At least so far once it goes back.
+const LEAST_BACK_M: f32 = 0.04;
 const SETTLE_MS: i64 = 400;
 const PATIENCE_MS: i64 = 1_000;
 const MAX_TICK_MS: i64 = 500;
@@ -108,8 +112,8 @@ struct BackingOff {
 }
 
 /// Told to go for so long without the camera having seen it move that far.
-fn is_too_long(commanded_ms: i64, moved_m: f32) -> bool {
-    commanded_ms as f32 > BLIND_MS + moved_m / BACK_MPS * 1_500.0
+fn is_too_long(commanded_ms: i64, moved_m: f32, blind_ms: f32) -> bool {
+    commanded_ms as f32 > blind_ms + moved_m / BACK_MPS * 1_500.0
 }
 
 impl BackingOff {
@@ -143,6 +147,14 @@ impl BackingOff {
         if is_over {
             self.way = None;
         }
+        // The way ahead may look right again after the first centimetre: not to and fro on every tick.
+        if let Some(way) = self.way.as_ref() {
+            if was_going_back && v > 0.0 && way.ahead.is_none() && way.furthest_m < LEAST_BACK_M && way.commanded_ms <= BLIND_MS as i64 && world.is_straight_free(-1.0, PLACE_ERROR_M)? {
+                self.doing = GOING_BACK;
+                self.no_room_since_ms = None;
+                return Some(BACK);
+            }
+        }
 
         let is_spot_turn = v == 0.0 && w != 0.0;
         // Once on the way a little more room, or it would stop and start at the limit.
@@ -165,7 +177,7 @@ impl BackingOff {
                 Way { x: world.x, y: world.y, yaw_deg, commanded_ms: 0, furthest_m: 0.0, is_used_up: false, ahead: None }
             }
         };
-        if way.furthest_m >= MAX_BACK_M || is_too_long(way.commanded_ms, way.furthest_m) {
+        if way.furthest_m >= MAX_BACK_M || is_too_long(way.commanded_ms, way.furthest_m, BLIND_MS) {
             way.is_used_up = true;
         }
         let command = if way.ahead.is_none() && !way.is_used_up && world.is_straight_free(-1.0, PLACE_ERROR_M)? {
@@ -184,7 +196,7 @@ impl BackingOff {
     fn go_on(&mut self, way: &mut Way, world: &World, now: i64) -> Option<i32> {
         let back = way.back_m(world.x, world.y);
         let a = way.ahead.get_or_insert(GoingOn { from_back_m: back, commanded_ms: 0, furthest_m: 0.0 });
-        let is_used_up = a.furthest_m >= MAX_ON_M || is_too_long(a.commanded_ms, a.furthest_m);
+        let is_used_up = a.furthest_m >= MAX_ON_M || is_too_long(a.commanded_ms, a.furthest_m, ON_BLIND_MS);
         if is_used_up || !world.is_straight_free(1.0, PLACE_ERROR_M)? {
             return Some(self.no_room(now));
         }

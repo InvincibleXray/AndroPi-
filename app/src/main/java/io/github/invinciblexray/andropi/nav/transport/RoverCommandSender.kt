@@ -44,6 +44,7 @@ class RoverCommandSender(
     private var sequenceNumber: Long = 1L
     private var lastCommandSentMs: Long = 0L
     private var lastSentCommand: MotionCommand? = null
+    private var lastWire: Pair<Float, Float>? = null
 
     /**
      * The duty from which the rover's motors really turn, for autonomous driving. Cheap gear motors do
@@ -58,10 +59,30 @@ class RoverCommandSender(
      * same order as asked. Manual driving keeps its verified duties, and turning on the spot has its
      * own minimum in the firmware.
      */
-    private fun liftedForMotors(c: MotionCommand): Pair<Float, Float> {
+    private fun liftedForMotors(c: MotionCommand, headingDeg: Float?, nowMs: Long): Pair<Float, Float> {
+        if (abs(c.linearVelocityMps) < PIVOT_LINEAR_MPS || c.source.contains("MANUAL", ignoreCase = true)) {
+            curve.reset()
+            return c.linearVelocityMps to c.angularVelocityRadS
+        }
+        val both = bothDriving(c)
+        val standing = curve.next(c.linearVelocityMps, c.angularVelocityRadS, headingDeg, nowMs, maxOf(abs(c.linearVelocityMps), NO_DRIVE_MIN_PWM / 255f) / trackWidthM)
+        if (standing == CurveKeeper.Standing.NONE) return both
+        // The other wheel keeps the speed it was given, but at least what turns it, and at most what the firmware turns.
+        val isLeft = standing == CurveKeeper.Standing.LEFT
+        val given = if (isLeft) both.first + both.second * trackWidthM / 2f else both.first - both.second * trackWidthM / 2f
+        val least = driveMinPwm / 255f
+        val wheel = sign(c.linearVelocityMps) * abs(given).coerceAtLeast(least).coerceAtMost(maxOf(least, MAX_TURN_RAD_S * trackWidthM)).coerceAtMost(1f)
+        val turn = (if (isLeft) wheel else -wheel) / trackWidthM
+        // A narrow rover would turn faster than allowed with one wheel alone.
+        return if (abs(turn) > MAX_TURN_RAD_S) both else wheel / 2f to turn
+    }
+
+    private val curve = CurveKeeper()
+
+    private fun bothDriving(c: MotionCommand): Pair<Float, Float> {
         val v = c.linearVelocityMps
         val w = c.angularVelocityRadS
-        if (driveMinPwm <= NO_DRIVE_MIN_PWM || abs(v) < PIVOT_LINEAR_MPS || c.source.contains("MANUAL", ignoreCase = true)) return v to w
+        if (driveMinPwm <= NO_DRIVE_MIN_PWM) return v to w
         val min = driveMinPwm / 255f
         fun lift(wheel: Float) = if (abs(wheel) < STILL_WHEEL_MPS) 0f else sign(wheel) * (min + abs(wheel) * (1f - min))
         val left = lift(v - w * trackWidthM / 2f)
@@ -98,6 +119,8 @@ class RoverCommandSender(
     suspend fun reset() = mutex.withLock {
         lastCommandSentMs = 0L
         lastSentCommand = null
+        lastWire = null
+        curve.reset()
         lastSentMotion = null
     }
 
@@ -112,9 +135,14 @@ class RoverCommandSender(
         command: MotionCommand,
         nowMs: Long = System.currentTimeMillis(),
         force: Boolean = false,
+        /** Where the rover points now by its gyro; null = unknown, then curves are not kept (see [CurveKeeper]). */
+        headingDeg: Float? = null,
     ): Boolean = mutex.withLock {
         val isMotion = !command.emergencyStop &&
             !(command.linearVelocityMps == 0.0f && command.angularVelocityRadS == 0.0f)
+
+        // Worked out for every command, also one that is not sent: it adds up the time in between.
+        val wire = if (isMotion && isValidCommand(command)) liftedForMotors(command, headingDeg, nowMs) else null.also { curve.reset() }
 
         // Rate limit: skip redundant frames if the command is identical and recent.
         // - Non-zero motion: re-sent at least every motionRefreshIntervalMs so the firmware
@@ -127,7 +155,8 @@ class RoverCommandSender(
             val isIdentical = lastSentCommand != null &&
                 lastSentCommand?.emergencyStop == command.emergencyStop &&
                 lastSentCommand?.linearVelocityMps == command.linearVelocityMps &&
-                lastSentCommand?.angularVelocityRadS == command.angularVelocityRadS
+                lastSentCommand?.angularVelocityRadS == command.angularVelocityRadS &&
+                (headingDeg == null || lastWire == wire)
             val window = if (isShortLived(command)) minOf(motionRefreshIntervalMs, AUTO_TURN_REFRESH_MS) else if (isMotion) motionRefreshIntervalMs else heartbeatIntervalMs
 
             if (isIdentical && elapsed in 0 until window) {
@@ -162,7 +191,7 @@ class RoverCommandSender(
             // Straight manual drive (w = 0) maps on the firmware through the same
             // applyMotion(v, 0) -> roundf(|v| / 1.0 * 255) as legacy MOVE_FORWARD, so the
             // physically verified Slow/Normal/Fast PWM 64/128/255 is unchanged.
-            val (wireV, wireW) = liftedForMotors(command)
+            val (wireV, wireW) = wire ?: (command.linearVelocityMps to command.angularVelocityRadS)
             val json = BridgeCodec.encodeDrive(
                 linearMps = wireV,
                 angularRadS = wireW,
@@ -176,6 +205,7 @@ class RoverCommandSender(
         if (success) {
             lastCommandSentMs = nowMs
             lastSentCommand = command
+            lastWire = wire
             lastSentMotion = CommandedMotion(
                 linearMps = if (command.emergencyStop) 0.0f else command.linearVelocityMps,
                 angularRadS = if (command.emergencyStop) 0.0f else command.angularVelocityRadS,

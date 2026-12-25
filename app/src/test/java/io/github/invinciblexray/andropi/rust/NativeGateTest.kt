@@ -267,6 +267,8 @@ class NativeGateTest {
         assertEquals(SafetyGateAction.STOP, v.action)
         assertEquals(0f, v.safeCommand.linearVelocityMps)
         assertEquals(listOf(NativeGate.LATE), v.reasons)
+        assertNull("one pause is no reason to leave Rust out", NativeGate.problem)
+        repeat(NativeGate.MOST_LATE - 1) { assertEquals(0f, vet(auto(0.1f, 0f)).safeCommand.linearVelocityMps) }
         assertNotNull(NativeGate.problem)
         assertEquals("then without Rust", 0.1f, vet(auto(0.1f, 0f)).safeCommand.linearVelocityMps)
 

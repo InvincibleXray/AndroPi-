@@ -86,6 +86,10 @@ internal object NativeGate {
         private set
 
     private val differenceCount = AtomicInteger()
+    private val lateCount = AtomicInteger()
+
+    /** How often an answer came too late while driving. */
+    val late: Int get() = lateCount.get()
 
     /** How often the two came to different results while driving. */
     val differences: Int get() = differenceCount.get()
@@ -133,7 +137,8 @@ internal object NativeGate {
         val r = runCatching { if (stand != null) stand(question) else answerNow(question) }.getOrNull()
         val tookMs = (System.nanoTime() - start) / 1_000_000L
         if (tookMs > LATE_MS) {
-            turnOff("an answer took $tookMs ms")
+            // One pause of a phone (memory being cleaned up) makes Kotlin just as late: that tick stands still, no more.
+            if (lateCount.incrementAndGet() >= MOST_LATE) turnOff("$MOST_LATE answers were late, the last one took $tookMs ms")
             return Answer(null, isLate = true)
         }
         if (r == null || !isUsable(r, question)) {
@@ -165,6 +170,7 @@ internal object NativeGate {
         problem = null
         fake = null
         differenceCount.set(0)
+        lateCount.set(0)
     }
 
     /** True when [a] is no motion, or the same way as [b] and not faster. */
@@ -212,6 +218,8 @@ internal object NativeGate {
 
     /** Half a tick of the navigator. Usually an answer takes far less than one millisecond. */
     private const val LATE_MS = 50L
+    /** So many late answers since the app started, and Rust is left out. */
+    const val MOST_LATE = 5
     private const val MAX_REACH = 100
     /** No state of a cell: outside of the map nothing is free. */
     private const val OUTSIDE: Byte = 3

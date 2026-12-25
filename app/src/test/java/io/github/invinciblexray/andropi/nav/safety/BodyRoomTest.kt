@@ -142,6 +142,24 @@ class BodyRoomTest {
         assertTrue("$backTicks ticks blind", backTicks in 3..9)
     }
 
+    /** Seen in the simulator: a centimetre back the way ahead looked right again, and from there the turn: to and fro for seconds. */
+    @Test
+    fun onceItGoesBack_itDoesSoForAFewCentimetres() {
+        val backing = BackingOff()
+        var x = 0f
+        var t = now
+        fun step(wanted: MotionCommand): Float {
+            t += 100
+            return backing.check(wanted, world(beside, x = x, atMs = t), t).linearVelocityMps.also { x += it * 0.1f }
+        }
+        assertTrue(step(auto(0f, 0.6f)) < 0f)
+        var back = 0
+        while (step(auto(0.12f, 0f)) < 0f) back++
+        assertTrue("went on back for $back ticks, to $x", back >= 2 && x in -0.08f..-0.025f)
+        t += 100
+        assertEquals("a stop is a stop", 0f, backing.check(MotionCommand.STOP, world(beside, x = x, atMs = t), t).linearVelocityMps)
+    }
+
     /** Along a wall no place is better than the one before. */
     @Test
     fun alongAWall_notFurtherBackThanTheLimit_inAll() {
