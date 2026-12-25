@@ -59,6 +59,25 @@ class FarWayTest {
         assertTrue("home, at $x, $y", home.distanceTo(x, y) < 0.1f)
     }
 
+    /** Simulator, big house: back to the start 2 m ahead it drove 18 m round the whole house, the way it came. */
+    @Test
+    fun aNearGoalAndALongWayRound_straightThereFirst_andRoundWhenThatGetsNoNearer() {
+        drive(0f to 0f, 5f to 0f, 5f to 5f, 0f to 5f, 0f to 2f)
+        val straight = FarWay()
+        for (i in 0..40) {
+            nowMs += 500
+            assertSame("at $i", home, straight.towards(home, LocalPose(yM = 2f - i * 0.04f), places, nowMs))
+        }
+        val held = FarWay()
+        var roundAfterMs: Long? = null
+        val fromMs = nowMs
+        repeat(300) {
+            nowMs += 100
+            if (held.towards(home, LocalPose(yM = 2f), places, nowMs) !== home && roundAfterMs == null) roundAfterMs = nowMs - fromMs
+        }
+        assertTrue("round after $roundAfterMs ms", roundAfterMs != null && roundAfterMs!! in 14_000L..20_000L)
+    }
+
     @Test
     fun theTargetStaysTheSameObject_untilItIsNear() {
         roundTheWall()

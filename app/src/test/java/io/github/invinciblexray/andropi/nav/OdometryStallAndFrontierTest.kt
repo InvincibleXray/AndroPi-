@@ -251,27 +251,6 @@ class OdometryStallAndFrontierTest {
         assertFalse("Full path expected once the gap is known free", navigator.activePath.value!!.isPartial)
     }
 
-    /** Simulator, big house: 18 m round the whole house for a goal 1.8 m ahead. */
-    @Test
-    fun aLongWayRoundToANearGoal_triesTheShortWayFirst_andGoesRoundWhenThatLeadsNowhere() = runBlocking {
-        markFree(10..15, 10..14)
-        markFree(18..21, 10..14)
-        // Round on one side: down, along and up again.
-        markFree(8..11, 1..14)
-        markFree(8..22, 1..4)
-        markFree(19..22, 1..14)
-        val navigator = AutonomousNavigator(commandSender = sender)
-        val base = System.currentTimeMillis()
-        assertTrue(navigator.setGoal(LocalGoal(targetX = 1.75f, targetY = 0.0f), world(base)).isValid)
-        val first = navigator.activePath.value!!
-        assertTrue("the short way first: ${first.waypoints}", first.isPartial && first.waypoints.last().xM > 0.5f && first.waypoints.all { kotlin.math.abs(it.yM) < 0.6f })
-        // It shows no way on: after a while round, on the way it knows from end to end.
-        var t = base
-        while (t < base + 16_000) { t += 100; navigator.tickAt(t, minOf((t - base) * 0.0001f, first.waypoints.last().xM)) }
-        val then = navigator.activePath.value
-        assertTrue("round: ${then?.waypoints}", then != null && !then.isPartial && then.totalLengthM > 5f)
-    }
-
     @Test
     fun noKnownFreeProgressPossible_holdsStopWithWaitingForPerception() = runBlocking {
         // Only the rover cell and the goal cell are known FREE; everything between is UNCERTAIN.

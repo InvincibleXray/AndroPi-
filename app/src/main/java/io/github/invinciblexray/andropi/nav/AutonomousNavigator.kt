@@ -156,7 +156,6 @@ class AutonomousNavigator(
         refusedWays.reset()
         backingOff.reset()
         turnedForCurve = null
-        otherSide = null
         noRoomClosedMs = null
         isGoingToLook = false
         leavingFor = null
@@ -216,9 +215,9 @@ class AutonomousNavigator(
      * only when the goal is cut off merely by UNCERTAIN cells — see
      * [AStarGridPlanner.planFrontierSubgoal]). UNCERTAIN is never traversed.
      */
-    private fun planTowards(worldModel: NavigationWorldModel, goal: LocalGoal, nowMs: Long): PlanOutcome {
+    private fun planTowards(worldModel: NavigationWorldModel, goal: LocalGoal): PlanOutcome {
         val full = planner.planPath(worldModel, goal)
-        if (full is PlanningResult.Success) return PlanOutcome(straighterThan(full.path, worldModel, goal, nowMs) ?: full.path, null)
+        if (full is PlanningResult.Success) return PlanOutcome(full.path, null)
         val fullReason = (full as PlanningResult.Failure).reason
         return when (val partial = planner.planFrontierSubgoal(worldModel, goal, _activePath.value?.takeIf { it.isPartial }?.waypoints?.lastOrNull())) {
             is PlanningResult.Success -> PlanOutcome(partial.path, null)
@@ -235,45 +234,6 @@ class AutonomousNavigator(
         }
     }
 
-    /** The goal towards which it tries the short way first, and since when. */
-    private var shortWay: Pair<LocalGoal, Long>? = null
-
-    /**
-     * The only way known from end to end goes a long way round, though the goal is near: 18 m round the whole house
-     * for 1.8 m straight on whose floor was not seen yet (simulator). Then first towards the goal, over floor seen
-     * free as always, and round only when that shows no way on.
-     */
-    private fun straighterThan(full: PlannedPath, worldModel: NavigationWorldModel, goal: LocalGoal, nowMs: Long): PlannedPath? {
-        val directM = hypot(goal.targetX - worldModel.pose.xM, goal.targetY - worldModel.pose.yM)
-        if (full.totalLengthM <= directM * LONG_WAY_TIMES + LONG_WAY_M || look.isDoneAt(worldModel.pose, goal)) return null
-        val since = shortWay?.takeIf { it.first === goal }?.second ?: nowMs.also { shortWay = goal to it }
-        if (nowMs - since !in 0..SHORT_WAY_MS) return null
-        // The planner's own partial way would lead round to the goal as well, so this is the straight line itself.
-        val map = worldModel.spatialMap
-        val pose = worldModel.pose
-        val steps = kotlin.math.ceil(directM / (map.resolutionM / 2)).toInt().coerceAtLeast(1)
-        val solid = map.solidPoints + map.wallFeet + map.wallEnds + map.deadEnds
-        var end = 0
-        var isSeen = true
-        for (i in 1..steps) {
-            val x = pose.xM + (goal.targetX - pose.xM) * i / steps
-            val y = pose.yM + (goal.targetY - pose.yM) * i / steps
-            val gx = Math.round(x / map.resolutionM) + map.gridWidth / 2
-            val gy = Math.round(y / map.resolutionM) + map.gridHeight / 2
-            val state = map.cells.getOrNull(gx)?.getOrNull(gy)?.state ?: return null
-            // Something known stands in the way.
-            if (state == io.github.invinciblexray.andropi.mapping.MapCellState.OCCUPIED || solid.any { hypot(it.first - x, it.second - y) < map.clearanceM }) return null
-            if (state != io.github.invinciblexray.andropi.mapping.MapCellState.FREE) isSeen = false
-            if (isSeen) end = i
-        }
-        val way = listOf(0, end).distinct().map { i ->
-            val x = pose.xM + (goal.targetX - pose.xM) * i / steps
-            val y = pose.yM + (goal.targetY - pose.yM) * i / steps
-            io.github.invinciblexray.andropi.nav.planner.Waypoint(x, y, Math.round(x / map.resolutionM) + map.gridWidth / 2, Math.round(y / map.resolutionM) + map.gridHeight / 2)
-        }
-        return PlannedPath(way, directM * end / steps, isPartial = true)
-    }
-
     /** On the way to a place to look from, because the last one showed no way on. */
     private var isGoingToLook = false
 
@@ -284,7 +244,7 @@ class AutonomousNavigator(
     private fun planWay(worldModel: NavigationWorldModel, goal: LocalGoal, nowMs: Long): PlanOutcome {
         noWay?.takeIf { (at, since) -> at === goal && nowMs - since in 0 until NO_WAY_AGAIN_MS && look.isDoneAt(worldModel.pose, goal) }?.let { return it.third }
         noWay = null
-        val towards = planTowards(worldModel, goal, nowMs)
+        val towards = planTowards(worldModel, goal)
         if (goal !== _activeGoal.value && (towards.reason == GOAL_BLOCKED || towards.reason == WAY_BLOCKED)) {
             // Not the goal, only a place on the way to it that was taken from memory: another one will do.
             farWay.blocked(goal, nowMs)
@@ -310,7 +270,7 @@ class AutonomousNavigator(
         map.earlierPoints += map.deadEnds
         map.deadEnds = emptyList()
         // Standing with no way at all, it need not search ten times a second.
-        return planTowards(worldModel, goal, nowMs).also { if (it.path == null) noWay = Triple(goal, nowMs, it) }
+        return planTowards(worldModel, goal).also { if (it.path == null) noWay = Triple(goal, nowMs, it) }
     }
 
     /** The goal for which it leaves a place where the way in the map is closed in truth, and since when. */
@@ -495,39 +455,10 @@ class AutonomousNavigator(
         return turnSteps.next(command, errorDeg, pose.yawDeg, takenMs(pose, nowMs), nowMs)
     }
 
-    /** A turn on the spot that goes round the long way, because the short one has no room. */
-    private class OtherSide(val isLeft: Boolean, val xM: Float, val yM: Float, val sinceMs: Long) {
-        var isOver = false
-    }
-
-    private var otherSide: OtherSide? = null
-    /** The turn on the spot that is wanted now, 0 for none. */
-    private var lastSpotTurn = 0f
-
-    private fun roundTheOtherSide(c: MotionCommand, pose: io.github.invinciblexray.andropi.localization.LocalPose, nowMs: Long): MotionCommand {
-        val isSpotTurn = c.linearVelocityMps == 0f && c.angularVelocityRadS != 0f
-        val o = otherSide
-        // Once it drives or looks around it is over; a pause between two steps is not.
-        if (o != null && (c.linearVelocityMps != 0f || nowMs - o.sinceMs !in 0..OTHER_SIDE_MS || hypot(o.xM - pose.xM, o.yM - pose.yM) >= CURVE_AGAIN_M)) o.isOver = true
-        val turned = if (isSpotTurn && o != null && !o.isOver && c.source != LookAround.SOURCE) {
-            c.copy(angularVelocityRadS = kotlin.math.abs(c.angularVelocityRadS) * if (o.isLeft) 1 else -1)
-        } else c
-        lastSpotTurn = if (isSpotTurn) turned.angularVelocityRadS else 0f
-        return turned
-    }
-
     /** There is no room for the turn it wants. */
-    private fun findOtherWay(worldModel: NavigationWorldModel, nowMs: Long) {
-        val pose = worldModel.pose
+    private fun findOtherWay(pose: io.github.invinciblexray.andropi.localization.LocalPose, nowMs: Long) {
         // This look cannot be had from here: go on with the next one.
         if (look.skipForNoRoom(nowMs)) return
-        // A corner is held on this side only: round the long way it gets there too. Not twice at one place, or it would go to and fro.
-        val wanted = lastSpotTurn
-        val isTried = otherSide?.let { nowMs - it.sinceMs in 0..OTHER_SIDE_AGAIN_MS && hypot(it.xM - pose.xM, it.yM - pose.yM) < CURVE_AGAIN_M } == true
-        if (wanted != 0f && !isTried && !io.github.invinciblexray.andropi.nav.safety.BodyRoom.turnTouches(-wanted, worldModel)) {
-            otherSide = OtherSide(isLeft = wanted < 0f, pose.xM, pose.yM, nowMs)
-            return
-        }
         spotTurnHeading?.let { ways.close(it, pose) }
         noRoomClosedMs = nowMs
     }
@@ -994,7 +925,7 @@ class AutonomousNavigator(
             if (autonomousProposed.source != "TURN_TO_PATH") {
                 spotTurnHeading = Math.toRadians(worldModel.pose.yawDeg.toDouble()).toFloat() + kotlin.math.sign(autonomousProposed.angularVelocityRadS) * NO_ROOM_TURN_RAD
             }
-            autonomousProposed = backingOff.check(roundTheOtherSide(autonomousProposed, worldModel.pose, nowMs), worldModel, nowMs)
+            autonomousProposed = backingOff.check(autonomousProposed, worldModel, nowMs)
             when (backingOff.doing) {
                 BackingOff.Doing.SETTLING -> stateMachine.transition(NavigationState.AVOIDING, BACKING_OFF, nowMs)
                 BackingOff.Doing.GOING_BACK -> {
@@ -1005,7 +936,7 @@ class AutonomousNavigator(
                 BackingOff.Doing.GOING_ON -> stateMachine.transition(NavigationState.AVOIDING, GOING_ON, nowMs)
                 BackingOff.Doing.NO_ROOM -> {
                     stateMachine.transition(NavigationState.STOPPING, NavigationSafetyGate.NO_ROOM_TO_TURN, nowMs)
-                    if (backingOff.needsOtherWay(nowMs)) findOtherWay(worldModel, nowMs)
+                    if (backingOff.needsOtherWay(nowMs)) findOtherWay(worldModel.pose, nowMs)
                 }
                 BackingOff.Doing.NOTHING -> Unit
             }
@@ -1045,7 +976,7 @@ class AutonomousNavigator(
         val isRefused = NavigationSafetyGate.TOO_CLOSE_BESIDE in verdict.reasons ||
             arbitrated.command.linearVelocityMps > 0f && NavigationSafetyGate.NO_ROOM_TO_TURN in verdict.reasons
         if (backingOff.doing == BackingOff.Doing.NOTHING) refusedWays.note(worldModel.pose, isRefused, nowMs)
-        if (!isRefused) backingOff.notHeld() else if (backingOff.held(nowMs)) findOtherWay(worldModel, nowMs)
+        if (!isRefused) backingOff.notHeld() else if (backingOff.held(nowMs)) findOtherWay(worldModel.pose, nowMs)
 
         // 5. Transmit Safe Command to ESP32 (only if transport is connected)
         var sentOk = false
@@ -1177,17 +1108,9 @@ class AutonomousNavigator(
 
         /** N2: speed cap while following a partial (frontier) path. */
         private const val SEEING_TURN_RAD_S = 0.35f
-        /** A known way this much longer than straight to the goal is a long way round. */
-        private const val LONG_WAY_TIMES = 2f
-        private const val LONG_WAY_M = 2f
-        /** So long it tries the short way, also when that ends in front of a wall. */
-        private const val SHORT_WAY_MS = 15_000L
         /** Further than it goes back to have room. */
         private const val CURVE_AGAIN_M = 0.20f
         private const val CURVE_AGAIN_MS = 10_000L
-        /** Time for a whole turn in steps. */
-        private const val OTHER_SIDE_MS = 15_000L
-        private const val OTHER_SIDE_AGAIN_MS = 30_000L
         /** What the steps of a turn on the spot can hit. */
         private const val CURVE_AGAIN_RAD = 0.12f
         const val FRONTIER_CREEP_SPEED_MPS = 0.12f

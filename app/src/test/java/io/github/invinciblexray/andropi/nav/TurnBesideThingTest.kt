@@ -101,11 +101,12 @@ class TurnBesideThingTest {
         assertTrue(run.told, run.longestStandS < 5f)
     }
 
-    /** Simulator, dead end: held on the right, nothing on the left, and it stood there until the end of the drive. */
+    /** Simulator, dead end: held on the right, nothing on the left, and it stood there until the end of the drive. Turning on
+     * round the long way by a rule of its own was tried and took 28 s instead of 11. */
     @Test
-    fun noRoomOnTheShortSide_norAheadNorBack_turnsRoundTheLongWay() {
+    fun noRoomOnOneSide_norAheadNorBack_getsAwayAllTheSame() {
         val r = drive(Pair(0.075f, 0.126f), LocalGoal(-0.6f, 0.9f), freeBehind = true, freeAhead = false, seenBehind = false)
         assertEquals(r.told, NavigationState.GOAL_REACHED, r.state)
-        assertTrue(r.told, r.nearestM > 0.01f && r.longestStandS < 12f && r.backM == 0f)
+        assertTrue(r.told, r.nearestM > 0.01f && r.longestStandS < 5f && r.backM == 0f)
     }
 }
