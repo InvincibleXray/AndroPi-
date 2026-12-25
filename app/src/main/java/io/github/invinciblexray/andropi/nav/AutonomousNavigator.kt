@@ -451,6 +451,11 @@ class AutonomousNavigator(
         return turnSteps.next(command, errorDeg, pose.yawDeg, takenMs(pose, nowMs), nowMs)
     }
 
+    /** Turning faster than this while it drives, the camera sees no way any more and the rover has to stop (measured from 25 degrees a second on). */
+    private fun seeing(c: MotionCommand): MotionCommand =
+        if (c.linearVelocityMps <= 0f || kotlin.math.abs(c.angularVelocityRadS) <= SEEING_TURN_RAD_S) c
+        else c.copy(angularVelocityRadS = c.angularVelocityRadS.coerceIn(-SEEING_TURN_RAD_S, SEEING_TURN_RAD_S))
+
     /** The sender refuses a whole command that turns too fast, and the next one would be the same. */
     private fun withinLimit(c: MotionCommand): MotionCommand {
         // No motor turns an inner wheel slowly backwards. Asked for that the rover drives another
@@ -842,7 +847,7 @@ class AutonomousNavigator(
                         if (wayAheadClosed || ways.isGoingAround(worldModel.pose)) driveAlong(activeOrReplannedPath, worldModel, currentGoal, effectiveSpeedLimit, nowMs)
                         else controller.computeMotion(
                             path = activeOrReplannedPath, currentPose = worldModel.pose, goal = currentGoal, speedLimitMps = effectiveSpeedLimit, nowMs = nowMs,
-                        ).toMotionCommand().let { pastWall(it, activeOrReplannedPath, worldModel.pose) }
+                        ).toMotionCommand().let { pastWall(it, activeOrReplannedPath, worldModel.pose) }.let(::seeing)
                     } else null
                     blindStarts.note(
                         worldModel.pose, drivesForward = drive != null && drive.linearVelocityMps > 0f, isAllowance = worldModel.isStandingAllowance,
@@ -1062,6 +1067,7 @@ class AutonomousNavigator(
         const val STALL_MIN_PROGRESS_M = 0.05f
 
         /** N2: speed cap while following a partial (frontier) path. */
+        private const val SEEING_TURN_RAD_S = 0.35f
         const val FRONTIER_CREEP_SPEED_MPS = 0.12f
         /** N2: closer than this to the partial path end => wait for perception. */
         const val FRONTIER_ARRIVAL_M = 0.15f

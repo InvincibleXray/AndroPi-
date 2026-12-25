@@ -60,21 +60,21 @@ class RoverCommandSender(
      * own minimum in the firmware.
      */
     private fun liftedForMotors(c: MotionCommand, headingDeg: Float?, nowMs: Long): Pair<Float, Float> {
-        if (abs(c.linearVelocityMps) < PIVOT_LINEAR_MPS || c.source.contains("MANUAL", ignoreCase = true)) {
+        val v = c.linearVelocityMps
+        val w = c.angularVelocityRadS
+        if (abs(v) < PIVOT_LINEAR_MPS || c.source.contains("MANUAL", ignoreCase = true)) {
             curve.reset()
-            return c.linearVelocityMps to c.angularVelocityRadS
+            return v to w
         }
-        val both = bothDriving(c)
-        val standing = curve.next(c.linearVelocityMps, c.angularVelocityRadS, headingDeg, nowMs, maxOf(abs(c.linearVelocityMps), NO_DRIVE_MIN_PWM / 255f) / trackWidthM)
-        if (standing == CurveKeeper.Standing.NONE) return both
-        // The other wheel keeps the speed it was given, but at least what turns it, and at most what the firmware turns.
-        val isLeft = standing == CurveKeeper.Standing.LEFT
-        val given = if (isLeft) both.first + both.second * trackWidthM / 2f else both.first - both.second * trackWidthM / 2f
+        // A sharp curve is one with the inner wheel standing, and without a heading there is nothing to go by.
+        if (headingDeg == null || abs(w) > CurveKeeper.GENTLE_RAD_S) {
+            curve.reset()
+            return bothDriving(c)
+        }
         val least = driveMinPwm / 255f
-        val wheel = sign(c.linearVelocityMps) * abs(given).coerceAtLeast(least).coerceAtMost(maxOf(least, MAX_TURN_RAD_S * trackWidthM)).coerceAtMost(1f)
-        val turn = (if (isLeft) wheel else -wheel) / trackWidthM
-        // A narrow rover would turn faster than allowed with one wheel alone.
-        return if (abs(turn) > MAX_TURN_RAD_S) both else wheel / 2f to turn
+        val centre = if (driveMinPwm <= NO_DRIVE_MIN_PWM) v else sign(v) * (least + abs(v) * (1f - least))
+        val (left, right) = curve.wheels(centre, w, headingDeg, nowMs, trackWidthM, least)
+        return ((left + right) / 2f).coerceIn(-1f, 1f) to ((right - left) / trackWidthM).coerceIn(-MAX_TURN_RAD_S, MAX_TURN_RAD_S)
     }
 
     private val curve = CurveKeeper()
