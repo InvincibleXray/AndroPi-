@@ -16,6 +16,7 @@ Simulator, BO motor, sirf camera, wahi code: setting band aur chalu baari-baari,
 | Beech ki doori, ausat | 34.9 cm | 34.6 cm |
 | 10 cm se paas chala (raaste ka hissa) | 1.2 % | 1.4 % |
 | Raasta, ausat | 3.34 m | 3.02 m |
+| Samay, ausat | 30.2 s | 27.2 s (zyadatar `chairs` aur `pocket` se) |
 
 - Kamre-kamre: `twoboxes` 7 → 13 cm aur `corner` 26 → 31 cm behtar; `chairs` 14 → 6 cm aur `pocket` 19 → 11 cm kharab. Har kamre mein 2 hi drive, isliye ye fark ittefaq ho sakte hain.
 - `chairs` mein chalu par raasta chhota tha (6.1 → 3.5 m), par paayon ke zyada paas se.
