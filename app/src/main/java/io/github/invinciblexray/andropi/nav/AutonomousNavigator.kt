@@ -456,6 +456,18 @@ class AutonomousNavigator(
         if (c.linearVelocityMps <= 0f || kotlin.math.abs(c.angularVelocityRadS) <= SEEING_TURN_RAD_S) c
         else c.copy(angularVelocityRadS = c.angularVelocityRadS.coerceIn(-SEEING_TURN_RAD_S, SEEING_TURN_RAD_S))
 
+    /** A curve the gate would stop: it would take the speed out and leave a turn on the spot without steps, wide of its mark. */
+    private fun touchingNothing(c: MotionCommand, path: PlannedPath, worldModel: NavigationWorldModel, nowMs: Long): MotionCommand {
+        if (c.linearVelocityMps <= 0f || c.angularVelocityRadS == 0f || !safetyGate.wouldTouch(c.linearVelocityMps, c.angularVelocityRadS, worldModel)) return c
+        val heading = bearingOf(path, worldModel.pose)
+        return when {
+            kotlin.math.abs(turnTo(heading, worldModel.pose)) > WayChooser.FACING_RAD -> turnOnTheSpot(heading, worldModel, nowMs)
+            // It already points there: past what stands beside it straight on, if that is free.
+            !safetyGate.wouldTouch(c.linearVelocityMps, 0f, worldModel) -> c.copy(angularVelocityRadS = 0f)
+            else -> c
+        }
+    }
+
     /** The sender refuses a whole command that turns too fast, and the next one would be the same. */
     private fun withinLimit(c: MotionCommand): MotionCommand {
         // No motor turns an inner wheel slowly backwards. Asked for that the rover drives another
@@ -847,7 +859,7 @@ class AutonomousNavigator(
                         if (wayAheadClosed || ways.isGoingAround(worldModel.pose)) driveAlong(activeOrReplannedPath, worldModel, currentGoal, effectiveSpeedLimit, nowMs)
                         else controller.computeMotion(
                             path = activeOrReplannedPath, currentPose = worldModel.pose, goal = currentGoal, speedLimitMps = effectiveSpeedLimit, nowMs = nowMs,
-                        ).toMotionCommand().let { pastWall(it, activeOrReplannedPath, worldModel.pose) }.let(::seeing)
+                        ).toMotionCommand().let { pastWall(it, activeOrReplannedPath, worldModel.pose) }.let { touchingNothing(seeing(it), activeOrReplannedPath, worldModel, nowMs) }
                     } else null
                     blindStarts.note(
                         worldModel.pose, drivesForward = drive != null && drive.linearVelocityMps > 0f, isAllowance = worldModel.isStandingAllowance,

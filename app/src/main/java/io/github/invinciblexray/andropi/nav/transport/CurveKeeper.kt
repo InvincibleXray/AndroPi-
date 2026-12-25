@@ -32,7 +32,7 @@ internal class CurveKeeper {
      */
     fun wheels(centreMps: Float, angularRadS: Float, headingDeg: Float?, nowMs: Long, trackM: Float, leastMps: Float): Pair<Float, Float> {
         note(centreMps, angularRadS, headingDeg, nowMs)
-        val difference = (angularRadS * trackM + (owedDeg * MPS_PER_DEG).toFloat()).coerceIn(-MOST_DIFFERENCE_MPS, MOST_DIFFERENCE_MPS)
+        val difference = (angularRadS + (owedDeg * RAD_S_PER_DEG).toFloat()).coerceIn(-MOST_RAD_S, MOST_RAD_S) * trackM
         if (difference == 0f) return centreMps to centreMps
         val centre = sign(centreMps) * maxOf(abs(centreMps), leastMps + abs(difference) / 2)
         return centre - difference / 2 to centre + difference / 2
@@ -42,7 +42,8 @@ internal class CurveKeeper {
         if (headingDeg == null || !headingDeg.isFinite()) return reset()
         val sinceMs = atMs?.let { nowMs - it }
         val turnedDeg = Math.IEEEremainder((headingDeg - this.headingDeg).toDouble(), 360.0)
-        val isOtherWay = angularRadS * askedRadS < 0f || linearMps * wentMps < 0f
+        // Nor from a curve to straight on: who steers has seen the heading, and beside a thing straight on is meant.
+        val isOtherWay = angularRadS * askedRadS < 0f || linearMps * wentMps < 0f || abs(angularRadS) <= STRAIGHT_RAD_S && abs(askedRadS) > STRAIGHT_RAD_S
         // After a pause, or when a place it knows again has moved the pose, there is nothing to make up for.
         owedDeg = if (sinceMs == null || isOtherWay || sinceMs !in 0..MAX_GAP_MS || abs(turnedDeg) > MAX_TURNED_DEG) 0.0
         else (owedDeg + Math.toDegrees(askedRadS * sinceMs / 1000.0) - turnedDeg).coerceIn(-MAX_OWED_DEG, MAX_OWED_DEG)
@@ -58,9 +59,10 @@ internal class CurveKeeper {
         /** What a wheel that slips or is held owes is not made up for later in one swing. */
         private const val MAX_OWED_DEG = 6.0
         /** The heading and the motors are each some 0.1 s late: with much more the rover would weave. */
-        private const val MPS_PER_DEG = 0.01
-        /** Half of it is the most by which a curve is faster than going straight. */
-        private const val MOST_DIFFERENCE_MPS = 0.12f
+        private const val RAD_S_PER_DEG = 0.05
+        private const val MOST_RAD_S = 0.6f
+        /** Up to here the safety gate looks at the command as going straight on. */
+        private const val STRAIGHT_RAD_S = 0.1f
         private const val MAX_GAP_MS = 400L
         private const val MAX_TURNED_DEG = 40.0
     }

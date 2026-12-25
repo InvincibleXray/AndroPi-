@@ -68,6 +68,8 @@ class CurveKeeperTest {
         assertEquals("a pause", -asked, difference(-0.3f, 0f, 2_000L), 1e-4f)
         difference(-0.3f, 0f, 2_100L)
         assertEquals("the pose was moved", -asked, difference(-0.3f, 90f, 2_200L), 1e-4f)
+        difference(-0.3f, 90f, 2_300L)
+        assertEquals("straight on", 0f, difference(0f, 90f, 2_400L), 1e-4f)
     }
 
     @Test

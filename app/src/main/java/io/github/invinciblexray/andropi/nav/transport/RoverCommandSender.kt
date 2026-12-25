@@ -202,6 +202,7 @@ class RoverCommandSender(
             success = transmit("drive", json, command)
         }
 
+        if (!success) curve.reset() // it did not drive what was not sent
         if (success) {
             lastCommandSentMs = nowMs
             lastSentCommand = command
