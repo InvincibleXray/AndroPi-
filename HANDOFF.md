@@ -39,10 +39,10 @@
 1. ~~Mudne se pehle jagah banana~~ ✅ Ho gaya: [`test-results/`](test-results/2026-12-23-back-off-before-turning.md).
 2. ~~360° jaayza~~ ✅, ~~"Goal blocked"~~ ✅ [`test-results/`](test-results/2026-12-23-goal-blocked.md). Tang jagah mein atakna ✅ [`test-results/`](test-results/2026-12-24-stuck-in-tight-places.md).
 3. **ARCore tulna haath mein phone lekar** (user ke saath, 5 minute). ARCore behtar nikle tabhi Auto.
-4. ~~Cheezon se doori badhana~~ ✅ [`keep-off-things`](test-results/2026-12-25-keep-off-things.md); naya APK phone par nahi chala. Agla: **ZipDepth** [Redmi par 57–93 ms](test-results/2026-12-25-zipdepth-speed.md), doori ki galti naapni hai; sirf rok sakega, "khaali" kabhi nahi bolega. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
+4. ~~Cheezon se doori badhana~~ ✅ [`keep-off-things`](test-results/2026-12-25-keep-off-things.md); naya APK phone par nahi chala. Agla: **ZipDepth** [Redmi par 57–93 ms](test-results/2026-12-25-zipdepth-speed.md), 0.4–1 m par doori theek par 12 % jhootha khatra; agla prayog: kai tasveerein sahmat hon tabhi door rakhe. Sirf rok sakega, "khaali" kabhi nahi bolega. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
 5. ~~Baaki dimaag Rust mein~~ ✅ [`rust-brain-and-curves`](test-results/2026-12-25-rust-brain-and-curves.md). Lambi drive Redmi par (garmi, battery, Rust ke der wale jawab) nahi naapi. Drives dobara chalane ke liye `tools/bench/`.
 6. Screen Kotlin mein hi. Rover wala phone screen band karke chalta hai: [`screen-off`](test-results/2026-12-25-screen-off.md). Remote app banne tak zameen par screen **chalu** rakho (E-STOP).
-7. **Remote app** (doosra phone): [plan](reports/REMOTE_APP_PLAN_2026-12-25.md). Helium bana raha hai, abhi repo se bahar (`%LOCALAPPDATA%\RoboBrainBuild\remote-wip`): link aur rover-hissa test pass, app compile baaki. Link toote to: default E-STOP, ya (setting) 3 s baad khud chale; E-STOP kabhi khud nahi khulega. Shakl user ki website pdfpage.tools jaisi (3D).
+7. **Remote app** (doosra phone): [plan](reports/REMOTE_APP_PLAN_2026-12-25.md). Helium bana raha hai, abhi repo se bahar (`%LOCALAPPDATA%\RoboBrainBuild\remote-wip`): link, rover-hissa aur remote app ke test pass (56 + 68 + 29), 3D icons bane; phone par nahi chala, repo mein laana baaki. Link toote to: default E-STOP, ya (setting) 3 s baad khud chale; E-STOP kabhi khud nahi khulega. Shakl user ki website pdfpage.tools jaisi (3D).
 8. ARCore simulator mein seedha nahi chalta; recording + playback se tulna ho sakti hai (section 2 ka 3).
 
 Aage ka sapna: zyada sensor, 4 pahiye, steering, self-driving jaisa system.
@@ -95,7 +95,7 @@ Logs: F7 ke baad app se export karke agent ko do.
 - **Raasta cheezon se door**, `main` mein. App test 904, Rust 75, 0 fail.
 - ZipDepth ki raftaar Redmi par naapi. Remote ka rover-hissa jaancha (repo mein nahi).
 - Drives ke waqt phone simulator se na jude: `SIM_HOST=127.0.0.1`.
-- Physical: kuch nahi. **Next:** remote app compile/test, ZipDepth ki doori, naya APK.
+- Physical: kuch nahi. **Next:** remote app phone par dekhna, phir repo mein laana; naya APK.
 
 ### 2026-12-25 — Claude Code + Helium
 - **Baaki dimaag Rust mein, jaancha aur `main` mein mila.** App tests 902, Rust 75, 0 fail.

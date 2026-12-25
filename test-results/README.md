@@ -7,7 +7,7 @@ Har test ki ek file: **kya jaancha, kya dikkat mili, kya nahi, aur asli number.*
 | Tareekh | Test | Nateeja |
 |---|---|---|
 | 2026-12-25 | [Raasta cheezon se door](2026-12-25-keep-off-things.md) | ✅ BO tang kamre 12/12; sabse kam doori 3 → 8 cm, beech ka number 6.5 → 17.5 cm; Rust = Kotlin; ⚠️ phone par nahi chala |
-| 2026-12-25 | [ZipDepth: Redmi par raftaar](2026-12-25-zipdepth-speed.md) | ⚠️ 57–93 ms, kaafi tez; doori ki galti nahi naapi, app mein nahi joda |
+| 2026-12-25 | [ZipDepth: Redmi par raftaar aur doori](2026-12-25-zipdepth-speed.md) | ⚠️ 57–93 ms, kaafi tez; 0.4–1 m par doori theek, par 12 % jhootha khatra; app mein nahi joda |
 | 2026-12-25 | [Rover ka phone screen band karke](2026-12-25-screen-off.md) | ✅ 3/3 drive, doze mein bhi; main thread 25 → 12 %; ⚠️ lambi drive aur battery nahi naapi |
 | 2026-12-25 | [Baaki dimaag Rust mein + modh theek](2026-12-25-rust-brain-and-curves.md) | ✅ BO motor tang kamre 10/12 → 14/14, 48.6 → 36.3 s; bada ghar 10/10; Rust = Kotlin; cheez se kabhi 1 cm hi bachta hai |
 | 2026-12-24 | [Tang jagah mein atakna](2026-12-24-stuck-in-tight-places.md) | ⚠️ 10 jad theek; `pillars` 3/3; BO motor `chairs`/`clutter` kabhi ab bhi atakte hain |
