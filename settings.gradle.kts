@@ -35,5 +35,5 @@ plugins {
 }
 
 rootProject.name = "AndroPi"
-include(":app")
+include(":app", ":link", ":remote")
 

@@ -25,14 +25,14 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 **control/safety**
 - `SafetyController.kt` (303): Deterministic Safety Controller (The Ultimate Hardware Gatekeeper).
 **core**
-- `AndroPiController.kt` (1821): The unified orchestrator for the AndroPi Android Node.
+- `AndroPiController.kt` (2138): The unified orchestrator for the AndroPi Android Node.
 - `AndroPiService.kt` (261): Foreground service that keeps AndroPi collecting, streaming video, and running perception continuously with the screen off or on.
 - `Logbook.kt` (118): Bounded, in-memory event log surfaced on the Logs screen.
 - `ModelTypes.kt` (186): Normalized 2D bounding box where coordinates are in [0.0, 1.0].
 - `NodeStatus.kt` (274): Whether a given sensor can be read at all.
 - `SafetyMirror.kt` (89): Local safety mirror — a secondary indicator, never an authority.
 - `SelfCalibration.kt` (97): What the rover found out about itself while driving.
-- `SettingsStore.kt` (411): Camera streaming and analysis resolution presets.
+- `SettingsStore.kt` (423): Camera streaming and analysis resolution presets.
 - `TelemetryAssembler.kt` (138): Assembles pure Phone Telemetry into a [TelemetryFrame].
 - `Units.kt` (82): Unit conversions, math, and time formatting shared by sensors, perception, and networking.
 **core/config**
@@ -95,7 +95,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `RoomMemory.kt` (111): What stood around a place where the rover once started.
 - `ThingMemory.kt` (77): Remembers recognised things (a chair, a bag) where they were seen, also when they are out of view.
 **nav**
-- `AutonomousNavigator.kt` (1140): Master Autonomous Navigation Orchestrator.
+- `AutonomousNavigator.kt` (1223): Master Autonomous Navigation Orchestrator.
 - `FollowMe.kt` (114): Keeps the goal of the navigator [GAP_M] behind one person.
 **nav/arbiter**
 - `CommandArbiter.kt` (212): Strict priority tiers for vehicle control commands.
@@ -166,6 +166,13 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `DetectorMetadata.kt` (33): Model readiness status for benchmark tracking.
 - `DetectorModelId.kt` (34): Model identifiers for on-device object detection benchmark and runtime selection.
 - `ModelRegistry.kt` (78): Central registry of supported neural object detection models for benchmark and runtime selection.
+**remote**
+- `FrameCodec.kt` (105): Thrown when a read timeout occurs after at least one byte of a frame (or its header) was already read.
+- `RemoteGate.kt` (560): Joins [RemoteControl] to the rover app on one 50 ms tick thread using a monotonic clock.
+- `RemoteKeyStore.kt` (142): Stores the pairing code encrypted with an Android Keystore AES-256-GCM key inside `noBackupFilesDir`, so it stays off backups, DataStore, and logs.
+- `RemoteServer.kt` (825): Dual-port TCP server for the rover's remote phone:
+- `RemoteSettings.kt` (178): RemoteSection
+- `RemoteVideo.kt` (112): ResizedJpeg, interface, RemoteVideoPacket, AndroidJpegResizer, RemoteVideoGate
 **robot/mode**
 - `RobotMode.kt` (23): High-level robot operational modes.
 **robot/sensors**
@@ -218,11 +225,11 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 **sim**
 - `JpegLuma.kt` (38): Turns a JPEG into brightness values, the same thing a camera's Y plane holds.
 - `SimBelief.kt` (55): What the app thinks (position, map, route), sent to the simulator so that it can draw it next to the truth and measure the error.
-- `SimCamera.kt` (297): What the simulated rover's phone camera and motion sensor report right now.
+- `SimCamera.kt` (300): What the simulated rover's phone camera and motion sensor report right now.
 - `SimCameraLink.kt` (226): One picture from the simulated rover's camera, with the motion sensor reading of the same moment.
 **ui**
 - `AndroPiScreen.kt` (164): App shell (landscape):
-- `AndroPiViewModel.kt` (613): ViewModel powering the unified Rover Brain Android interface.
+- `AndroPiViewModel.kt` (615): ViewModel powering the unified Rover Brain Android interface.
 - `MainActivity.kt` (78): Main Activity for AndroPi.
 **ui/components**
 - `CameraPreviewView.kt` (500): Camera Preview View with:
@@ -239,7 +246,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `DriveScreen.kt` (301): The one warning worth showing next to the drive buttons:
 - `LogsScreen.kt` (273): Records pictures, sensors and decisions of a drive, to look at and run again on a PC.
 - `SensorsScreen.kt` (169): SensorsScreen
-- `SettingsScreen.kt` (809): Camera mount geometry + rover kinematics (sent to the ESP32 as CONFIG) and the performance profile.
+- `SettingsScreen.kt` (818): Camera mount geometry + rover kinematics (sent to the ESP32 as CONFIG) and the performance profile.
 - `StatusStrip.kt` (171): One subsystem's honest state.
 **ui/theme**
 - `Color.kt` (48): 

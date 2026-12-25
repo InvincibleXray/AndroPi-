@@ -86,6 +86,19 @@ class AndroPiController(private val appContext: Context) {
   private val _followStatus = MutableStateFlow<String?>(null)
   val followStatus: StateFlow<String?> = _followStatus.asStateFlow()
 
+  private val _roverMode = MutableStateFlow(io.github.invinciblexray.andropi.robot.mode.RobotMode.MANUAL)
+  val roverMode: StateFlow<io.github.invinciblexray.andropi.robot.mode.RobotMode> = _roverMode.asStateFlow()
+
+  private val remoteKeyStore = io.github.invinciblexray.andropi.remote.RemoteKeyStore(appContext)
+  private val remoteLock = Any()
+  @Volatile private var remoteServer: io.github.invinciblexray.andropi.remote.RemoteServer? = null
+  private var remoteGate: io.github.invinciblexray.andropi.remote.RemoteGate? = null
+  private var activeRemotePolicy: io.github.invinciblexray.andropi.link.LinkLossPolicy? = null
+  private val _remoteHasKey = MutableStateFlow(false)
+  val remoteHasKey: StateFlow<Boolean> = _remoteHasKey.asStateFlow()
+  private val _remoteServerRunning = MutableStateFlow(false)
+  val remoteServerRunning: StateFlow<Boolean> = _remoteServerRunning.asStateFlow()
+
   /** Recognised things, remembered where they were seen. */
   private val thingMemory = io.github.invinciblexray.andropi.mapping.ThingMemory()
   private val _things = MutableStateFlow<List<io.github.invinciblexray.andropi.mapping.ThingMemory.Thing>>(emptyList())
@@ -530,9 +543,13 @@ class AndroPiController(private val appContext: Context) {
       }
     }
 
-    camera.wantsJpeg = { videoTransport.isSending }
+    camera.wantsJpeg = { videoTransport.isSending || remoteServer?.hasVideoWatchers() == true }
     camera.onLiveFrame = { payload, _ ->
       videoTransport.offer(payload)
+      remoteServer?.offerFrame(payload.jpeg, payload.timestamp, payload.width, payload.height)
+    }
+    simCamera.onJpegFrame = { jpeg, ts, w, h ->
+      remoteServer?.offerFrame(jpeg, ts, w, h)
     }
 
     // Camera geometry + last transmitted motion for the geometric pipeline (F3 / ZUPT context).
@@ -722,6 +739,9 @@ class AndroPiController(private val appContext: Context) {
 
   private fun onArPicture(frame: io.github.invinciblexray.andropi.core.model.CameraFrame, pose: io.github.invinciblexray.andropi.sensors.ArPose?) {
     feedVision(simulated = false, frame, _status.value.imu.reading)
+    remoteServer?.offerLazyFrame(System.currentTimeMillis(), frame.width, frame.height) {
+      frame.luma?.let { io.github.invinciblexray.andropi.sensors.YuvJpeg.encodeLuma(it, frame.width, frame.height, 70) }
+    }
     if (visionSimulated) return
     val other = pose?.takeIf { it.isTracking }?.let {
       io.github.invinciblexray.andropi.localization.Place(it.xM.toDouble(), it.yM.toDouble(), Math.toRadians(it.yawDeg.toDouble()))
@@ -830,6 +850,11 @@ class AndroPiController(private val appContext: Context) {
   private fun applySettings(saved: NodeSettings) {
     val before = _settings.value
     _settings.value = saved
+    if (before.remoteControlEnabled != saved.remoteControlEnabled ||
+      before.remoteLinkLossPolicy != saved.remoteLinkLossPolicy
+    ) {
+      scope.launch(Dispatchers.IO) { syncRemoteState() }
+    }
     if (before.arCore != saved.arCore && _status.value.running) cameraOwner?.let { owner ->
       scope.launch {
         resetVision(if (saved.arCore) "the camera now runs through ARCore" else "the camera runs without ARCore again")
@@ -1234,9 +1259,11 @@ class AndroPiController(private val appContext: Context) {
     startUplinkLoop()
     startHealthLoop()
     startNavigationLoop()
+    scope.launch(Dispatchers.IO) { syncRemoteState() }
   }
 
   fun stop() {
+    stopRemote()
     if (!_status.value.running) return
     logbook.info(TAG, "AndroPi stopping")
     flightRecorder.stop()
@@ -1283,6 +1310,7 @@ class AndroPiController(private val appContext: Context) {
 
   fun shutdown() {
     stop()
+    stopRemote()
     transportSupervisorJob?.cancel()
     transportSupervisorJob = null
     navJob?.cancel()
@@ -1477,6 +1505,295 @@ class AndroPiController(private val appContext: Context) {
         }
       }
   }
+
+  fun setRoverMode(mode: io.github.invinciblexray.andropi.robot.mode.RobotMode) {
+    if (_roverMode.value == mode) return
+    val prevMode = _roverMode.value
+    stopFollowing()
+    _roverMode.value = mode
+    if (prevMode == io.github.invinciblexray.andropi.robot.mode.RobotMode.AUTONOMOUS_NAVIGATION) {
+      navigator.clearGoal()
+    }
+    if (prevMode == io.github.invinciblexray.andropi.robot.mode.RobotMode.MANUAL &&
+      mode != io.github.invinciblexray.andropi.robot.mode.RobotMode.MANUAL
+    ) {
+      navigator.clearManualCommandForModeSwitch()
+    }
+  }
+
+  fun setLocalGoal(xM: Float, yM: Float): String? {
+    stopFollowing()
+    val st = _status.value
+    if (st.simulatorMode) {
+      val problem = if (st.running) simCamera.state.value.problem() else "Press Start first."
+      if (problem != null) return problem
+    }
+    val goal = io.github.invinciblexray.andropi.nav.model.LocalGoal(xM, yM)
+    val wm = io.github.invinciblexray.andropi.nav.model.NavigationWorldModel(
+      pose = localizer.localPoseFlow.value,
+      spatialMap = spatialMapper.spatialMap.snapshot(),
+      mapSummary = spatialMapper.mapStateFlow.value,
+      geometryTrust = st.geometricVisionResult?.geometryTrust ?: io.github.invinciblexray.andropi.vision.GeometryTrustLevel.UNTRUSTED,
+      motionState = st.geometricVisionResult?.motionState ?: io.github.invinciblexray.andropi.vision.MotionState.UNKNOWN,
+      recommendedCorridor = st.geometricVisionResult?.recommendedCorridor ?: io.github.invinciblexray.andropi.vision.RecommendedCorridor.NONE_AVAILABLE,
+      ttcResult = st.geometricVisionResult?.ttcResult,
+      visualConfidence = st.geometricVisionResult?.motionConfidence ?: 0f,
+    )
+    val res = navigator.setGoal(goal, wm)
+    Log.i("AUTONAV", "setLocalGoal(x=${"%.2f".format(xM)}, y=${"%.2f".format(yM)}): valid=${res.isValid}, reason=${res.reason}")
+    return if (res.isValid) null else "Goal rejected: ${res.reason}"
+  }
+
+  fun returnHome(): String? = knownPlaces.where(0f, 0f, 0).let { (x, y) -> setLocalGoal(x, y) }
+
+  fun refreshRemoteStatus() {
+    _remoteHasKey.value = remoteKeyStore.hasPairingKey()
+    _remoteServerRunning.value = remoteServer?.isRunning == true
+  }
+
+  fun ensureRemotePairingKey(): Boolean {
+    if (remoteKeyStore.hasPairingKey()) {
+      _remoteHasKey.value = true
+      return true
+    }
+    val code = remoteKeyStore.generateAndStore() ?: return false
+    code.clear()
+    _remoteHasKey.value = true
+    return true
+  }
+
+  fun loadRemotePairingCode(): String? {
+    val code = remoteKeyStore.loadPairingCode() ?: return null
+    return try {
+      code.formatGrouped()
+    } finally {
+      code.clear()
+    }
+  }
+
+  fun rotateRemotePairingCode(): String? {
+    val code = remoteKeyStore.generateAndStore() ?: return null
+    val formatted: String
+    val newKey: io.github.invinciblexray.andropi.link.PairingKey
+    try {
+      formatted = code.formatGrouped()
+      newKey = io.github.invinciblexray.andropi.link.Pairing.deriveKey(code)
+    } finally {
+      code.clear()
+    }
+    _remoteHasKey.value = true
+    synchronized(remoteLock) {
+      val server = remoteServer
+      if (server != null && server.isRunning) {
+        server.rotateKey(newKey)
+      } else {
+        newKey.clear()
+      }
+    }
+    syncRemoteState()
+    return formatted
+  }
+
+  fun syncRemoteState() = synchronized(remoteLock) {
+    val st = _status.value
+    val s = _settings.value
+    _remoteHasKey.value = remoteKeyStore.hasPairingKey()
+    if (!st.running || !s.remoteControlEnabled) {
+      stopRemoteLocked()
+      return
+    }
+    if (remoteServer?.isRunning == true && activeRemotePolicy == s.remoteLinkLossPolicy) {
+      _remoteServerRunning.value = true
+      return
+    }
+    val key = remoteKeyStore.loadPairingKey()
+    if (key == null) {
+      stopRemoteLocked()
+      _remoteHasKey.value = false
+      return
+    }
+    stopRemoteLocked()
+    if (!_status.value.running || !_settings.value.remoteControlEnabled) {
+      key.clear()
+      return
+    }
+    val gate = io.github.invinciblexray.andropi.remote.RemoteGate(
+      rover = buildRemotePort(),
+      policy = s.remoteLinkLossPolicy,
+      clockMs = { android.os.SystemClock.elapsedRealtime() },
+      onStatus = { status -> remoteServer?.pushStatus(status) },
+      logger = { msg -> logbook.info("REMOTE", msg) },
+    )
+    val server = io.github.invinciblexray.andropi.remote.RemoteServer(listener = gate)
+    gate.start()
+    if (!server.start(key)) {
+      gate.stop()
+      _remoteServerRunning.value = false
+      return
+    }
+    remoteGate = gate
+    remoteServer = server
+    activeRemotePolicy = s.remoteLinkLossPolicy
+    _remoteServerRunning.value = true
+  }
+
+  fun stopRemote() = synchronized(remoteLock) {
+    stopRemoteLocked()
+  }
+
+  private fun stopRemoteLocked() {
+    val server = remoteServer
+    val gate = remoteGate
+    remoteServer = null
+    remoteGate = null
+    activeRemotePolicy = null
+    server?.stop()
+    gate?.stop()
+    _remoteServerRunning.value = false
+  }
+
+  private fun buildRemotePort(): io.github.invinciblexray.andropi.remote.RemoteRoverPort =
+    object : io.github.invinciblexray.andropi.remote.RemoteRoverPort {
+      override fun state(): io.github.invinciblexray.andropi.remote.RoverAppState {
+        val now = System.currentTimeMillis()
+        // Read before stop state to pair with AutonomousNavigator incrementing after transitioning to IDLE.
+        val appliedClears = navigator.appliedClearCount
+        val st = _status.value
+        val nav = navigator.stateMachine.snapshot.value
+        val safety = safetyController.safetyState.value
+        val isStopped = navigator.isStoppedByOperator ||
+          nav.state == io.github.invinciblexray.andropi.nav.state.NavigationState.ESTOP ||
+          safety.isEmergencyStop
+        val reasonText = nav.reason.ifBlank { safety.reasons.firstOrNull() ?: nav.state.label }
+        val measuredFresh = latestGeoResultAtMs > 0L && (now - latestGeoResultAtMs) in 0..1_000L
+        val speed = if (measuredFresh) geometricVisionPipeline.lastMeasuredForwardSpeedMps?.toDouble() ?: 0.0 else 0.0
+        return io.github.invinciblexray.andropi.remote.RoverAppState(
+          isStopped = isStopped,
+          hasGoal = navigator.activeGoal.value != null,
+          canDriveAlone = canDriveAlone(now),
+          batteryPercent = st.battery.percent,
+          speedMps = speed,
+          reasonText = reasonText,
+          isAutonomous = _roverMode.value == io.github.invinciblexray.andropi.robot.mode.RobotMode.AUTONOMOUS_NAVIGATION,
+          appliedClears = appliedClears,
+        )
+      }
+
+      override fun triggerEmergencyStop(reason: String) {
+        navigator.triggerEmergencyStop(reason)
+      }
+
+      override fun requestClearEmergencyStop(): io.github.invinciblexray.andropi.remote.ClearResult {
+        val now = System.currentTimeMillis()
+        val isConnected = transport.status.value.isConnected
+        if (!isConnected) return io.github.invinciblexray.andropi.remote.ClearResult(false, "Rover link is disconnected")
+        val safety = safetyController.safetyState.value
+        if (safety.isEmergencyStop) {
+          return io.github.invinciblexray.andropi.remote.ClearResult(false, safety.reasons.firstOrNull() ?: "Safety fault still active")
+        }
+        if (safety.holdStill) {
+          return io.github.invinciblexray.andropi.remote.ClearResult(false, safety.reasons.firstOrNull() ?: "Holding still; wait until clear")
+        }
+        val telemetryAgeMs = safety.telemetryTimestampMs?.let { now - it }
+        if (telemetryAgeMs == null || telemetryAgeMs !in 0..1_000L) {
+          return io.github.invinciblexray.andropi.remote.ClearResult(false, "Rover telemetry is stale")
+        }
+        if ((now - safety.evaluatedAtMs) !in 0..1_000L) {
+          return io.github.invinciblexray.andropi.remote.ClearResult(false, "Safety state is stale")
+        }
+        val rawWm = _worldModel.value
+          ?: return io.github.invinciblexray.andropi.remote.ClearResult(false, "Camera data is not ready")
+        val activeManager = transport as? io.github.invinciblexray.andropi.robot.transport.RoverTransportManager
+        val simulated = activeManager?.simulatorMode == true
+        val esp32State = activeManager?.latestTelemetry ?: _status.value.bridge.telemetry?.toSensorState()
+        val wm = io.github.invinciblexray.andropi.nav.safety.RoverSafetyInputs.select(
+          simulatorMode = simulated,
+          hasGoal = navigator.activeGoal.value != null,
+          worldModel = rawWm,
+          phone = null,
+          visibilityScore = null,
+          rover = esp32State,
+        ).worldModel
+        if ((now - wm.timestampMs) !in 0..1_000L) {
+          return io.github.invinciblexray.andropi.remote.ClearResult(false, "Camera data is stale")
+        }
+        if (wm.pose.trackingState == io.github.invinciblexray.andropi.localization.TrackingQuality.LOST) {
+          return io.github.invinciblexray.andropi.remote.ClearResult(false, "Position tracking is lost")
+        }
+        if (wm.geometryTrust == io.github.invinciblexray.andropi.vision.GeometryTrustLevel.UNTRUSTED) {
+          return io.github.invinciblexray.andropi.remote.ClearResult(false, wm.visionProblem ?: "Camera geometry untrusted")
+        }
+        navigator.clearEmergencyStop()
+        return io.github.invinciblexray.andropi.remote.ClearResult(true)
+      }
+
+      override fun cancelPendingClear() {
+        navigator.cancelPendingClear()
+      }
+
+      override fun setRemoteManualCommand(linearMps: Float, angularRadS: Float, holdMs: Long) {
+        navigator.setRemoteManualCommand(
+          io.github.invinciblexray.andropi.core.model.MotionCommand(
+            linearVelocityMps = linearMps,
+            angularVelocityRadS = angularRadS,
+            source = io.github.invinciblexray.andropi.nav.AutonomousNavigator.REMOTE_MANUAL,
+          ),
+          holdMs = holdMs,
+        )
+      }
+
+      override fun clearRemoteManualCommand() {
+        navigator.clearRemoteManualCommand()
+      }
+
+      override fun enterAutonomousKeepGoal(): String? {
+        if (!_status.value.running) return "Press Start first."
+        setRoverMode(io.github.invinciblexray.andropi.robot.mode.RobotMode.AUTONOMOUS_NAVIGATION)
+        return null
+      }
+
+      override fun enterAutonomousGoHome(): String? {
+        if (!_status.value.running) return "Press Start first."
+        if (_status.value.simulatorMode) {
+          simCamera.state.value.problem()?.let { return it }
+        }
+        setRoverMode(io.github.invinciblexray.andropi.robot.mode.RobotMode.AUTONOMOUS_NAVIGATION)
+        return returnHome()
+      }
+
+      override fun enterManual() {
+        setRoverMode(io.github.invinciblexray.andropi.robot.mode.RobotMode.MANUAL)
+      }
+    }
+
+  private fun canDriveAlone(nowMs: Long): Boolean = runCatching {
+    val st = _status.value
+    if (!st.running || !transport.status.value.isConnected) return false
+    if (navigator.isStoppedByOperator) return false
+    val navState = navigator.stateMachine.currentState
+    if (navState == io.github.invinciblexray.andropi.nav.state.NavigationState.ESTOP ||
+      navState == io.github.invinciblexray.andropi.nav.state.NavigationState.FAULT ||
+      navState == io.github.invinciblexray.andropi.nav.state.NavigationState.LINK_LOST
+    ) return false
+    val safety = safetyController.safetyState.value
+    if (safety.isEmergencyStop || safety.holdStill || safety.firmwareEstopLatched != false) return false
+    val telemetryAgeMs = safety.telemetryTimestampMs?.let { nowMs - it } ?: return false
+    if (telemetryAgeMs !in 0..1_000L || (nowMs - safety.evaluatedAtMs) !in 0..1_000L) return false
+    val geo = latestGeoResult ?: return false
+    if (geo.geometryTrust == io.github.invinciblexray.andropi.vision.GeometryTrustLevel.UNTRUSTED) return false
+    val cameraOk = if (st.simulatorMode) {
+      val sim = simCamera.state.value
+      sim.isSteady(nowMs) &&
+        sim.evidenceTimeMs(latestGeoResultAtMs, nowMs).let { it > 0L && (nowMs - it) in 0..1_000L } &&
+        sim.visibility?.score?.let { it >= safetyController.config.minVisibilityScore } == true
+    } else {
+      st.camera.isActive &&
+        latestGeoResultAtMs > 0L && (nowMs - latestGeoResultAtMs) in 0..1_000L &&
+        st.camera.visibility?.score?.let { it >= safetyController.config.minVisibilityScore } == true
+    }
+    if (!cameraOk) return false
+    localizer.localPoseFlow.value.trackingState == io.github.invinciblexray.andropi.localization.TrackingQuality.TRACKING
+  }.getOrDefault(false)
 
   /** Operator's "Follow me". Returns why it cannot, or null when it started. */
   fun startFollowing(): String? {

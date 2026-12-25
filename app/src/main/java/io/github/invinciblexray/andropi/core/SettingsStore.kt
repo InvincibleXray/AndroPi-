@@ -97,6 +97,10 @@ data class NodeSettings(
   val simulatorMode: Boolean = false,
   /** IPv4 address of the PC that runs `simulator/`. */
   val simulatorHost: String = "",
+  /** Remote control TCP server. Off by default; pairing key is kept separately in Keystore-encrypted storage. */
+  val remoteControlEnabled: Boolean = false,
+  val remoteLinkLossPolicy: io.github.invinciblexray.andropi.link.LinkLossPolicy =
+    io.github.invinciblexray.andropi.link.LinkLossPolicy.STOP,
 ) {
   val httpBaseUrl: String get() = "http://$backendHost:$backendPort"
 
@@ -300,6 +304,10 @@ class SettingsStore(private val context: Context) {
       performanceProfile = PerformanceProfile.fromName(p[KEY_PERFORMANCE_PROFILE]),
       simulatorMode = p[KEY_SIMULATOR_MODE] ?: false,
       simulatorHost = p[KEY_SIMULATOR_HOST] ?: "",
+      remoteControlEnabled = p[KEY_REMOTE_ENABLED] ?: false,
+      remoteLinkLossPolicy = io.github.invinciblexray.andropi.link.LinkLossPolicy.entries
+        .firstOrNull { it.name == p[KEY_REMOTE_LINK_LOSS] }
+        ?: io.github.invinciblexray.andropi.link.LinkLossPolicy.STOP,
     )
 
   suspend fun update(transform: (NodeSettings) -> NodeSettings) {
@@ -358,6 +366,8 @@ class SettingsStore(private val context: Context) {
       p[KEY_PERFORMANCE_PROFILE] = next.performanceProfile.name
       p[KEY_SIMULATOR_MODE] = next.simulatorMode
       p[KEY_SIMULATOR_HOST] = next.simulatorHost.trim()
+      p[KEY_REMOTE_ENABLED] = next.remoteControlEnabled
+      p[KEY_REMOTE_LINK_LOSS] = next.remoteLinkLossPolicy.name
     }
   }
 
@@ -405,6 +415,8 @@ class SettingsStore(private val context: Context) {
     val KEY_PERFORMANCE_PROFILE = stringPreferencesKey("performance_profile")
     val KEY_SIMULATOR_MODE = booleanPreferencesKey("simulator_mode")
     val KEY_SIMULATOR_HOST = stringPreferencesKey("simulator_host")
+    val KEY_REMOTE_ENABLED = booleanPreferencesKey("remote_control_enabled")
+    val KEY_REMOTE_LINK_LOSS = stringPreferencesKey("remote_link_loss_policy")
   }
 }
 

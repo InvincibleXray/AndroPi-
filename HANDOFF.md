@@ -12,7 +12,7 @@
 ## 1. Abhi kahan hain
 
 - **Robot abhi nahi hai, sirf phone** (Redmi Note 7 Pro, USB). Sab simulator mein, BO motor wala chhota robot maan kar (user, 2026-12-22).
-- **Sabse nayi APK:** `releases/andropi-sim-19/AndroPi-debug.apk` (local, GitHub release nahi). Redmi par chhoti drive aur Return home **screen band karke** jaanche; E-STOP `sim-18` par. Purani APK asli robot par mat chalao.
+- **Sabse nayi APK:** `releases/andropi-sim-20/` (local, GitHub release nahi): `AndroPi-debug.apk` + `AndroPi-Remote-debug.apk`. Redmi par khuli aur aapas mein judi, par `sim-20` se koi drive nahi hui; aakhri drive `sim-19` par. Purani APK asli robot par mat chalao.
 - **Firmware 1.2 abhi compile/flash nahi hua** (user Arduino IDE se karega). Physical gate ek bhi pass nahi.
 
 | Hissa | Haalat |
@@ -30,6 +30,7 @@
 | Darje wala E-STOP | ✅ simulator + Redmi |
 | Return home | ✅ simulator + Redmi |
 | Follow me | ⚠️ sirf unit test, asli insaan ke saath nahi |
+| Remote app (doosra phone) | ⚠️ Redmi par nakli rover ke saath aur asli app se judna ✅; rover chalana baaki |
 | Rust: poora dimaag | ✅ Kotlin jaisa hi. Safety gate/E-STOP ka faisla Kotlin ka, Rust sirf aur sakht kar sakta hai |
 
 ---
@@ -41,8 +42,8 @@
 3. **ARCore tulna haath mein phone lekar** (user ke saath, 5 minute). ARCore behtar nikle tabhi Auto.
 4. ~~Cheezon se doori badhana~~ ✅ [`keep-off-things`](test-results/2026-12-25-keep-off-things.md); naya APK phone par nahi chala. Agla: **ZipDepth** [Redmi par 57–93 ms](test-results/2026-12-25-zipdepth-speed.md), 0.4–1 m par doori theek par 12 % jhootha khatra; agla prayog: kai tasveerein sahmat hon tabhi door rakhe. Sirf rok sakega, "khaali" kabhi nahi bolega. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
 5. ~~Baaki dimaag Rust mein~~ ✅ [`rust-brain-and-curves`](test-results/2026-12-25-rust-brain-and-curves.md). Lambi drive Redmi par (garmi, battery, Rust ke der wale jawab) nahi naapi. Drives dobara chalane ke liye `tools/bench/`.
-6. Screen Kotlin mein hi. Rover wala phone screen band karke chalta hai: [`screen-off`](test-results/2026-12-25-screen-off.md). Remote app banne tak zameen par screen **chalu** rakho (E-STOP).
-7. **Remote app** (doosra phone): [plan](reports/REMOTE_APP_PLAN_2026-12-25.md). Helium bana raha hai, abhi repo se bahar (`%LOCALAPPDATA%\RoboBrainBuild\remote-wip`): link, rover-hissa aur remote app ke test pass (56 + 68 + 29), 3D icons bane; phone par nahi chala, repo mein laana baaki. Link toote to: default E-STOP, ya (setting) 3 s baad khud chale; E-STOP kabhi khud nahi khulega. Shakl user ki website pdfpage.tools jaisi (3D).
+6. Screen Kotlin mein hi. Rover wala phone screen band karke chalta hai: [`screen-off`](test-results/2026-12-25-screen-off.md). Remote do phone par parkhne tak zameen par screen **chalu** rakho (E-STOP).
+7. **Remote app** ✅ `main` mein (`link/`, `app/.../remote/`, `remote/`): [`remote-app`](test-results/2026-12-25-remote-app.md). AndroPi mein Settings → Remote se chalu, default band. Baaki: simulator ke rover ko remote se chalana, phir do phone + Wi-Fi. Link toote to: default E-STOP, ya (setting) 3 s baad khud chale; E-STOP kabhi khud nahi khulega.
 8. ARCore simulator mein seedha nahi chalta; recording + playback se tulna ho sakti hai (section 2 ka 3).
 
 Aage ka sapna: zyada sensor, 4 pahiye, steering, self-driving jaisa system.
@@ -95,7 +96,7 @@ Logs: F7 ke baad app se export karke agent ko do.
 - **Raasta cheezon se door**, `main` mein. App test 904, Rust 75, 0 fail.
 - ZipDepth ki raftaar Redmi par naapi. Remote ka rover-hissa jaancha (repo mein nahi).
 - Drives ke waqt phone simulator se na jude: `SIM_HOST=127.0.0.1`.
-- Physical: kuch nahi. **Next:** remote app phone par dekhna, phir repo mein laana; naya APK.
+- Physical: kuch nahi. **Next:** remote se simulator ka rover chalana; ZipDepth ka agla prayog.
 
 ### 2026-12-25 — Claude Code + Helium
 - **Baaki dimaag Rust mein, jaancha aur `main` mein mila.** App tests 902, Rust 75, 0 fail.

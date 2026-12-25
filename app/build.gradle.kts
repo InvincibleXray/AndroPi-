@@ -61,6 +61,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":link"))
+
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
     androidTestImplementation(composeBom)

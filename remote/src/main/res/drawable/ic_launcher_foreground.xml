@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Wheels -->
+    <path android:fillColor="#1C1513" android:pathData="M24,60c0,-5.5 3.5,-9 7,-9s7,3.5 7,9v8c0,5.5 -3.5,9 -7,9s-7,-3.5 -7,-9z" />
+    <path android:fillColor="#1C1513" android:pathData="M70,60c0,-5.5 3.5,-9 7,-9s7,3.5 7,9v8c0,5.5 -3.5,9 -7,9s-7,-3.5 -7,-9z" />
+    <!-- Red wheel hubs -->
+    <path android:fillColor="#E02B2C" android:pathData="M31,64m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+    <path android:fillColor="#E02B2C" android:pathData="M77,64m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+    <!-- Chassis shadow base -->
+    <path android:fillColor="#EAD7CD" android:pathData="M34,62h40c3.3,0 6,2.7 6,6v3c0,3.3 -2.7,6 -6,6h-40c-3.3,0 -6,-2.7 -6,-6v-3c0,-3.3 2.7,-6 6,-6z" />
+    <!-- Chassis cream body -->
+    <path android:fillColor="#F8EEE6" android:pathData="M34,58h40c3.3,0 6,2.7 6,6v4c0,3.3 -2.7,6 -6,6h-40c-3.3,0 -6,-2.7 -6,-6v-4c0,-3.3 2.7,-6 6,-6z" />
+    <!-- Phone face bezel -->
+    <path android:fillColor="#1C1513" android:pathData="M41,28h26c3.3,0 6,2.7 6,6v24c0,3.3 -2.7,6 -6,6h-26c-3.3,0 -6,-2.7 -6,-6v-24c0,-3.3 2.7,-6 6,-6z" />
+    <!-- Cream screen face -->
+    <path android:fillColor="#F8EEE6" android:pathData="M43,32h22c1.7,0 3,1.3 3,3v21c0,1.7 -1.3,3 -3,3h-22c-1.7,0 -3,-1.3 -3,-3v-21c0,-1.7 1.3,-3 3,-3z" />
+    <!-- Antenna with red clay tip -->
+    <path android:fillColor="#1C1513" android:pathData="M53,22h2v7h-2z" />
+    <path android:fillColor="#E02B2C" android:pathData="M54,20m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+    <!-- Eyes & smile -->
+    <path android:fillColor="#1C1513" android:pathData="M48,43m-3.2,0a3.2,3.8 0,1 1,6.4 0a3.2,3.8 0,1 1,-6.4 0" />
+    <path android:fillColor="#1C1513" android:pathData="M60,43m-3.2,0a3.2,3.8 0,1 1,6.4 0a3.2,3.8 0,1 1,-6.4 0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M49.2,41.6m-1.1,0a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M61.2,41.6m-1.1,0a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0" />
+    <path android:fillColor="#F29A91" android:pathData="M44.5,48.5m-2.4,0a2.4,1.3 0,1 1,4.8 0a2.4,1.3 0,1 1,-4.8 0" />
+    <path android:fillColor="#F29A91" android:pathData="M63.5,48.5m-2.4,0a2.4,1.3 0,1 1,4.8 0a2.4,1.3 0,1 1,-4.8 0" />
+    <path android:strokeColor="#1C1513" android:strokeWidth="2.2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M50.5,49.5c1.8,2.2 5.2,2.2 7,0" />
+    <!-- Red nose badge on chassis -->
+    <path android:fillColor="#E02B2C" android:pathData="M49,62h10c1.7,0 3,1.3 3,3v1c0,1.7 -1.3,3 -3,3h-10c-1.7,0 -3,-1.3 -3,-3v-1c0,-1.7 1.3,-3 3,-3z" />
+</vector>

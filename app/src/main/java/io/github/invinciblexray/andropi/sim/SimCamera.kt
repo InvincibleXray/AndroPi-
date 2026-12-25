@@ -104,6 +104,8 @@ class SimCamera(
     @Volatile var roverSize = RoverSize()
         private set
 
+    var onJpegFrame: ((jpeg: ByteArray, timestampMs: Long, width: Int, height: Int) -> Unit)? = null
+
     /** Simulation time at which the app's map origin (0, 0, 0°) was set. */
     @Volatile var originTMs: Long = 0L
         private set
@@ -268,6 +270,7 @@ class SimCamera(
             ),
             imu,
         )
+        onJpegFrame?.invoke(frame.jpeg, now, frame.width, frame.height)
 
         recentTMs.addLast(frame.tMs)
         while (recentTMs.size > FPS_WINDOW) recentTMs.removeFirst()

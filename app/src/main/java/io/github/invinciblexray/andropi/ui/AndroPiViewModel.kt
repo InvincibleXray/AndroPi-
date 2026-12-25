@@ -101,8 +101,9 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
   val now: StateFlow<Long> = _now.asStateFlow()
 
   // Phase 7 Robot Mode State Flow
-  private val _roverMode = MutableStateFlow(RobotMode.MANUAL)
-  val roverMode: StateFlow<RobotMode> = _roverMode.asStateFlow()
+  val roverMode: StateFlow<RobotMode> = controller.roverMode
+  val remoteHasKey: StateFlow<Boolean> = controller.remoteHasKey
+  val remoteServerRunning: StateFlow<Boolean> = controller.remoteServerRunning
 
   // Phase 7 Log Filtering State Flows
   private val _logFilterLevel = MutableStateFlow<LogLevel?>(null)
@@ -211,33 +212,8 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
   fun returnHome() = controller.knownPlaces.where(0f, 0f, 0).let { (x, y) -> setLocalGoal(x, y) }
 
   fun setLocalGoal(xM: Float, yM: Float) {
-    controller.stopFollowing()
-    val status = controller.status.value
-    if (status.simulatorMode) {
-      val problem = if (status.running) controller.simCamera.state.value.problem() else "Press Start first."
-      if (problem != null) {
-        _message.value = problem
-        return
-      }
-    }
-    val goal = io.github.invinciblexray.andropi.nav.model.LocalGoal(xM, yM)
-    val wm = io.github.invinciblexray.andropi.nav.model.NavigationWorldModel(
-      pose = localPose.value,
-      spatialMap = spatialMap.snapshot(), // consistent copy (camera thread writes the live map)
-      mapSummary = mapState.value,
-      geometryTrust = controller.status.value.geometricVisionResult?.geometryTrust ?: io.github.invinciblexray.andropi.vision.GeometryTrustLevel.UNTRUSTED,
-      motionState = controller.status.value.geometricVisionResult?.motionState ?: io.github.invinciblexray.andropi.vision.MotionState.UNKNOWN,
-      recommendedCorridor = controller.status.value.geometricVisionResult?.recommendedCorridor ?: io.github.invinciblexray.andropi.vision.RecommendedCorridor.NONE_AVAILABLE,
-      ttcResult = controller.status.value.geometricVisionResult?.ttcResult,
-      visualConfidence = controller.status.value.geometricVisionResult?.motionConfidence ?: 0f,
-    )
-    val res = controller.navigator.setGoal(goal, wm)
-    android.util.Log.i("AUTONAV", "setLocalGoal(x=${"%.2f".format(xM)}, y=${"%.2f".format(yM)}): valid=${res.isValid}, reason=${res.reason}")
-    if (res.isValid) {
-      _message.value = "Local goal set to (${"%.1f".format(xM)}m, ${"%.1f".format(yM)}m)"
-    } else {
-      _message.value = "Goal rejected: ${res.reason}"
-    }
+    val err = controller.setLocalGoal(xM, yM)
+    _message.value = err ?: "Local goal set to (${"%.1f".format(xM)}m, ${"%.1f".format(yM)}m)"
   }
 
   fun clearLocalGoal() {
@@ -376,24 +352,14 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun setRoverMode(mode: RobotMode) {
-    if (_roverMode.value == mode) return
-    val prevMode = _roverMode.value
-    controller.stopFollowing()
-    _roverMode.value = mode
-    if (prevMode == RobotMode.AUTONOMOUS_NAVIGATION) {
-      controller.navigator.clearGoal()
-    }
-    if (prevMode == RobotMode.MANUAL && mode != RobotMode.MANUAL) {
-      // Mode selection leaves Manual teleoperation; don't retain its STOP in the
-      // higher-priority manual slot where it would mask future autonomous output.
-      controller.navigator.clearManualCommandForModeSwitch()
-    }
+    if (roverMode.value == mode) return
+    controller.setRoverMode(mode)
     _message.value = "Switched to ${mode.label}"
   }
 
   /** A held drive button; it has to be called again before [MANUAL_HOLD_MS] or the rover stops. */
   fun sendManualCommand(linearMps: Float, angularRadS: Float) {
-    if (_roverMode.value == RobotMode.AUTONOMOUS_NAVIGATION) return
+    if (roverMode.value == RobotMode.AUTONOMOUS_NAVIGATION) return
     val cmd = MotionCommand(
       linearVelocityMps = linearMps,
       angularVelocityRadS = angularRadS,
@@ -404,10 +370,46 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
 
   fun stopManualCommand() {
     // A button let go while the mode changes: a STOP kept in the manual slot would mask Autonomous.
-    if (_roverMode.value == RobotMode.AUTONOMOUS_NAVIGATION) return controller.navigator.clearManualCommandForModeSwitch()
+    if (roverMode.value == RobotMode.AUTONOMOUS_NAVIGATION) return controller.navigator.clearManualCommandForModeSwitch()
     controller.navigator.setManualCommand(
       MotionCommand.STOP.copy(source = "OPERATOR_MANUAL_STOP")
     )
+  }
+
+  fun refreshRemoteStatus() {
+    viewModelScope.launch(Dispatchers.IO) { controller.refreshRemoteStatus() }
+  }
+
+  fun setRemoteControlEnabled(enabled: Boolean) {
+    viewModelScope.launch(Dispatchers.IO) {
+      if (enabled && !controller.ensureRemotePairingKey()) {
+        _message.value = "Could not create encrypted pairing key"
+        return@launch
+      }
+      controller.updateSettings { it.copy(remoteControlEnabled = enabled) }
+    }
+  }
+
+  fun setRemoteLinkLossPolicy(policy: io.github.invinciblexray.andropi.link.LinkLossPolicy) {
+    viewModelScope.launch {
+      controller.updateSettings { it.copy(remoteLinkLossPolicy = policy) }
+    }
+  }
+
+  fun loadRemotePairingCode(onLoaded: (String?) -> Unit) {
+    viewModelScope.launch {
+      val code = withContext(Dispatchers.IO) { controller.loadRemotePairingCode() }
+      if (code == null) _message.value = "Could not read pairing code; create a new code"
+      onLoaded(code)
+    }
+  }
+
+  fun regenerateRemotePairingCode(onCreated: (String?) -> Unit) {
+    viewModelScope.launch {
+      val code = withContext(Dispatchers.IO) { controller.rotateRemotePairingCode() }
+      _message.value = if (code != null) "New pairing code created; old remotes disconnected" else "Could not create pairing code"
+      onCreated(code)
+    }
   }
 
   fun setLogFilterLevel(level: LogLevel?) {

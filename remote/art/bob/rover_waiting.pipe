@@ -1,0 +1,46 @@
+# Optional Bob reference script for rover_waiting (clay mascot).
+# IMPORTANT: bob spec could NOT be run in the agent environment (no terminal).
+# Verify geometry and warnings before rendering:
+#   bob eval remote/art/bob/rover_waiting.pipe
+#   bob eval -q --preview --render remote/art/out/bob_rover_waiting_preview.png remote/art/bob/rover_waiting.pipe
+#   bob eval -q --render remote/art/out/bob_rover_waiting.png --out remote/art/out/bob_rover_waiting.glb --scene remote/art/bob/rover_waiting.pipe
+#
+# Uses only primitives documented in .agents/skills/bob/SKILL.md and scenes.md:
+# box, revolve, spline, tube, subsurf, smooth, mat, world, light, render.
+
+chassis = box(0.94, 0.72, 0.44, z0=-0.58) | subsurf(2) | smooth() | mat(color="#f8eee6", roughness=0.68)
+chassis_trim = box(0.90, 0.68, 0.12, z0=-0.59) | subsurf(1) | smooth() | mat(color="#ead7cd", roughness=0.72)
+
+wheel_l = tube([(-0.66, -0.02, -0.46), (-0.46, -0.02, -0.46)], [0.30, 0.30], segs=40) | smooth() | mat(color="#1c1513", roughness=0.36)
+wheel_r = tube([(0.46, -0.02, -0.46), (0.66, -0.02, -0.46)], [0.30, 0.30], segs=40) | smooth() | mat(color="#1c1513", roughness=0.36)
+hub_l = tube([(-0.70, -0.02, -0.46), (-0.61, -0.02, -0.46)], [0.14, 0.14], segs=32) | smooth() | mat(color="#e02b2c", roughness=0.56)
+hub_r = tube([(0.61, -0.02, -0.46), (0.70, -0.02, -0.46)], [0.14, 0.14], segs=32) | smooth() | mat(color="#e02b2c", roughness=0.56)
+caster = tube([(0, 0.36, -0.46), (0, 0.38, -0.65)], [0.05, 0.05], segs=16) | smooth() | mat(color="#1c1513", roughness=0.36)
+caster_ball = tube([(0, 0.38, -0.76), (0, 0.38, -0.54)], [0.11, 0.11], segs=24) | smooth() | mat(color="#1c1513", roughness=0.36)
+
+neck = tube([(0, 0, -0.22), (0, -0.02, 0.04)], [0.095, 0.095], segs=24) | smooth() | mat(color="#1c1513", roughness=0.36)
+
+bezel = box(0.92, 0.19, 0.68, z0=-0.09) | subsurf(2) | smooth() | mat(color="#1c1513", roughness=0.36)
+screen = box(0.77, 0.22, 0.54, z0=-0.02) | subsurf(2) | smooth() | mat(color="#f8eee6", roughness=0.68)
+
+# Rough placeholder thickness so chest_badge peeks past front of chassis (-0.36).
+chest_badge = box(0.28, 0.78, 0.13, z0=-0.42) | subsurf(2) | smooth() | mat(color="#e02b2c", roughness=0.56)
+
+arm_l = tube(spline([(-0.44, -0.02, -0.25), (-0.66, -0.06, -0.19), (-0.61, -0.22, -0.12)], 6), [0.048, 0.048], segs=18) | smooth() | mat(color="#1c1513", roughness=0.36)
+arm_r = tube(spline([(0.44, -0.02, -0.25), (0.66, -0.06, -0.19), (0.61, -0.22, -0.12)], 6), [0.048, 0.048], segs=18) | smooth() | mat(color="#1c1513", roughness=0.36)
+
+eye_l = tube([(-0.175, -0.13, 0.22), (-0.175, -0.13, 0.36)], [0.075, 0.075], segs=24) | smooth() | mat(color="#100c0b", roughness=0.06)
+eye_r = tube([(0.175, -0.13, 0.22), (0.175, -0.13, 0.36)], [0.075, 0.075], segs=24) | smooth() | mat(color="#100c0b", roughness=0.06)
+smile = tube(spline([(-0.08, -0.13, 0.16), (0.0, -0.13, 0.12), (0.08, -0.13, 0.16)], 6), [0.022, 0.022], segs=14) | smooth() | mat(color="#1c1513", roughness=0.36)
+
+brow_l = tube(spline([(-0.24, -0.13, 0.42), (-0.175, -0.13, 0.44), (-0.11, -0.13, 0.42)], 5), [0.018, 0.018], segs=12) | smooth() | mat(color="#1c1513", roughness=0.36)
+brow_r = tube(spline([(0.11, -0.13, 0.42), (0.175, -0.13, 0.44), (0.24, -0.13, 0.42)], 5), [0.018, 0.018], segs=12) | smooth() | mat(color="#1c1513", roughness=0.36)
+
+antenna_stem = tube([(0, 0, 0.59), (0.02, 0.02, 0.78)], [0.032, 0.022], segs=16) | smooth() | mat(color="#1c1513", roughness=0.36)
+antenna_tip = revolve(spline([(0, 0.74), (0.09, 0.79), (0.09, 0.87), (0, 0.92)], 6), segs=28) | smooth() | mat(color="#e02b2c", roughness=0.56)
+
+light(at=[(-3.2, -3.4, 3.6)], power=290)
+light(at=[(3.8, -3.0, 1.0)], power=85)
+light(at=[(1.6, 3.6, 3.4)], power=180)
+world(color="#f6ede6", strength=0.20)
+render(size=(512, 512), spp=64)

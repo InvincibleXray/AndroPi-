@@ -97,14 +97,21 @@ class AutonomousNavigator(
     @Volatile
     private var pendingClearEstop = false
     /** Teleoperation command; a held button's command is only valid until [expiresAtMs]. */
-    private class ManualSlot(val command: MotionCommand, val expiresAtMs: Long?)
+    private class ManualSlot(val command: MotionCommand, val expiresAtMs: Long?, val setAtMs: Long)
 
     @Volatile
     private var manualSlot: ManualSlot? = null
+    @Volatile
+    private var remoteManualSlot: ManualSlot? = null
+    @Volatile
+    private var lastManualNowMs: Long? = null
     /** A button was held through an E-stop: it must be released before it may drive again. */
     @Volatile
     private var heldThroughEstop = false
+    @Volatile
+    private var remoteHeldThroughEstop = false
     private var heldUntilMs = 0L
+    private var remoteHeldUntilMs = 0L
 
     // Rover's own E-stop latch, as far as this connection has told us (null = not told yet).
     @Volatile
@@ -123,7 +130,8 @@ class AutonomousNavigator(
     var isHeldTooLong = false
         private set
 
-    val pendingManualCommand: MotionCommand? get() = manualSlot?.command
+    val pendingManualCommand: MotionCommand?
+        get() = combineSlots(manualSlot, remoteManualSlot, lastManualNowMs ?: System.currentTimeMillis())
 
     // N1 odometry stall guard: how long AUTONOMOUS forward motion was sent since the pose last
     // advanced by STALL_MIN_PROGRESS_M. Stops in between do not count, but they do not start it
@@ -535,6 +543,9 @@ class AutonomousNavigator(
 
     /** Counts every stop, so that one pressed while the last is just being cleared is not cleared with it. */
     private val stops = java.util.concurrent.atomic.AtomicInteger()
+    /** Counts operator clears really applied (after safety prerequisites and stop-race check). */
+    private val appliedClears = java.util.concurrent.atomic.AtomicLong()
+    val appliedClearCount: Long get() = appliedClears.get()
     private val stopLock = Any()
 
     fun triggerEmergencyStop(reason: String = "Operator Emergency Stop") = synchronized(stopLock) {
@@ -552,10 +563,17 @@ class AutonomousNavigator(
         pendingClearEstop = manualEmergencyStop || stateMachine.currentState == NavigationState.ESTOP
     }
 
+    /** Withdraws an unapplied clear request so it cannot release the stop later. */
+    fun cancelPendingClear() = synchronized(stopLock) {
+        pendingClearEstop = false
+    }
+
     /** A command from before or during a stop must never drive the rover after it. */
     private fun dropManualCommand() {
         manualSlot?.let { slot -> slot.expiresAtMs?.let { holdThroughEstop(slot.command, it) } }
         manualSlot = null
+        remoteManualSlot?.let { slot -> slot.expiresAtMs?.let { holdRemoteThroughEstop(it) } }
+        remoteManualSlot = null
     }
 
     /**
@@ -567,9 +585,38 @@ class AutonomousNavigator(
         heldUntilMs = if (command.source == REMOTE_MANUAL) untilMs else Long.MAX_VALUE
     }
 
+    private fun holdRemoteThroughEstop(untilMs: Long) {
+        remoteHeldThroughEstop = true
+        remoteHeldUntilMs = untilMs
+    }
+
     /** Drops the old teleoperation slot when leaving Manual mode. */
     fun clearManualCommandForModeSwitch() {
         manualSlot = null
+        remoteManualSlot = null
+    }
+
+    /** Sets the paired remote's manual request; combined with screen manual by taking the stricter command. */
+    fun setRemoteManualCommand(command: MotionCommand?, holdMs: Long? = null, nowMs: Long = System.currentTimeMillis()) {
+        lastManualNowMs = nowMs
+        val isMotion = command != null && (command.linearVelocityMps != 0f || command.angularVelocityRadS != 0f)
+        if (!isMotion) {
+            remoteHeldThroughEstop = false
+        } else if (manualEmergencyStop || stateMachine.currentState == NavigationState.ESTOP) {
+            if (holdMs != null) holdRemoteThroughEstop(nowMs + holdMs)
+            return
+        } else if (holdMs != null && remoteHeldThroughEstop) {
+            if (nowMs <= remoteHeldUntilMs) return holdRemoteThroughEstop(nowMs + holdMs)
+            remoteHeldThroughEstop = false
+        }
+        remoteManualSlot = command?.let {
+            ManualSlot(it.copy(source = REMOTE_MANUAL), if (isMotion && holdMs != null) nowMs + holdMs else null, nowMs)
+        }
+    }
+
+    fun clearRemoteManualCommand() {
+        remoteManualSlot = null
+        remoteHeldThroughEstop = false
     }
 
     /**
@@ -577,6 +624,7 @@ class AutonomousNavigator(
      * refreshed within that time. Motion is refused during an E-stop.
      */
     fun setManualCommand(command: MotionCommand?, holdMs: Long? = null, nowMs: Long = System.currentTimeMillis()) {
+        lastManualNowMs = nowMs
         val isMotion = command != null && (command.linearVelocityMps != 0f || command.angularVelocityRadS != 0f)
         if (!isMotion) {
             heldThroughEstop = false
@@ -587,7 +635,9 @@ class AutonomousNavigator(
             if (nowMs <= heldUntilMs) return holdThroughEstop(command, nowMs + holdMs)
             heldThroughEstop = false
         }
-        manualSlot = command?.let { ManualSlot(it, if (isMotion && holdMs != null) nowMs + holdMs else null) }
+        manualSlot = command?.let {
+            ManualSlot(it, if (isMotion && holdMs != null) nowMs + holdMs else null, nowMs)
+        }
     }
 
     /**
@@ -617,6 +667,7 @@ class AutonomousNavigator(
         roverLatched = null
         latchedByApp = false // the next connection may find a latch that somebody else set
         manualSlot = null
+        remoteManualSlot = null
         _activeGoal.value = null
         _activePath.value = null
         if (stateMachine.currentState != NavigationState.ESTOP && stateMachine.currentState != NavigationState.FAULT) {
@@ -685,6 +736,8 @@ class AutonomousNavigator(
                         pendingClearEstop = false
                         latchedByApp = false
                         stateMachine.transition(NavigationState.IDLE, "Safety prerequisites freshly verified", nowMs)
+                        // Increment after state becomes IDLE so readers seeing the new count also see the cleared state.
+                        if (isClearAsked) appliedClears.incrementAndGet()
                     }
                 }
             }
@@ -944,11 +997,8 @@ class AutonomousNavigator(
             stateMachine.transition(NavigationState.IDLE, "No active goal", nowMs)
         }
 
-        val manualCommand = manualSlot?.let { slot ->
-            // Dead-man: a held button that is no longer refreshed means stop.
-            if (slot.expiresAtMs != null && nowMs > slot.expiresAtMs) MotionCommand.STOP.copy(source = "MANUAL_HOLD_EXPIRED")
-            else slot.command
-        }
+        lastManualNowMs = nowMs
+        val manualCommand = combineSlots(manualSlot, remoteManualSlot, nowMs)
 
         // 3. Command Arbitration (Deterministic Priority Hierarchy)
         val arbitrated = arbiter.arbitrate(
@@ -1010,6 +1060,37 @@ class AutonomousNavigator(
 
         return arbitrated
     }
+
+    private fun activeSlot(slot: ManualSlot?, nowMs: Long, expiredSource: String): MotionCommand? = slot?.let {
+        if (it.expiresAtMs != null && nowMs > it.expiresAtMs) MotionCommand.STOP.copy(source = expiredSource)
+        else it.command
+    }
+
+    private fun isRestingScreenStop(slot: ManualSlot, nowMs: Long): Boolean =
+        slot.expiresAtMs == null &&
+            slot.command.source != REMOTE_MANUAL &&
+            slot.command.linearVelocityMps == 0f &&
+            slot.command.angularVelocityRadS == 0f &&
+            nowMs - slot.setAtMs > SCREEN_STOP_BLOCKS_REMOTE_MS
+
+    private fun combineSlots(screenSlot: ManualSlot?, remoteSlot: ManualSlot?, nowMs: Long): MotionCommand? {
+        val remote = activeSlot(remoteSlot, nowMs, "REMOTE_MANUAL_HOLD_EXPIRED")
+        val screen = activeSlot(screenSlot, nowMs, "MANUAL_HOLD_EXPIRED")
+        if (remote == null) return screen
+        if (screen == null) return remote
+        if (screenSlot != null && isRestingScreenStop(screenSlot, nowMs)) return remote
+        if (screen.linearVelocityMps == 0f && screen.angularVelocityRadS == 0f) return screen
+        if (remote.linearVelocityMps == 0f && remote.angularVelocityRadS == 0f) return remote
+        return MotionCommand(
+            linearVelocityMps = stricterAxis(screen.linearVelocityMps, remote.linearVelocityMps),
+            angularVelocityRadS = stricterAxis(screen.angularVelocityRadS, remote.angularVelocityRadS),
+            source = REMOTE_MANUAL,
+            timestampNs = maxOf(screen.timestampNs, remote.timestampNs),
+        )
+    }
+
+    private fun stricterAxis(a: Float, b: Float): Float =
+        if (a * b <= 0f) 0f else if (kotlin.math.abs(a) <= kotlin.math.abs(b)) a else b
 
     private fun updateStallWindow(
         autonomousForwardSent: Boolean, manualSelected: Boolean, worldModel: NavigationWorldModel, nowMs: Long,
@@ -1084,6 +1165,8 @@ class AutonomousNavigator(
         /** A motion command from the backend drives this long unless it is sent again. */
         const val REMOTE_HOLD_MS = 1_000L
         const val REMOTE_MANUAL = "REMOTE_MANUAL"
+        /** A resting STOP in the screen slot stops blocking the remote after this long. */
+        const val SCREEN_STOP_BLOCKS_REMOTE_MS = 1_000L
 
         const val ROVER_LATCH_REASON = "Rover E-STOP is on. Press Clear to release it"
 

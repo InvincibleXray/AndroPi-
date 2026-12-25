@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PrecisionManufacturing
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -58,6 +59,7 @@ import io.github.invinciblexray.andropi.core.NodeSettings
 import io.github.invinciblexray.andropi.core.config.PerformanceProfile
 import io.github.invinciblexray.andropi.perception.benchmark.BenchmarkStatus
 import io.github.invinciblexray.andropi.perception.model.DetectorModelId
+import io.github.invinciblexray.andropi.remote.RemoteSection
 import io.github.invinciblexray.andropi.ui.AndroPiViewModel
 import io.github.invinciblexray.andropi.ui.components.common.AppCard
 import io.github.invinciblexray.andropi.ui.components.common.Banner
@@ -85,6 +87,7 @@ import java.util.Locale
 private enum class SettingsSection(val title: String, val icon: ImageVector) {
     ROVER("Rover & camera", Icons.Filled.PrecisionManufacturing),
     SIMULATOR("Simulator", Icons.Filled.Computer),
+    REMOTE("Remote", Icons.Filled.Smartphone),
     PERCEPTION("Perception", Icons.Filled.Memory),
     SERVER("Server (optional)", Icons.Filled.Cloud),
     ADVANCED("Advanced", Icons.Filled.Tune),
@@ -203,6 +206,12 @@ fun SettingsScreen(viewModel: AndroPiViewModel) {
                     viewModel = viewModel,
                     settings = settings,
                     connected = status.bridge.isSimulated && status.bridge.isConnected,
+                )
+
+                SettingsSection.REMOTE -> RemoteSection(
+                    viewModel = viewModel,
+                    settings = settings,
+                    nodeRunning = status.running,
                 )
 
                 SettingsSection.PERCEPTION -> {
