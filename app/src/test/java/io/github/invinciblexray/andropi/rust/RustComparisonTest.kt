@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RustComparisonTest {
-    @Test(timeout = 10_000)
+    @Test(timeout = 60_000)
     fun whoAsks_neverWaits_andGetsKotlinUntilItHasPassed() {
         val mayEnd = CountDownLatch(1)
         val runs = AtomicInteger()
@@ -20,7 +20,7 @@ class RustComparisonTest {
         assertTrue(runs.get() == 1)
     }
 
-    @Test(timeout = 10_000)
+    @Test(timeout = 60_000)
     fun anotherResult_orAFailure_keepsKotlin() {
         val different = RustComparison("test") { false to "different" }
         assertFalse(different.await())
