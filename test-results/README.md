@@ -6,6 +6,7 @@ Har test ki ek file: **kya jaancha, kya dikkat mili, kya nahi, aur asli number.*
 
 | Tareekh | Test | Nateeja |
 |---|---|---|
+| 2026-12-25 | [ZipDepth ke saath drive](2026-12-25-zipdepth-drives.md) | ❌ 40 drives: nishaan 312 sahi / 1 galat, par chalna behtar nahi (19.5 → 18.6 cm); app mein nahi rakha |
 | 2026-12-25 | [ZipDepth: kai tasveerein sahmat hon tab](2026-12-25-zipdepth-agreement.md) | ✅ 1 m tak ki asli cheezein pata: 49–54 → 71–83 %; galat nishaan 5–11 %, sabse bura 25 cm; ⚠️ patle paaye kam dikhte hain; app mein nahi joda |
 | 2026-12-25 | [Remote se simulator ka rover chalana](2026-12-25-remote-drives-simulator.md) | ✅ chalana, E-STOP 3/3 (0.3 s, 8 cm), link tootne par ruka; 3 kamiyan theek; ⚠️ ek hi phone par, asli Wi-Fi nahi |
 | 2026-12-25 | [Remote app](2026-12-25-remote-app.md) | ✅ 936 + 56 + 40 test; Redmi par judna, tasveer, E-STOP; ⚠️ rover ko asli mein chalaya nahi |

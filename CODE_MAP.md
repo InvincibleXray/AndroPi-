@@ -338,6 +338,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 ## Tools: `tools/`
 
 **bench**
+- `clearance.py` (31): clearance.py <runs...>, e.g.
 - `curve.py` (32): 
 - `depth_accuracy.py` (59): depth_accuracy.py <folder> <size> <every> <recordings...>:
 - `depth_agree.py` (126): depth_agree.py:
