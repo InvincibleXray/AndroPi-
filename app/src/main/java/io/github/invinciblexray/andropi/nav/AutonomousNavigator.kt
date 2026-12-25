@@ -131,8 +131,11 @@ class AutonomousNavigator(
     // Manual teleop never feeds it.
     private var stallForwardMs = 0L
     private var lastForwardSentMs: Long? = null
-    private var stallWindowStartX = 0.0f
-    private var stallWindowStartY = 0.0f
+    /** Box round every place the camera saw it at since then: to and fro is motion as well. */
+    private var stallMinX = 0.0f
+    private var stallMaxX = 0.0f
+    private var stallMinY = 0.0f
+    private var stallMaxY = 0.0f
 
     /**
      * Submits a new local navigation goal, validating it against world bounds and occupancy.
@@ -152,6 +155,7 @@ class AutonomousNavigator(
         blindStarts.reset()
         refusedWays.reset()
         backingOff.reset()
+        turnedForCurve = null
         noRoomClosedMs = null
         isGoingToLook = false
         leavingFor = null
@@ -464,12 +468,22 @@ class AutonomousNavigator(
         if (c.linearVelocityMps <= 0f || kotlin.math.abs(c.angularVelocityRadS) <= SEEING_TURN_RAD_S) c
         else c.copy(angularVelocityRadS = c.angularVelocityRadS.coerceIn(-SEEING_TURN_RAD_S, SEEING_TURN_RAD_S))
 
+    /** Where and when it last had to turn on the spot instead of driving a curve. */
+    private var turnedForCurve: Triple<Float, Float, Long>? = null
+
     /** A curve the gate would stop: it would take the speed out and leave a turn on the spot without steps, wide of its mark. */
     private fun touchingNothing(c: MotionCommand, path: PlannedPath, worldModel: NavigationWorldModel, nowMs: Long): MotionCommand {
         if (c.linearVelocityMps <= 0f || c.angularVelocityRadS == 0f || !safetyGate.wouldTouch(c.linearVelocityMps, c.angularVelocityRadS, worldModel)) return c
         val heading = bearingOf(path, worldModel.pose)
+        // Having gone back to have room for that turn it has to turn, though from there it nearly points the right way:
+        // it drove straight back to where it had no room, to and fro (seen in the simulator).
+        val isAgain = turnedForCurve?.let { (x, y, ms) -> nowMs - ms in 0..CURVE_AGAIN_MS && hypot(worldModel.pose.xM - x, worldModel.pose.yM - y) < CURVE_AGAIN_M } == true
+        val facing = if (isAgain) CURVE_AGAIN_RAD else WayChooser.FACING_RAD
         return when {
-            kotlin.math.abs(turnTo(heading, worldModel.pose)) > WayChooser.FACING_RAD -> turnOnTheSpot(heading, worldModel, nowMs)
+            kotlin.math.abs(turnTo(heading, worldModel.pose)) > facing -> {
+                if (!isAgain) turnedForCurve = Triple(worldModel.pose.xM, worldModel.pose.yM, nowMs)
+                turnOnTheSpot(heading, worldModel, nowMs)
+            }
             // It already points there: past what stands beside it straight on, if that is free.
             !safetyGate.wouldTouch(c.linearVelocityMps, 0f, worldModel) -> c.copy(angularVelocityRadS = 0f)
             else -> c
@@ -721,7 +735,7 @@ class AutonomousNavigator(
                 // N1: forward motion has been commanded for > STALL_WINDOW_MS but the pose did
                 // not advance. Commanded motion is not measured motion: never keep driving
                 // blind toward a goal the localizer cannot confirm we are approaching.
-                val moved = hypot(worldModel.pose.xM - stallWindowStartX, worldModel.pose.yM - stallWindowStartY)
+                val moved = seenMovingM(worldModel.pose)
                 _activeGoal.value = null
                 _activePath.value = null
                 resetStallWindow()
@@ -1005,14 +1019,25 @@ class AutonomousNavigator(
             return
         }
         stallForwardMs += sinceForwardSentMs(nowMs)
-        val moved = hypot(worldModel.pose.xM - stallWindowStartX, worldModel.pose.yM - stallWindowStartY)
+        val moved = seenMovingM(worldModel.pose)
         if (stallForwardMs == 0L || moved >= STALL_MIN_PROGRESS_M) {
             // (Re)start the window at the current pose: progress was measured (or nothing sent yet).
             stallForwardMs = 0L
-            stallWindowStartX = worldModel.pose.xM
-            stallWindowStartY = worldModel.pose.yM
+            stallMinX = worldModel.pose.xM
+            stallMaxX = worldModel.pose.xM
+            stallMinY = worldModel.pose.yM
+            stallMaxY = worldModel.pose.yM
         }
         lastForwardSentMs = if (autonomousForwardSent) nowMs else null
+    }
+
+    /** How far apart the places are at which the camera saw the rover since the stall window began. */
+    private fun seenMovingM(pose: io.github.invinciblexray.andropi.localization.LocalPose): Float {
+        stallMinX = minOf(stallMinX, pose.xM)
+        stallMaxX = maxOf(stallMaxX, pose.xM)
+        stallMinY = minOf(stallMinY, pose.yM)
+        stallMaxY = maxOf(stallMaxY, pose.yM)
+        return hypot(stallMaxX - stallMinX, stallMaxY - stallMinY)
     }
 
     /** How long the last forward command has been running; one command never counts for long. */
@@ -1027,7 +1052,7 @@ class AutonomousNavigator(
 
     private fun isOdometryStalled(worldModel: NavigationWorldModel, nowMs: Long): Boolean {
         if (stallForwardMs + sinceForwardSentMs(nowMs) <= STALL_WINDOW_MS) return false
-        val moved = hypot(worldModel.pose.xM - stallWindowStartX, worldModel.pose.yM - stallWindowStartY)
+        val moved = seenMovingM(worldModel.pose)
         return moved < STALL_MIN_PROGRESS_M
     }
 
@@ -1083,6 +1108,11 @@ class AutonomousNavigator(
 
         /** N2: speed cap while following a partial (frontier) path. */
         private const val SEEING_TURN_RAD_S = 0.35f
+        /** Further than it goes back to have room. */
+        private const val CURVE_AGAIN_M = 0.20f
+        private const val CURVE_AGAIN_MS = 10_000L
+        /** What the steps of a turn on the spot can hit. */
+        private const val CURVE_AGAIN_RAD = 0.12f
         const val FRONTIER_CREEP_SPEED_MPS = 0.12f
         /** N2: closer than this to the partial path end => wait for perception. */
         const val FRONTIER_ARRIVAL_M = 0.15f

@@ -180,6 +180,20 @@ class OdometryStallAndFrontierTest {
         )
     }
 
+    /** Simulator, pillars: 7 cm to and fro beside a pillar, all of it measured, was called a stall. */
+    @Test
+    fun toAndFro_measuredByTheCamera_isNoStall_aFewMillimetresAre() = runBlocking {
+        markFree(10..22, 10..14)
+        for ((halfM, isStall) in listOf(0.035f to false, 0.004f to true)) {
+            val navigator = AutonomousNavigator(commandSender = sender)
+            val base = System.currentTimeMillis()
+            assertTrue(navigator.setGoal(LocalGoal(targetX = 2.0f, targetY = 0.0f), world(base)).isValid)
+            // Begins in the middle, so that it is never far from where it was at first.
+            for (i in 0..60) navigator.tickAt(base + i * 100L, halfM * kotlin.math.sin(i / 3f))
+            assertEquals("$halfM m", isStall, navigator.stateMachine.snapshot.value.reason.contains(AutonomousNavigator.ODOMETRY_STALLED))
+        }
+    }
+
     @Test
     fun manualTeleopWithFrozenPose_isNotAffectedByStallGuard() = runBlocking {
         markFree(10..22, 10..14)
