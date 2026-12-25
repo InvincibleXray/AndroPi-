@@ -451,6 +451,14 @@ class AutonomousNavigator(
         return turnSteps.next(command, errorDeg, pose.yawDeg, takenMs(pose, nowMs), nowMs)
     }
 
+    /** There is no room for the turn it wants. */
+    private fun findOtherWay(pose: io.github.invinciblexray.andropi.localization.LocalPose, nowMs: Long) {
+        // This look cannot be had from here: go on with the next one.
+        if (look.skipForNoRoom(nowMs)) return
+        spotTurnHeading?.let { ways.close(it, pose) }
+        noRoomClosedMs = nowMs
+    }
+
     /** Turning faster than this while it drives, the camera sees no way any more and the rover has to stop (measured from 25 degrees a second on). */
     private fun seeing(c: MotionCommand): MotionCommand =
         if (c.linearVelocityMps <= 0f || kotlin.math.abs(c.angularVelocityRadS) <= SEEING_TURN_RAD_S) c
@@ -914,13 +922,7 @@ class AutonomousNavigator(
                 BackingOff.Doing.GOING_ON -> stateMachine.transition(NavigationState.AVOIDING, GOING_ON, nowMs)
                 BackingOff.Doing.NO_ROOM -> {
                     stateMachine.transition(NavigationState.STOPPING, NavigationSafetyGate.NO_ROOM_TO_TURN, nowMs)
-                    if (backingOff.needsOtherWay(nowMs)) {
-                        // This look cannot be had from here: go on with the next one.
-                        if (!look.skipForNoRoom(nowMs)) {
-                            spotTurnHeading?.let { ways.close(it, worldModel.pose) }
-                            noRoomClosedMs = nowMs
-                        }
-                    }
+                    if (backingOff.needsOtherWay(nowMs)) findOtherWay(worldModel.pose, nowMs)
                 }
                 BackingOff.Doing.NOTHING -> Unit
             }
@@ -960,6 +962,7 @@ class AutonomousNavigator(
         val isRefused = NavigationSafetyGate.TOO_CLOSE_BESIDE in verdict.reasons ||
             arbitrated.command.linearVelocityMps > 0f && NavigationSafetyGate.NO_ROOM_TO_TURN in verdict.reasons
         if (backingOff.doing == BackingOff.Doing.NOTHING) refusedWays.note(worldModel.pose, isRefused, nowMs)
+        if (!isRefused) backingOff.notHeld() else if (backingOff.held(nowMs)) findOtherWay(worldModel.pose, nowMs)
 
         // 5. Transmit Safe Command to ESP32 (only if transport is connected)
         var sentOk = false

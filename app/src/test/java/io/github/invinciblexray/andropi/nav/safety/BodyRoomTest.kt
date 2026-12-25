@@ -204,6 +204,26 @@ class BodyRoomTest {
         assertEquals("a thing ahead", 0f, BackingOff().check(auto(0f, 0.6f), w(0f, now, Pair(0.17f, 0f)), now).linearVelocityMps)
     }
 
+    /** Simulator, pillars: the gate held it for two seconds, and then it stood for good though the way was free again. */
+    @Test
+    fun whileTheGateHoldsIt_theTimeForGoingOnDoesNotRunOut_andAnotherWayIsLookedFor() {
+        fun w(x: Float, t: Long) = world(beside, x = x, atMs = t).apply {
+            for (cell in spatialMap.cells.flatten()) if (cell.mapXM < -0.08f) cell.state = MapCellState.UNCERTAIN
+        }
+        val backing = BackingOff()
+        var t = now
+        var others = 0
+        repeat(60) {
+            t += 100
+            assertTrue("tick $it", backing.check(auto(0f, 0.6f), w(0f, t), t).linearVelocityMps > 0f)
+            if (backing.held(t)) others++
+        }
+        assertTrue("other ways looked for: $others", others in 4..6)
+        // Driven without moving, it still ends.
+        repeat(40) { t += 100; backing.check(auto(0f, 0.6f), w(0f, t), t); backing.notHeld() }
+        assertEquals(BackingOff.Doing.NO_ROOM, backing.doing)
+    }
+
     /** What was driven by the usual commands since does not count: at the next tight place it may go on again. */
     @Test
     fun afterDrivingOn_theNextTightPlaceHasItsOwnLimit_butRollingOnGivesNoNewOne() {

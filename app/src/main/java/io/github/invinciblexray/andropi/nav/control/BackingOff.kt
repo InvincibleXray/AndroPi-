@@ -50,6 +50,8 @@ class BackingOff {
     private var lastTickMs: Long? = null
     private var lastMotionMs: Long? = null
     private var noRoomSinceMs: Long? = null
+    /** Since when the gate refuses to let it go on ahead. */
+    private var heldSinceMs: Long? = null
     private val starts = ArrayDeque<Triple<Float, Float, Long>>()
 
     @Synchronized
@@ -59,7 +61,29 @@ class BackingOff {
         lastTickMs = null
         lastMotionMs = null
         noRoomSinceMs = null
+        heldSinceMs = null
         starts.clear()
+    }
+
+    /**
+     * The gate did not let it go on ahead. What was never driven is not counted: the time for it ran out while the
+     * rover stood, and without having moved it never got any again, though the way was free later (simulator).
+     * True once after every second of it: another direction has to be found.
+     */
+    @Synchronized
+    fun held(nowMs: Long): Boolean {
+        if (doing != Doing.GOING_ON) return false
+        doing = Doing.NO_ROOM
+        val since = heldSinceMs ?: nowMs.also { heldSinceMs = it }
+        if (nowMs - since in 0 until PATIENCE_MS) return false
+        heldSinceMs = null
+        return true
+    }
+
+    /** What it proposed was driven. */
+    @Synchronized
+    fun notHeld() {
+        heldSinceMs = null
     }
 
     /** True once after every second without room: another direction has to be found. */
