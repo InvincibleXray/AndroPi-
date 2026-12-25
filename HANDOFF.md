@@ -5,14 +5,14 @@
 >
 > **Is file ko ~150 line se bada mat hone do.** Session ke ant mein section 1, 2 aur 6 badlo. Test ka nateeja yahan nahi, `test-results/` ki nayi file mein.
 
-**Last updated:** 2026-12-24 · **By:** Claude Code
+**Last updated:** 2026-12-25 · **By:** Claude Code
 
 ---
 
 ## 1. Abhi kahan hain
 
 - **Robot abhi nahi hai, sirf phone** (Redmi Note 7 Pro, USB). Sab simulator mein, BO motor wala chhota robot maan kar (user, 2026-12-22).
-- **Sabse nayi APK:** `releases/andropi-sim-17/AndroPi-debug.apk` (local, GitHub release nahi). Subah ke 10 sudhaar is mein **nahi** hain: naya APK banana aur Redmi par jaanchna baaki. Purani APK asli robot par mat chalao.
+- **Sabse nayi APK:** `releases/andropi-sim-18/AndroPi-debug.apk` (local, GitHub release nahi). Redmi par ek chhoti drive, Return home aur E-STOP simulator se jaanche. Purani APK asli robot par mat chalao.
 - **Firmware 1.2 abhi compile/flash nahi hua** (user Arduino IDE se karega). Physical gate ek bhi pass nahi.
 
 | Hissa | Haalat |
@@ -20,8 +20,8 @@
 | Khula raasta, ek dabba (sirf camera) | ✅ simulator + Redmi |
 | 11 kamre (sirf camera) | ✅ 20/20 simulator; jagah kabhi sirf 4 cm |
 | Cheez ke bagal mein mudna | ✅ simulator |
-| BO motor | ⚠️ 11 kamre: 9–11/11, 0 takkar; `chairs`, `clutter` mein kabhi atakta hai |
-| Band jagah (`pocket`) | ✅ 4/4 simulator, Redmi 27 s |
+| BO motor | ✅ simulator: 4 tang kamre 14/14, 0 takkar; ⚠️ cheez se kabhi 1–4 cm hi bachta hai |
+| Band jagah (`pocket`) | ✅ simulator (BO 5/5, 36–73 s), Redmi 27 s |
 | Patle paaye (4 cm) | ⚠️ `chairs` 0/6 takkar; `twoboxes`, `pocket` mein kabhi 1–3 mm chhuna |
 | Bada ghar (10 × 8 m, naksha 20 × 20 m) | ✅ simulator: 48 m, 20/20 stop |
 | Jaani jagah + loop closure (Rust) | ✅ simulator |
@@ -30,7 +30,7 @@
 | Darje wala E-STOP | ✅ simulator + Redmi |
 | Return home | ✅ simulator + Redmi |
 | Follow me | ⚠️ sirf unit test, asli insaan ke saath nahi |
-| Rust: vision, planner, naksha, position | ✅ baaki dimaag Kotlin mein |
+| Rust: poora dimaag | ✅ Kotlin jaisa hi. Safety gate/E-STOP ka faisla Kotlin ka, Rust sirf aur sakht kar sakta hai |
 
 ---
 
@@ -39,9 +39,8 @@
 1. ~~Mudne se pehle jagah banana~~ ✅ Ho gaya: [`test-results/`](test-results/2026-12-23-back-off-before-turning.md).
 2. ~~360° jaayza~~ ✅, ~~"Goal blocked"~~ ✅ [`test-results/`](test-results/2026-12-23-goal-blocked.md). Tang jagah mein atakna ✅ [`test-results/`](test-results/2026-12-24-stuck-in-tight-places.md).
 3. **ARCore tulna haath mein phone lekar** (user ke saath, 5 minute). ARCore behtar nikle tabhi Auto.
-4. **Tang jagah mein doori aur waqt:** BO motor se `chairs`/`clutter` kabhi 80 s mein bhi nahi pahunchta (jad nahi dhoondhi). BO motor ke saath cheezon se kabhi 1–4 cm hi bachta hai aur `pillars` mein 33–61 s lagte hain. Doori badhana. Dabbe/deewar ka door wala kinara camera ko nahi dikhta, wahin halka chhuna hota hai; kinare ki pehchan ek baar aazmayi, kaam ki nahi thi. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
-5. **Baaki dimaag Rust mein: CODE LIKHA, CHALAYA NAHI** (branch `rust-rest`, sirf local): farsh/cheez alag karna, yaad, faisla-engine, safety gate + E-STOP ki doosri raay, mudne ke kadam, idhar-udhar dekhna. User ke "start" ke baad: Rust + Kotlin compile, saare test (6 Native milaan bhi), recorded drives par barabari, naya APK `andropi-sim-18` + Redmi, `pocket` aur bada ghar ek baar, report, tab `main` mein merge + push. Us se pehle `rust-rest` push/merge **mat karo**.
-   Code jaanch aur khule sawaal: [`CODE_REVIEW_2026-12-24`](reports/CODE_REVIEW_2026-12-24.md).
+4. **Cheezon se doori badhana:** BO motor ke saath kabhi 1–4 cm hi bachta hai. Dabbe/deewar ka door wala kinara camera ko nahi dikhta; kinare ki pehchan ek baar aazmayi, kaam ki nahi thi. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
+5. ~~Baaki dimaag Rust mein~~ ✅ [`rust-brain-and-curves`](test-results/2026-12-25-rust-brain-and-curves.md). Lambi drive Redmi par (garmi, battery, Rust ke der wale jawab) nahi naapi. Drives dobara chalane ke liye `tools/bench/`.
 6. Screen Kotlin mein hi. Poori Rust screen baad mein alag se aazma sakte hain.
 
 Aage ka sapna: zyada sensor, 4 pahiye, steering, self-driving jaisa system.
@@ -91,19 +90,12 @@ Logs: F7 ke baad app se export karke agent ko do.
 
 ## 6. Pichhla session
 
-### 2026-12-24 (din) — Claude Code + 5 agent, sirf code
-- Teeno Rust hisse `rust-rest` mein jode, aaj ke niyam unme bhi laaye. Phir poori code jaanch aur theek karna: [`CODE_REVIEW_2026-12-24`](reports/CODE_REVIEW_2026-12-24.md).
-- **Kuch compile/test/simulate nahi hua.** User ke "start" se pehle gradle, cargo, simulator, adb **mat chalao**.
-- Physical: kuch nahi.
-
-### 2026-12-24 (subah) — Claude Code + 2 agent + Helium
-- **Tang jagah mein atakna theek:** 10 jad mili, har ek ka apna commit. Number, tareeka aur kya baaki: [`stuck-in-tight-places`](test-results/2026-12-24-stuck-in-tight-places.md).
-- App tests 860, Rust 15, 0 fail.
-- Simulator ka Chrome GTX 1650 par: `--force_high_performance_gpu`. Do simulator saath mat chalao, CPU 100 % aur tasveerein atakti hain.
-- User ne simulation band karwaya (PC par kaam tha). Dobara tabhi jab user bole.
-- **Rust ke teen hisse** agent alag worktree mein likh rahe hain; compile, Kotlin se milaan aur merge baaki.
-- Dekhne ke liye `http://127.0.0.1:8090/?watch`: ye page robot ko tasveer nahi bhejta.
-- Physical: kuch nahi. **Next:** naya APK + Redmi, Rust ke hisse milana, `pocket` aur bada ghar ek baar, phir user ke saath ARCore tulna.
+### 2026-12-25 — Claude Code + Helium
+- **Baaki dimaag Rust mein, jaancha aur `main` mein mila.** App tests 902, Rust 75, 0 fail.
+- **Purani kami mili aur theek hui:** dheeme modh mein robot lagbhag seedha chalta tha (`CurveKeeper`). Saath mein 6 aur atakne ki wajah: [`rust-brain-and-curves`](test-results/2026-12-25-rust-brain-and-curves.md).
+- Bada ghar 9/10 → 10/10: paas ke goal ke liye poora ghar ghoomna band (`FarWay`).
+- Do simulator saath mat chalao, drive ke dauran compile mat karo: number kharab hote hain. Dekhne ke liye `http://127.0.0.1:8090/?watch`.
+- Physical: kuch nahi (robot nahi hai). **Next:** user ke saath ARCore tulna, phir section 2 ka 4.
 
 ### 2026-12-24 (raat) — Claude Code + Helium (Antigravity)
 - **User ki raat wali list:** ghar jitna naksha, jaani jagah ki pehchan, loop closure (dono Rust), bada ghar simulator mein, ARCore Off/On, seekhna: mudne ka kadam aur gyro. Sab `main` par.

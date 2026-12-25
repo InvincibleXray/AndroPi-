@@ -95,14 +95,14 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `RoomMemory.kt` (111): What stood around a place where the rover once started.
 - `ThingMemory.kt` (77): Remembers recognised things (a chair, a bag) where they were seen, also when they are out of view.
 **nav**
-- `AutonomousNavigator.kt` (1089): Master Autonomous Navigation Orchestrator.
+- `AutonomousNavigator.kt` (1140): Master Autonomous Navigation Orchestrator.
 - `FollowMe.kt` (114): Keeps the goal of the navigator [GAP_M] behind one person.
 **nav/arbiter**
 - `CommandArbiter.kt` (212): Strict priority tiers for vehicle control commands.
 **nav/avoidance**
 - `LocalObstacleAvoidance.kt` (102): Tactical avoidance action produced by the local obstacle avoidance assessor.
 **nav/control**
-- `BackingOff.kt` (227): Wants the rover to turn on the spot where a corner would come too near to a thing, then it first goes back a few centimetres, slowly and straight, over floor it has se...
+- `BackingOff.kt` (265): Wants the rover to turn on the spot where a corner would come too near to a thing, then it first goes back a few centimetres, slowly and straight, over floor it has se...
 - `BlindStarts.kt` (105): A standing camera measures no distance, so the first centimetres are driven on an allowance.
 - `DifferentialDriveController.kt` (285): Deterministic differential drive kinematic controller.
 - `LookAround.kt` (617): The camera sees only ahead.
@@ -118,7 +118,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `WorldObject.kt` (78): Metric certainty classification for monocular distance estimates.
 **nav/planner**
 - `AStarGridPlanner.kt` (634): 2D spatial waypoint along a planned route.
-- `FarWay.kt` (118): Leads to a far goal over the places driven before.
+- `FarWay.kt` (147): Leads to a far goal over the places driven before.
 - `PathValidator.kt` (88): Result of validating an active planned path against real-time spatial map evidence.
 - `WayBack.kt` (215): Steering target along a route, with progress index and distance off route in metres.
 **nav/safety**
@@ -130,7 +130,8 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 **nav/state**
 - `AutonomousNavigationStateMachine.kt` (93): Deterministic operational states of the autonomous navigation architecture.
 **nav/transport**
-- `RoverCommandSender.kt` (304): Validating transport sender managing command sequencing, timestamping, rate limiting, and keepalive heartbeats for the ESP32 rover chassis.
+- `CurveKeeper.kt` (70): Makes the rover drive the gentle curve that was asked for.
+- `RoverCommandSender.kt` (335): Validating transport sender managing command sequencing, timestamping, rate limiting, and keepalive heartbeats for the ESP32 rover chassis.
 **net**
 - `BackendClient.kt` (130): HTTP half of the backend contract.
 - `BackendRadarClient.kt` (196): BackendRadarClient
@@ -180,7 +181,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `NativeBrain.kt` (185): The computing for the way, the map and the place of the rover in Rust (`rust/robobrain`).
 - `NativeBrainCheck.kt` (233): Does the same made-up tasks with the Rust versions and the Kotlin ones, through the same functions the app uses, and compares every number, see [NativeBrain].
 - `NativeDecide.kt` (507): When the rover turns, stops or goes back, in Rust (`decide.rs`):
-- `NativeGate.kt` (357): The numbers of one call, in the order in which Rust takes them.
+- `NativeGate.kt` (365): The numbers of one call, in the order in which Rust takes them.
 - `NativeMemory.kt` (270): The whole [ObstacleMemory] in Rust (`memory.rs`), with the same numbers.
 - `NativePlaces.kt` (41): The computing of [KnownPlaces] in Rust (`floor_match.rs`, `pose_graph.rs`).
 - `NativeSplit.kt` (160): Tells the floor from what stands on it in Rust (`split.rs`):
@@ -278,7 +279,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 
 **.**
 - `brain.rs` (278): The functions Kotlin calls for the way, the map and the place of the rover (`NativeBrain`).
-- `decide.rs` (991): When the rover turns, stops or goes back:
+- `decide.rs` (1003): When the rover turns, stops or goes back:
 - `floor_match.rs` (2603): Floor texture matching for drift correction on a small robot with a forward-looking phone camera.
 - `gate.rs` (908): The last word before the motors:
 - `jni.rs` (204): The functions Kotlin calls for the vision (`NativeVision`), and the way to Java's arrays.
@@ -329,6 +330,9 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 
 ## Tools: `tools/`
 
+**bench**
+- `curve.py` (32): 
+- `shares.py` (16): 
 **.**
 - `code-map.mjs` (51): The first sentence of the first comment that says something, or the names declared in the file.
 - `replay-flight.ps1` (28): Runs a recording from the phone again with the vision of this source code and opens a page about it.
