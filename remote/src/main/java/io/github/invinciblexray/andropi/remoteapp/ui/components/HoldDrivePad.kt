@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -60,6 +63,16 @@ private enum class PadArrowDirection(val rotationDegrees: Float) {
     LEFT(-90f),
 }
 
+/** How fast the pad drives, as parts of the rover's highest manual speed: the same three steps as in AndroPi. */
+enum class DriveSpeed(val label: String, val linear: Double, val angular: Double) {
+    SLOW("Slow", 64.0 / 255.0, 0.35 / 0.70),
+    NORMAL("Normal", 128.0 / 255.0, 0.50 / 0.70),
+    FAST("Fast", 1.0, 1.0),
+    ;
+
+    fun next(): DriveSpeed = entries[(ordinal + 1) % entries.size]
+}
+
 /**
  * Hold-to-drive pad using ink on white/slate slabs (never red — red means E-STOP only).
  * Sends zero on release, cancel, second finger, leaving button bounds, or coroutine cancellation.
@@ -71,6 +84,8 @@ fun HoldDrivePad(
     heldLinear: Double,
     heldAngular: Double,
     blockReason: String?,
+    speed: DriveSpeed,
+    onNextSpeed: () -> Unit,
     onBeginDrive: (linear: Double, angular: Double) -> Boolean,
     onReleaseDrive: (reason: HoldReleaseReason, fingerLifted: Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -149,7 +164,7 @@ fun HoldDrivePad(
                 DrivePadKey(
                     label = "Forward",
                     arrowDirection = PadArrowDirection.UP,
-                    linear = 1.0,
+                    linear = speed.linear,
                     angular = 0.0,
                     canDriveNow = canDriveNow,
                     faceHeight = keyFaceHeight,
@@ -172,7 +187,7 @@ fun HoldDrivePad(
                     label = "Left",
                     arrowDirection = PadArrowDirection.LEFT,
                     linear = 0.0,
-                    angular = 1.0,
+                    angular = speed.angular,
                     canDriveNow = canDriveNow,
                     faceHeight = keyFaceHeight,
                     edgeHeight = keyEdgeHeight,
@@ -185,6 +200,13 @@ fun HoldDrivePad(
                     modifier = Modifier
                         .weight(0.82f)
                         .defaultMinSize(minHeight = keyTotalHeight)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable(
+                            enabled = !driveHeld,
+                            role = Role.Button,
+                            onClickLabel = "Change speed",
+                            onClick = onNextSpeed,
+                        )
                         .drawBehind {
                             drawRoundRect(
                                 color = palette.inlay,
@@ -198,14 +220,14 @@ fun HoldDrivePad(
                         modifier = Modifier.padding(horizontal = 4.dp),
                     ) {
                         Text(
-                            text = if (driveHeld) activeDirection else "0",
+                            text = speed.label,
                             color = palette.ink,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = if (driveHeld) "Release" else "Lift stops",
+                            text = if (driveHeld) "Lift stops" else "Speed",
                             color = palette.mute,
                             style = MaterialTheme.typography.bodySmall,
                             textAlign = TextAlign.Center,
@@ -218,7 +240,7 @@ fun HoldDrivePad(
                     label = "Right",
                     arrowDirection = PadArrowDirection.RIGHT,
                     linear = 0.0,
-                    angular = -1.0,
+                    angular = -speed.angular,
                     canDriveNow = canDriveNow,
                     faceHeight = keyFaceHeight,
                     edgeHeight = keyEdgeHeight,
@@ -238,7 +260,7 @@ fun HoldDrivePad(
                 DrivePadKey(
                     label = "Reverse",
                     arrowDirection = PadArrowDirection.DOWN,
-                    linear = -1.0,
+                    linear = -speed.linear,
                     angular = 0.0,
                     canDriveNow = canDriveNow,
                     faceHeight = keyFaceHeight,

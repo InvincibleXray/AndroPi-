@@ -182,6 +182,11 @@ class FakeRover(
         if (push) pushStatus(status)
     }
 
+    /** Whether the rover would really be driving now. */
+    fun isDriving(): Boolean = synchronized(controlLock) {
+        remoteControl.snapshot(clockMs()).intent is io.github.invinciblexray.andropi.link.ControlIntent.Drive
+    }
+
     fun stopOnRover(push: Boolean = true): Long {
         val status = synchronized(controlLock) {
             remoteControl.onRoverEmergencyStop(clockMs())

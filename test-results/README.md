@@ -6,6 +6,7 @@ Har test ki ek file: **kya jaancha, kya dikkat mili, kya nahi, aur asli number.*
 
 | Tareekh | Test | Nateeja |
 |---|---|---|
+| 2026-12-25 | [Remote se simulator ka rover chalana](2026-12-25-remote-drives-simulator.md) | ✅ chalana, E-STOP 3/3 (0.3 s, 8 cm), link tootne par ruka; 3 kamiyan theek; ⚠️ ek hi phone par, asli Wi-Fi nahi |
 | 2026-12-25 | [Remote app](2026-12-25-remote-app.md) | ✅ 936 + 56 + 40 test; Redmi par judna, tasveer, E-STOP; ⚠️ rover ko asli mein chalaya nahi |
 | 2026-12-25 | [Raasta cheezon se door](2026-12-25-keep-off-things.md) | ✅ BO tang kamre 12/12; sabse kam doori 3 → 8 cm, beech ka number 6.5 → 17.5 cm; Rust = Kotlin; ⚠️ phone par nahi chala |
 | 2026-12-25 | [ZipDepth: Redmi par raftaar aur doori](2026-12-25-zipdepth-speed.md) | ⚠️ 57–93 ms, kaafi tez; 0.4–1 m par doori theek, par 12 % jhootha khatra; app mein nahi joda |

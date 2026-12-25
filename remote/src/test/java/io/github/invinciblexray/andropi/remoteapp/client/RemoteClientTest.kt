@@ -914,4 +914,28 @@ class RemoteClientTest {
             roverKey.clear()
         }
     }
+
+    @Test
+    fun firstDriveAfterStartMovesTheRoverEvenIfAZeroWentOutWhileItStoodStopped() {
+        val (roverKey, clientKey) = newKeys()
+        try {
+            FakeRover(roverKey).use { rover ->
+                val stopId = rover.stopOnRover(push = false)
+                RemoteClient(remoteId = "phone-test", backoffInitialMs = 100L, backoffMaxMs = 200L).use { client ->
+                    client.connect(loopback, clientKey, rover.controlPort, rover.videoPort, wantVideo = false)
+                    waitUntil("connected to a stopped rover") { client.snapshot().latestStatus?.status?.isStopped == true }
+                    client.releaseDrive(HoldReleaseReason.WINDOW_UNFOCUSED, fingerLifted = false)
+                    waitUntil("the zero went out") {
+                        rover.recordedMessages().any { it.message == RemoteMessage.Drive(0.0, 0.0) }
+                    }
+                    assertTrue(client.requestClearEmergencyStop(stopId))
+                    waitUntil("cleared") { client.snapshot().latestStatus?.status?.isStopped == false }
+                    assertTrue(client.beginDrive(0.25, 0.0))
+                    waitUntil("rover drives", timeoutMs = 500L) { rover.isDriving() }
+                }
+            }
+        } finally {
+            roverKey.clear()
+        }
+    }
 }

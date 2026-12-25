@@ -876,7 +876,8 @@ class RemoteClient(
                 }
             }
 
-            if (prevStatus != null && ((!prevStatus.isStopped && status.isStopped) || prevStatus.mode != status.mode)) {
+            // A rover that stands stopped, or drives by itself, does not count a zero sent to it: send a new one before the next drive.
+            if (status.isStopped || status.mode != ControlMode.MANUAL || (prevStatus != null && prevStatus.mode != status.mode)) {
                 roverNeedsZero = true
             }
 
@@ -985,7 +986,8 @@ class RemoteClient(
         }
         if (pendingZero) {
             pendingZero = false
-            roverNeedsZero = false
+            val rover = latestStatus?.status
+            roverNeedsZero = rover == null || rover.isStopped || rover.mode != ControlMode.MANUAL
             return OutgoingCommand(RemoteMessage.Drive(0.0, 0.0))
         }
         val mode = queuedMode

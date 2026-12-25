@@ -25,7 +25,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 **control/safety**
 - `SafetyController.kt` (303): Deterministic Safety Controller (The Ultimate Hardware Gatekeeper).
 **core**
-- `AndroPiController.kt` (2138): The unified orchestrator for the AndroPi Android Node.
+- `AndroPiController.kt` (2139): The unified orchestrator for the AndroPi Android Node.
 - `AndroPiService.kt` (261): Foreground service that keeps AndroPi collecting, streaming video, and running perception continuously with the screen off or on.
 - `Logbook.kt` (118): Bounded, in-memory event log surfaced on the Logs screen.
 - `ModelTypes.kt` (186): Normalized 2D bounding box where coordinates are in [0.0, 1.0].

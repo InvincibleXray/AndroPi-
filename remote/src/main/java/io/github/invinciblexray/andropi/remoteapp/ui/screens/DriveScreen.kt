@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +46,7 @@ import io.github.invinciblexray.andropi.remoteapp.ui.components.ClayChip
 import io.github.invinciblexray.andropi.remoteapp.ui.components.ClayIcon
 import io.github.invinciblexray.andropi.remoteapp.ui.components.ClaySlab
 import io.github.invinciblexray.andropi.remoteapp.ui.components.ClaySlabButton
+import io.github.invinciblexray.andropi.remoteapp.ui.components.DriveSpeed
 import io.github.invinciblexray.andropi.remoteapp.ui.components.HoldDrivePad
 import io.github.invinciblexray.andropi.remoteapp.ui.components.LivePictureSlab
 import io.github.invinciblexray.andropi.remoteapp.ui.components.RoverMood
@@ -380,6 +382,8 @@ private fun PadSlot(
     onEditPairing: () -> Unit,
 ) {
     val snapshot = state.snapshot
+    // Starts slow every time the app is opened; kept over a stop and a turn of the phone.
+    var speed by rememberSaveable { mutableStateOf(DriveSpeed.SLOW) }
     when (layoutPlan.padSlot) {
         PadSlotContent.DRIVE_PAD -> {
             // The second tap of a double tap on Start must not land on Reverse.
@@ -390,6 +394,8 @@ private fun PadSlot(
                 heldLinear = snapshot.heldLinear,
                 heldAngular = snapshot.heldAngular,
                 blockReason = blockReason,
+                speed = speed,
+                onNextSpeed = { speed = speed.next() },
                 onBeginDrive = { linear, angular -> padArmed && onBeginDrive(linear, angular) },
                 onReleaseDrive = onReleaseDrive,
                 slabEdgeHeight = layoutPlan.padSlabEdgeHeightDp.dp,

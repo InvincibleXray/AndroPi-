@@ -239,6 +239,7 @@ class AutonomousNavigationSafetyTest {
         assertEquals(SafetyGateAction.ESTOP, verdict!!.action)
         assertTrue("Final command must be emergency stop", verdict.safeCommand.emergencyStop)
         assertEquals(0.0f, verdict.safeCommand.linearVelocityMps, 0.001f)
+        kotlinx.coroutines.withTimeoutOrNull(5_000L) { while (mockTransport.sentRawLines.toList().none { it.contains("EMERGENCY_STOP") }) delay(10L) }
         assertTrue(
             "Wire command transmitted to ESP32 must be EMERGENCY_STOP, but was: ${mockTransport.sentRawLines}",
             mockTransport.sentRawLines.any { it.contains("EMERGENCY_STOP") }

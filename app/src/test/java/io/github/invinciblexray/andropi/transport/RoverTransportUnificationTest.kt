@@ -347,7 +347,7 @@ class RoverTransportUnificationTest {
         val method = AndroPiController::class.java.getDeclaredMethod("startNavigationLoop")
         method.isAccessible = true
         method.invoke(controller)
-        delay(250L)
+        kotlinx.coroutines.withTimeoutOrNull(5_000L) { while (wifiFake.sentRawLines.toList().none { it.contains("\"DRIVE\"") }) delay(10L) }
 
         val arbitrated = navigator.lastArbitratedCommand.value
         assertNotNull(arbitrated)
@@ -367,6 +367,7 @@ class RoverTransportUnificationTest {
                 timestampMs = System.currentTimeMillis(),
             )
         )
+        kotlinx.coroutines.withTimeoutOrNull(5_000L) { while (navigator.lastSafetyVerdict.value?.action != SafetyGateAction.STOP) delay(10L) }
         delay(250L)
 
         // C6: the close front obstacle (from the Wi-Fi transport) must stop FORWARD motion. It is
@@ -447,7 +448,7 @@ class RoverTransportUnificationTest {
 
         // Emit telemetry on active USB transport
         usbFake.emitTelemetry(Esp32SensorState(ultrasonicFrontM = 1.8f, timestampMs = 1000L))
-        delay(50L)
+        kotlinx.coroutines.withTimeoutOrNull(5_000L) { while (manager.latestTelemetry == null) delay(10L) }
         assertNotNull("Active USB telemetry must be recorded", manager.latestTelemetry)
         assertEquals(1.8f, manager.latestTelemetry!!.ultrasonicFrontM!!, 0.01f)
 

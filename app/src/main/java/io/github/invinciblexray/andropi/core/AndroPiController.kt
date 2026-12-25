@@ -546,10 +546,11 @@ class AndroPiController(private val appContext: Context) {
     camera.wantsJpeg = { videoTransport.isSending || remoteServer?.hasVideoWatchers() == true }
     camera.onLiveFrame = { payload, _ ->
       videoTransport.offer(payload)
-      remoteServer?.offerFrame(payload.jpeg, payload.timestamp, payload.width, payload.height)
+      // In Simulator mode the remote sees what the simulated rover sees, not what lies before this phone.
+      if (!_status.value.simulatorMode) remoteServer?.offerFrame(payload.jpeg, payload.timestamp, payload.width, payload.height)
     }
     simCamera.onJpegFrame = { jpeg, ts, w, h ->
-      remoteServer?.offerFrame(jpeg, ts, w, h)
+      if (_status.value.simulatorMode) remoteServer?.offerFrame(jpeg, ts, w, h)
     }
 
     // Camera geometry + last transmitted motion for the geometric pipeline (F3 / ZUPT context).
