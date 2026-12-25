@@ -40,7 +40,7 @@
 1. ~~Mudne se pehle jagah banana~~ ✅ Ho gaya: [`test-results/`](test-results/2026-12-23-back-off-before-turning.md).
 2. ~~360° jaayza~~ ✅, ~~"Goal blocked"~~ ✅ [`test-results/`](test-results/2026-12-23-goal-blocked.md). Tang jagah mein atakna ✅ [`test-results/`](test-results/2026-12-24-stuck-in-tight-places.md).
 3. **ARCore tulna haath mein phone lekar** (user ke saath, 5 minute). ARCore behtar nikle tabhi Auto.
-4. ~~Cheezon se doori badhana~~ ✅ [`keep-off-things`](test-results/2026-12-25-keep-off-things.md); naya APK phone par nahi chala. Agla: **ZipDepth** [Redmi par 57–93 ms](test-results/2026-12-25-zipdepth-speed.md), 0.4–1 m par doori theek par 12 % jhootha khatra; agla prayog: kai tasveerein sahmat hon tabhi door rakhe. Sirf rok sakega, "khaali" kabhi nahi bolega. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
+4. ~~Cheezon se doori badhana~~ ✅ [`keep-off-things`](test-results/2026-12-25-keep-off-things.md); naya APK phone par nahi chala. **ZipDepth**: [3 tasveerein sahmat](test-results/2026-12-25-zipdepth-agreement.md) hon to 1 m tak ki asli cheezein 49–54 → 71–83 % pata (recorded drives). App mein jodna user ke haan par: setting se, sirf "door raho", "khaali" kabhi nahi bolega. Phir simulator mein drive aur Redmi par bojh naapna. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
 5. ~~Baaki dimaag Rust mein~~ ✅ [`rust-brain-and-curves`](test-results/2026-12-25-rust-brain-and-curves.md). Lambi drive Redmi par (garmi, battery, Rust ke der wale jawab) nahi naapi. Drives dobara chalane ke liye `tools/bench/`.
 6. Screen Kotlin mein hi. Rover wala phone screen band karke chalta hai: [`screen-off`](test-results/2026-12-25-screen-off.md). Remote do phone par parkhne tak zameen par screen **chalu** rakho (E-STOP).
 7. **Remote app** ✅ `main` mein (`link/`, `app/.../remote/`, `remote/`): [`remote-app`](test-results/2026-12-25-remote-app.md). AndroPi mein Settings → Remote se chalu, default band. Simulator ka rover chalaya ✅ [`remote-drives-simulator`](test-results/2026-12-25-remote-drives-simulator.md). Baaki: do phone + Wi-Fi, "Go on alone" phone par. Link toote to: default E-STOP, ya (setting) 3 s baad khud chale; E-STOP kabhi khud nahi khulega.
@@ -94,8 +94,9 @@ Logs: F7 ke baad app se export karke agent ko do.
 
 ### 2026-12-25 (raat) — Claude Code
 - **Remote se simulator ka rover chalaya.** 3 kamiyan theek: pehla Forward bekaar jaata tha, hamesha poori raftaar, galat camera. App 936, remote 41, 0 fail.
+- **ZipDepth sahmati ka prayog safal**, sirf recorded drives par; app ka code nahi badla.
 - Redmi: Simulator mode wapas OFF, AndroPi mein Remote setting ON chhodi.
-- Physical: kuch nahi. **Next:** ZipDepth ka agla prayog; user ke saath do phone + Wi-Fi, ARCore tulna.
+- Physical: kuch nahi. **Next:** ZipDepth app mein (user ke haan par); user ke saath do phone + Wi-Fi, ARCore tulna.
 
 ### 2026-12-25 (shaam) — Claude Code + Helium
 - **Raasta cheezon se door**, `main` mein. App test 904, Rust 75, 0 fail.

@@ -340,6 +340,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 **bench**
 - `curve.py` (32): 
 - `depth_accuracy.py` (59): depth_accuracy.py <folder> <size> <every> <recordings...>:
+- `depth_agree.py` (126): depth_agree.py:
 - `shares.py` (16): 
 **.**
 - `code-map.mjs` (51): The first sentence of the first comment that says something, or the names declared in the file.
