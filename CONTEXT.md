@@ -6,7 +6,7 @@
 > Abhi kya chal raha hai aur agla kaam kya hai → [`HANDOFF.md`](HANDOFF.md) padho.
 > Ye file Claude Code, Antigravity, Codex — sabke liye hai. Kaam shuru karne se pehle dono files poori padho.
 
-**Last updated:** 2026-12-14 (Claude Code) — **Decision: V1-first. V2 parked.**
+**Last updated:** 2026-12-25 (Claude Code) — **Decision: V1-first. V2 parked.**
 
 ---
 

@@ -28,10 +28,11 @@ class TurnBesideThingTest {
     private class Run(val state: NavigationState, val nearestM: Float, val backM: Float, val longestStandS: Float, val noRoomTicks: Int, val told: String)
 
     /** [thing] beside the start, the goal behind it. [goneAfterS]: from then on the map does not hold it any more. */
-    private fun drive(thing: Pair<Float, Float>, goal: LocalGoal, freeBehind: Boolean, freeAhead: Boolean = true, goneAfterS: Float = 1e6f): Run = runBlocking {
+    private fun drive(thing: Pair<Float, Float>, goal: LocalGoal, freeBehind: Boolean, freeAhead: Boolean = true, goneAfterS: Float = 1e6f, seenBehind: Boolean = true): Run = runBlocking {
         val map = LocalSpatialMap()
         for (cell in map.cells.flatten()) if (freeBehind || cell.mapXM > -0.06f) { cell.state = MapCellState.FREE; cell.confidence = 0.9f }
         if (!freeAhead) for (cell in map.cells.flatten()) if (cell.mapXM in 0.15f..0.25f && kotlin.math.abs(cell.mapYM) < 0.15f) cell.state = MapCellState.UNCERTAIN
+        if (!seenBehind) for (cell in map.cells.flatten()) if (cell.mapXM in -0.25f..-0.06f && kotlin.math.abs(cell.mapYM) < 0.15f) cell.state = MapCellState.UNCERTAIN
         map.obstaclePoints = listOf(thing)
         map.clearanceM = size.clearanceM
         val navigator = AutonomousNavigator(commandSender = RoverCommandSender(MockTransport().apply { open() }))
@@ -47,6 +48,8 @@ class TurnBesideThingTest {
         for (i in 1..500) {
             now += 100
             if (i > goneAfterS * 10) map.obstaclePoints = emptyList()
+            // Once it looks that way it sees the floor there.
+            if (!seenBehind && cos(Math.toRadians(yaw.toDouble())) < -0.5) for (cell in map.cells.flatten()) if (cell.mapXM in -0.25f..-0.06f) { cell.state = MapCellState.FREE; cell.confidence = 0.9f }
             navigator.tick(world(), SafetyState.NOMINAL.copy(evaluatedAtMs = now, telemetryTimestampMs = now), true, now)
             if (navigator.activeGoal.value == null) break
             val c = navigator.lastSafetyVerdict.value!!.safeCommand
@@ -96,5 +99,13 @@ class TurnBesideThingTest {
         assertEquals(run.told, NavigationState.GOAL_REACHED, run.state)
         assertTrue(run.told, run.nearestM >= 0.02f)
         assertTrue(run.told, run.longestStandS < 5f)
+    }
+
+    /** Simulator, dead end: held on the right, nothing on the left, and it stood there until the end of the drive. */
+    @Test
+    fun noRoomOnTheShortSide_norAheadNorBack_turnsRoundTheLongWay() {
+        val r = drive(Pair(0.075f, 0.126f), LocalGoal(-0.6f, 0.9f), freeBehind = true, freeAhead = false, seenBehind = false)
+        assertEquals(r.told, NavigationState.GOAL_REACHED, r.state)
+        assertTrue(r.told, r.nearestM > 0.01f && r.longestStandS < 8f && r.backM == 0f)
     }
 }

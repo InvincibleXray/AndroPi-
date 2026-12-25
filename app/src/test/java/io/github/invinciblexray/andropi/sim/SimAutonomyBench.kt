@@ -596,6 +596,18 @@ class SimAutonomyBench {
     }
 
     /** What the app believes stands around it (ahead/left of the rover, metres), and where it wants to go. */
+    /** What keeps it from turning, from going back and from going on. */
+    private fun noRoom(rig: SimRig): String {
+        val w = rig.lastWorld ?: return "no room: no world"
+        val room = io.github.invinciblexray.andropi.nav.safety.BodyRoom
+        val m = w.spatialMap
+        val near = listOf("thing" to m.obstaclePoints, "guess" to m.hiddenPoints, "wall" to m.wallFeet, "end" to m.wallEnds).flatMap { (n, all) ->
+            all.map { Triple(n, it, room.gap(it.first, it.second, w.pose.xM, w.pose.yM, Math.toRadians(w.pose.yawDeg.toDouble()).toFloat(), w.roverSize)) }
+        }.filter { it.third < 0.12f }.sortedBy { it.third }.take(5)
+        return "no room: size ${w.roverSize.widthM} x ${w.roverSize.lengthM}, left ${if (room.turnTouches(0.6f, w)) "touches" else "free"}, right ${if (room.turnTouches(-0.6f, w)) "touches" else "free"}, " +
+            "back ${room.isBackFree(w)}, ahead ${room.isAheadFree(w)}, corridor ${w.recommendedCorridor}, stood ${m.stood.size}, near ${near.joinToString { "${it.first} (${f(it.second.first)},${f(it.second.second)}) ${f(it.third)}" }}, looking ${rig.navigator.lastArbitratedCommand.value?.command?.source}"
+    }
+
     private fun why(rig: SimRig): String {
         val world = rig.world()
         val p = world.pose
@@ -719,7 +731,7 @@ class SimAutonomyBench {
             before = now; appBefore = app
             if (rig.navigator.lastSafetyVerdict.value?.reasons?.contains(NavigationSafetyGate.TOO_CLOSE_BESIDE) == true) besideStops++
             rig.navigator.stateMachine.snapshot.value.reason.let {
-                if (it == AutonomousNavigator.BACKING_OFF) backTicks++ else if (it == NavigationSafetyGate.NO_ROOM_TO_TURN) noRoomTicks++
+                if (it == AutonomousNavigator.BACKING_OFF) backTicks++ else if (it == NavigationSafetyGate.NO_ROOM_TO_TURN && noRoomTicks++ % 20 == 0) say(noRoom(rig))
             }
             if (now.collided) hits++
             nearest = minOf(nearest, gap(now))
