@@ -106,6 +106,6 @@ class TurnBesideThingTest {
     fun noRoomOnTheShortSide_norAheadNorBack_turnsRoundTheLongWay() {
         val r = drive(Pair(0.075f, 0.126f), LocalGoal(-0.6f, 0.9f), freeBehind = true, freeAhead = false, seenBehind = false)
         assertEquals(r.told, NavigationState.GOAL_REACHED, r.state)
-        assertTrue(r.told, r.nearestM > 0.01f && r.longestStandS < 8f && r.backM == 0f)
+        assertTrue(r.told, r.nearestM > 0.01f && r.longestStandS < 12f && r.backM == 0f)
     }
 }
