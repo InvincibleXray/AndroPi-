@@ -15,7 +15,7 @@ import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,7 +44,7 @@ private fun f(fmt: String, v: Any?): String = if (v == null) "—" else String.f
 @Composable
 fun SensorsScreen(viewModel: AndroPiViewModel) {
     val status by viewModel.status.collectForDisplay()
-    val panel by viewModel.sensorPanel.collectAsState()
+    val panel by viewModel.sensorPanel.collectAsStateWithLifecycle()
     val bridge = status.bridge
     val t = bridge.telemetry
     val connected = bridge.status is LinkStatus.Connected

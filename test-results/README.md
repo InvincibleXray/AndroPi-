@@ -6,6 +6,7 @@ Har test ki ek file: **kya jaancha, kya dikkat mili, kya nahi, aur asli number.*
 
 | Tareekh | Test | Nateeja |
 |---|---|---|
+| 2026-12-25 | [Rover ka phone screen band karke](2026-12-25-screen-off.md) | ✅ 3/3 drive, doze mein bhi; main thread 25 → 12 %; ⚠️ lambi drive aur battery nahi naapi |
 | 2026-12-25 | [Baaki dimaag Rust mein + modh theek](2026-12-25-rust-brain-and-curves.md) | ✅ BO motor tang kamre 10/12 → 14/14, 48.6 → 36.3 s; bada ghar 10/10; Rust = Kotlin; cheez se kabhi 1 cm hi bachta hai |
 | 2026-12-24 | [Tang jagah mein atakna](2026-12-24-stuck-in-tight-places.md) | ⚠️ 10 jad theek; `pillars` 3/3; BO motor `chairs`/`clutter` kabhi ab bhi atakte hain |
 | 2026-12-24 | [Gyro ki galti khud seekhna](2026-12-24-gyro-learning.md) | ✅ galat gyro ke saath position 53–56 → 5–18 cm; ek doosre raaste par 13 → 20 cm kharab |

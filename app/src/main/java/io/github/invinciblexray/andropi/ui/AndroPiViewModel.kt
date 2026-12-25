@@ -138,7 +138,7 @@ class AndroPiViewModel(app: Application) : AndroidViewModel(app) {
         entry.tag.contains(query, ignoreCase = true)
       matchesLevel && matchesTag && notSuppressed && matchesQuery
     }
-  }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
   init {
     viewModelScope.launch {

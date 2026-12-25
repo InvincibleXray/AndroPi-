@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,13 +25,13 @@ import io.github.invinciblexray.andropi.ui.theme.Shapes
 @Composable
 fun CameraScreen(viewModel: AndroPiViewModel) {
     val status by viewModel.status.collectForDisplay()
-    val simCamera by viewModel.simCameraState.collectAsState()
+    val simCamera by viewModel.simCameraState.collectAsStateWithLifecycle()
     val trackedObjects by viewModel.trackedObjects.collectForDisplay()
     val semanticObjects by viewModel.semanticObjects.collectForDisplay()
-    val showBoxes by viewModel.showBoundingBoxes.collectAsState()
-    val showGrid by viewModel.showGrid.collectAsState()
-    val isTorch by viewModel.isTorchEnabled.collectAsState()
-    val selectedTargetId by viewModel.selectedTargetId.collectAsState()
+    val showBoxes by viewModel.showBoundingBoxes.collectAsStateWithLifecycle()
+    val showGrid by viewModel.showGrid.collectAsStateWithLifecycle()
+    val isTorch by viewModel.isTorchEnabled.collectAsStateWithLifecycle()
+    val selectedTargetId by viewModel.selectedTargetId.collectAsStateWithLifecycle()
 
     Row(
         modifier = Modifier

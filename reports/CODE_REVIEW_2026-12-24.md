@@ -32,7 +32,7 @@ Log ke hisaab se wo hamesha ke liye nahi atakta, **dheema** hai. `chairs` mein 1
 
 ## Khula hai (2026-12-25 ke baad)
 
-1. **User ka faisla, abhi bhi khula:** `BodyRoom.isFree` peeche hatte waqt us farsh ko bhi khula maanta hai jahan robot khud pichhle 30 s mein khada tha. CONTEXT niyam 12 kehta hai "sirf dekhi hui FREE cells". Niyam badle ya code? Salah: niyam mein ye likh do, kyunki robot wahan sach mein khada tha.
+1. ✅ **User ne haan kaha (2026-12-25), niyam 12 mein likh diya.** `BodyRoom.isFree` peeche hatte waqt us farsh ko bhi khula maanta hai jahan robot khud pichhle 30 s mein khada tha. CONTEXT niyam 12 kehta hai "sirf dekhi hui FREE cells".
 2. ~~Kamzor motor ka modh~~ ✅ Naapa: 0.86 rad/s maangne par sirf 0.08 mudta tha. Ab `CurveKeeper` gyro dekh kar sahi karta hai: 0.35 maanga, 0.34 muda.
 3. Rust gate ka jawab der se aaye to: ab 5 der wale jawab ke baad hi Rust chhodta hai (har der wale pal robot khada rehta hai). **Phone par naapna baaki.**
 4. ~~Peeche hatna aur motor seekhna~~ ✅ Aage khisakne ko 2.2 s milte hain, isme motor ki taakat seekhi ja sakti hai. Peeche wahi 0.7 s, kyunki peeche camera nahi dekhta.

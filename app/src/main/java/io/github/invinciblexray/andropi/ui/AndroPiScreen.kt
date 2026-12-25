@@ -26,7 +26,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,13 +65,13 @@ private fun AndroPiTab.icon(): ImageVector = when (this) {
  */
 @Composable
 fun AndroPiScreen(viewModel: AndroPiViewModel) {
-    val navState by viewModel.navigationState.collectAsState()
+    val navState by viewModel.navigationState.collectAsStateWithLifecycle()
     val status by viewModel.status.collectForDisplay { shown, new ->
         shown.running != new.running || safetyStatus(shown, viewModel.navigationState.value) != safetyStatus(new, viewModel.navigationState.value)
     }
-    val recorder by viewModel.recorder.collectAsState()
-    val activeTab by viewModel.tab.collectAsState()
-    val message by viewModel.message.collectAsState()
+    val recorder by viewModel.recorder.collectAsStateWithLifecycle()
+    val activeTab by viewModel.tab.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 

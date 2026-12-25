@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 /** Simulator mode: shows the simulated rover's camera, the picture the app really works with. */
 @Composable
 fun SimCameraView(state: StateFlow<SimCameraState>, modifier: Modifier = Modifier) {
-    val sim by state.collectAsState()
+    val sim by state.collectAsStateWithLifecycle()
     val picture = remember(sim.jpeg) {
         sim.jpeg?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
     }

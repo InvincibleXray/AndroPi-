@@ -226,7 +226,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `MainActivity.kt` (78): Main Activity for AndroPi.
 **ui/components**
 - `CameraPreviewView.kt` (500): Camera Preview View with:
-- `DisplayState.kt` (28): For values that change many times a second and are only looked at.
+- `DisplayState.kt` (37): For values that change many times a second and are only looked at.
 - `LocalMapView.kt` (597): Tactical 2D Local Spatial Map Display.
 - `RoverOperatorCards.kt` (522): Manual drive:
 - `RoverSensorsCard.kt` (155): Rover sensors:

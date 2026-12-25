@@ -12,7 +12,7 @@
 ## 1. Abhi kahan hain
 
 - **Robot abhi nahi hai, sirf phone** (Redmi Note 7 Pro, USB). Sab simulator mein, BO motor wala chhota robot maan kar (user, 2026-12-22).
-- **Sabse nayi APK:** `releases/andropi-sim-18/AndroPi-debug.apk` (local, GitHub release nahi). Redmi par ek chhoti drive, Return home aur E-STOP simulator se jaanche. Purani APK asli robot par mat chalao.
+- **Sabse nayi APK:** `releases/andropi-sim-19/AndroPi-debug.apk` (local, GitHub release nahi). Redmi par chhoti drive aur Return home **screen band karke** jaanche; E-STOP `sim-18` par. Purani APK asli robot par mat chalao.
 - **Firmware 1.2 abhi compile/flash nahi hua** (user Arduino IDE se karega). Physical gate ek bhi pass nahi.
 
 | Hissa | Haalat |
@@ -41,7 +41,9 @@
 3. **ARCore tulna haath mein phone lekar** (user ke saath, 5 minute). ARCore behtar nikle tabhi Auto.
 4. **Cheezon se doori badhana:** BO motor ke saath kabhi 1–4 cm hi bachta hai. Dabbe/deewar ka door wala kinara camera ko nahi dikhta; kinare ki pehchan ek baar aazmayi, kaam ki nahi thi. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
 5. ~~Baaki dimaag Rust mein~~ ✅ [`rust-brain-and-curves`](test-results/2026-12-25-rust-brain-and-curves.md). Lambi drive Redmi par (garmi, battery, Rust ke der wale jawab) nahi naapi. Drives dobara chalane ke liye `tools/bench/`.
-6. Screen Kotlin mein hi. Poori Rust screen baad mein alag se aazma sakte hain.
+6. Screen Kotlin mein hi. Rover wala phone screen band karke chalta hai: [`screen-off`](test-results/2026-12-25-screen-off.md). Remote app banne tak zameen par screen **chalu** rakho (E-STOP).
+7. **Remote app** (doosra phone): [plan](reports/REMOTE_APP_PLAN_2026-12-25.md), code nahi likha. User tay kare: autonomous mein remote ka link toote to ruke ya chalta rahe.
+8. ARCore simulator mein seedha nahi chalta; recording + playback se tulna ho sakti hai (section 2 ka 3).
 
 Aage ka sapna: zyada sensor, 4 pahiye, steering, self-driving jaisa system.
 
@@ -84,7 +86,6 @@ Logs: F7 ke baad app se export karke agent ko do.
 3. Mi 11X par Wireless debugging try kiya?
 4. "Robo Remote" baad mein Arbiter ke manual channel se judega: sahi hai?
 5. User ko haath se jaanchna hai: Simulator mode OFF, Start, phone ko ek landscape se doosre mein ghumao. Do ungli wala test: Forward dabaye rakho, doosri ungli se E-STOP, Clear; robot na hile.
-6. Peeche hatte waqt robot us farsh par ja sakta hai jahan wo khud abhi khada tha, bhale naksha use FREE na kahe? Abhi code haan kehta hai, CONTEXT niyam 12 nahi.
 
 ---
 
@@ -95,7 +96,8 @@ Logs: F7 ke baad app se export karke agent ko do.
 - **Purani kami mili aur theek hui:** dheeme modh mein robot lagbhag seedha chalta tha (`CurveKeeper`). Saath mein 6 aur atakne ki wajah: [`rust-brain-and-curves`](test-results/2026-12-25-rust-brain-and-curves.md).
 - Bada ghar 9/10 → 10/10: paas ke goal ke liye poora ghar ghoomna band (`FarWay`).
 - Do simulator saath mat chalao, drive ke dauran compile mat karo: number kharab hote hain. Dekhne ke liye `http://127.0.0.1:8090/?watch`.
-- Physical: kuch nahi (robot nahi hai). **Next:** user ke saath ARCore tulna, phir section 2 ka 4.
+- Peeche hatne ka niyam 12 user ke "haan" se code jaisa hua. Screen band drive jaanchi, bekaar UI kaam hataya.
+- Physical: kuch nahi (robot nahi hai). **Next:** remote app (user ke jawab ke baad), ARCore tulna, section 2 ka 4.
 
 ### 2026-12-24 (raat) — Claude Code + Helium (Antigravity)
 - **User ki raat wali list:** ghar jitna naksha, jaani jagah ki pehchan, loop closure (dono Rust), bada ghar simulator mein, ARCore Off/On, seekhna: mudne ka kadam aur gyro. Sab `main` par.

@@ -21,7 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,26 +81,26 @@ fun DriveScreen(
     onResetRequest: () -> Unit,
 ) {
     val status by viewModel.status.collectForDisplay()
-    val settings by viewModel.settings.collectAsState()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
     val localPose by viewModel.localPose.collectForDisplay()
     val mapState by viewModel.mapState.collectForDisplay()
-    val centerOnRover by viewModel.centerOnRover.collectAsState()
-    val zoom by viewModel.mapZoom.collectAsState()
-    val activeGoal by viewModel.activeGoal.collectAsState()
+    val centerOnRover by viewModel.centerOnRover.collectAsStateWithLifecycle()
+    val zoom by viewModel.mapZoom.collectAsStateWithLifecycle()
+    val activeGoal by viewModel.activeGoal.collectAsStateWithLifecycle()
     val activePath by viewModel.activePath.collectForDisplay()
     val navState by viewModel.navigationState.collectForDisplay()
     val lastCommand by viewModel.lastArbitratedCommand.collectForDisplay()
     val safetyVerdict by viewModel.lastSafetyVerdict.collectForDisplay()
     val semanticObjects by viewModel.semanticObjects.collectForDisplay()
     val things by viewModel.things.collectForDisplay()
-    val followStatus by viewModel.followStatus.collectAsState()
-    val roverMode by viewModel.roverMode.collectAsState()
-    val showCameraPip by viewModel.showCameraPip.collectAsState()
+    val followStatus by viewModel.followStatus.collectAsStateWithLifecycle()
+    val roverMode by viewModel.roverMode.collectAsStateWithLifecycle()
+    val showCameraPip by viewModel.showCameraPip.collectAsStateWithLifecycle()
     val trackedObjects by viewModel.trackedObjects.collectForDisplay()
-    val showBoxes by viewModel.showBoundingBoxes.collectAsState()
-    val showGrid by viewModel.showGrid.collectAsState()
-    val isTorch by viewModel.isTorchEnabled.collectAsState()
-    val selectedTargetId by viewModel.selectedTargetId.collectAsState()
+    val showBoxes by viewModel.showBoundingBoxes.collectAsStateWithLifecycle()
+    val showGrid by viewModel.showGrid.collectAsStateWithLifecycle()
+    val isTorch by viewModel.isTorchEnabled.collectAsStateWithLifecycle()
+    val selectedTargetId by viewModel.selectedTargetId.collectAsStateWithLifecycle()
     val landmarks = remember(localPose) { viewModel.landmarkManager.activeLandmarks }
     val keyframes = remember(mapState) { viewModel.spatialMap.storedKeyframes }
     var showDetails by rememberSaveable { mutableStateOf(false) }

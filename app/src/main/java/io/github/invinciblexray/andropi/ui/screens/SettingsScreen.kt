@@ -33,7 +33,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,9 +96,9 @@ private fun String.toFloatInput(): Float? = trim().replace(',', '.').toFloatOrNu
 
 @Composable
 fun SettingsScreen(viewModel: AndroPiViewModel) {
-    val settings by viewModel.settings.collectAsState()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
     val status by viewModel.status.collectForDisplay()
-    val busy by viewModel.busy.collectAsState()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
     var section by rememberSaveable { mutableStateOf(SettingsSection.ROVER) }
 
     // Editable copies of persisted settings ("Save changes" writes them back).
@@ -651,7 +651,7 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
             checked = settings.arCore,
             onCheckedChange = { viewModel.setArCore(it) },
         )
-        val line by viewModel.arCoreLine.collectAsState()
+        val line by viewModel.arCoreLine.collectAsStateWithLifecycle()
         Text(line, style = MaterialTheme.typography.bodySmall, color = TextMuted)
     }
 
@@ -672,7 +672,7 @@ private fun RoverGeometrySection(viewModel: AndroPiViewModel, settings: NodeSett
             color = TextMuted,
         )
         SecondaryButton(text = "Forget learned values", onClick = { viewModel.forgetLearned() }, enabled = !learned.isEmpty)
-        val places by viewModel.rememberedPlaces.collectAsState()
+        val places by viewModel.rememberedPlaces.collectAsStateWithLifecycle()
         Text(
             if (places == 0) "No places remembered. After a drive the rover keeps what stood around its start."
             else "Remembers what stood around $places start place${if (places == 1) "" else "s"}. Used only to plan a way around, never as proof that a way is free.",

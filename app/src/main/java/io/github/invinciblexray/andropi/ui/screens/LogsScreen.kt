@@ -30,7 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,13 +70,13 @@ private val LogTags = listOf("GEO", "AI", "ESP32", "SAFETY", "NAV", "CAMERA", "M
 
 @Composable
 fun LogsScreen(viewModel: AndroPiViewModel) {
-    val logs by viewModel.filteredLogs.collectAsState()
-    val allLogs by viewModel.log.collectAsState()
-    val droppedCount by viewModel.droppedLogCount.collectAsState()
-    val filterLevel by viewModel.logFilterLevel.collectAsState()
-    val filterTag by viewModel.logFilterTag.collectAsState()
-    val suppressHttp by viewModel.suppressHttpErrors.collectAsState()
-    val searchQuery by viewModel.logSearchQuery.collectAsState()
+    val logs by viewModel.filteredLogs.collectAsStateWithLifecycle()
+    val allLogs by viewModel.log.collectAsStateWithLifecycle()
+    val droppedCount by viewModel.droppedLogCount.collectAsStateWithLifecycle()
+    val filterLevel by viewModel.logFilterLevel.collectAsStateWithLifecycle()
+    val filterTag by viewModel.logFilterTag.collectAsStateWithLifecycle()
+    val suppressHttp by viewModel.suppressHttpErrors.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.logSearchQuery.collectAsStateWithLifecycle()
     val filtered = filterLevel != null || filterTag != null || suppressHttp || searchQuery.isNotBlank()
 
     Row(
@@ -183,8 +183,8 @@ fun LogsScreen(viewModel: AndroPiViewModel) {
 /** Records pictures, sensors and decisions of a drive, to look at and run again on a PC. */
 @Composable
 private fun RecorderCard(viewModel: AndroPiViewModel) {
-    val state by viewModel.recorder.collectAsState()
-    val recordings by viewModel.recordings.collectAsState()
+    val state by viewModel.recorder.collectAsStateWithLifecycle()
+    val recordings by viewModel.recordings.collectAsStateWithLifecycle()
     val status by viewModel.status.collectForDisplay()
     var deleting by remember { mutableStateOf<File?>(null) }
     LaunchedEffect(state.recording) { viewModel.refreshRecordings() }
