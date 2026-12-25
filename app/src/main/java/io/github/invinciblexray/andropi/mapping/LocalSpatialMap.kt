@@ -56,6 +56,9 @@ class LocalSpatialMap(
     /** Everything the rover must not touch. */
     val solidPoints: List<Pair<Float, Float>> get() = obstaclePoints + hiddenPoints
 
+    /** Where something most likely stands though it was not measured: no way is refused for it, but ways keep off it like off a thing. */
+    val guessedPoints: List<Pair<Float, Float>> get() = hiddenPoints + wallFeet
+
     /** Where something stood in an earlier run. Ways lead around it as long as there is another one. */
     var earlierPoints: List<Pair<Float, Float>> = emptyList()
 
@@ -126,6 +129,41 @@ class LocalSpatialMap(
             }
         }
         return mask
+    }
+
+    /**
+     * What a step into each cell costs on top of its length, x + y * width: a way close by a thing is longer than one a
+     * little further off. Nothing is forbidden by it; a narrow gap costs the same everywhere and is driven as before.
+     */
+    fun nearCosts(inflationCells: Int, withEarlier: Boolean = false): FloatArray {
+        val costs = FloatArray(gridWidth * gridHeight)
+        val measured = BooleanArray(gridWidth * gridHeight)
+        val reach = kotlin.math.ceil((clearanceM + SPARE_M) / resolutionM).toInt() + 1
+        fun near(gx: Int, gy: Int, spareM: Float) {
+            val cost = NEAR_COST * (1f - spareM.coerceAtLeast(0f) / SPARE_M)
+            if (cost > costs[gy * gridWidth + gx]) costs[gy * gridWidth + gx] = cost
+        }
+        for ((i, point) in ((if (withEarlier) obstaclePoints + earlierPoints else obstaclePoints) + guessedPoints).withIndex()) {
+            val (x, y) = point
+            val px = Math.round(x / resolutionM) + gridWidth / 2
+            val py = Math.round(y / resolutionM) + gridHeight / 2
+            for (gx in maxOf(px - reach, 0)..minOf(px + reach, gridWidth - 1)) for (gy in maxOf(py - reach, 0)..minOf(py + reach, gridHeight - 1)) {
+                if (gx == px && gy == py && i < obstaclePoints.size) measured[gy * gridWidth + gx] = true
+                val cell = cells[gx][gy]
+                near(gx, gy, kotlin.math.hypot(cell.mapXM - x, cell.mapYM - y) - clearanceM)
+            }
+        }
+        val n = inflationCells + kotlin.math.ceil(SPARE_M / resolutionM).toInt()
+        for (gy in 0 until gridHeight) for (gx in 0 until gridWidth) {
+            if (cells[gx][gy].state != MapCellState.OCCUPIED || measured[gy * gridWidth + gx]) continue
+            for (ix in -n..n) for (iy in -n..n) {
+                val nx = gx + ix
+                val ny = gy + iy
+                if (nx !in 0 until gridWidth || ny !in 0 until gridHeight) continue
+                near(nx, ny, (kotlin.math.hypot(ix.toFloat(), iy.toFloat()) - inflationCells) * resolutionM)
+            }
+        }
+        return costs
     }
 
     /**
@@ -365,6 +403,10 @@ class LocalSpatialMap(
         const val GRID_CELLS = 60
         /** 20 m by 20 m: the floor of a house. Only what lies near the rover is ever filled, the rest costs memory alone. */
         const val HOUSE_CELLS = 200
+        /** So much further than [clearanceM] the rover keeps from things where there is room. */
+        const val SPARE_M = 0.15f
+        /** A step right beside a thing counts like this many more. */
+        const val NEAR_COST = 2f
         /** This near to the rover, places only have to be no nearer to a thing than the rover is now. */
         const val WAY_OUT_M = 0.30f
         const val STOOD_MS = 30_000L

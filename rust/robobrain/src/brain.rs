@@ -57,15 +57,17 @@ fn grid<'a>(states: &'a [u8], n: &mut Numbers) -> Option<Grid<'a>> {
 /// code, cells looked at, then x, y of each cell of the way.
 #[no_mangle]
 pub extern "system" fn Java_io_github_invinciblexray_andropi_rust_NativeBrain_plan0(
-    env: Env, _this: Object, partly: u8, states: Object, points: Object, numbers: Object,
+    env: Env, _this: Object, partly: u8, states: Object, points: Object, guesses: Object, numbers: Object,
 ) -> Object {
     answer(env, |java| {
         let states = java.bytes(states)?;
         let points = finite(java.floats(points)?)?;
+        let guesses = finite(java.floats(guesses)?)?;
         let mut n = Numbers::of(java, numbers, 16)?;
         let task = Task {
             grid: grid(&states, &mut n)?,
             points: &points,
+            guesses: &guesses,
             measured: n.i32() as usize,
             rover: n.pair(),
             yaw_deg: n.f32(),

@@ -140,6 +140,8 @@ internal object NativeBrainCheck {
             if (!plan || i % 5 != 4) return@repeat
 
             val world = NavigationWorldModel(pose = pose, spatialMap = map.snapshot())
+            // Ways keep off the feet of plain walls too.
+            world.spatialMap.wallFeet = List(random.nextInt(4)) { Pair(random.between(-2.9f, 2.9f), random.between(-2.9f, 2.9f)) }
             for (partly in listOf(false, true)) {
                 val r = if (partly) planner.planFrontierSubgoal(world, goal, lastEnd) else planner.planPath(world, goal)
                 val path = (r as? PlanningResult.Success)?.path

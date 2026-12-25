@@ -83,7 +83,7 @@ internal object NativeBrain {
         if (!isAvailable) return null
         val measured = map.obstaclePoints
         val r = answer(plan0(
-            partly, map.states(), flat(if (withEarlier) measured + map.earlierPoints else measured),
+            partly, map.states(), flat(if (withEarlier) measured + map.earlierPoints else measured), flat(map.guessedPoints),
             doubleArrayOf(
                 map.gridWidth.toDouble(), map.gridHeight.toDouble(), map.resolutionM.toDouble(), measured.size.toDouble(),
                 pose.xM.toDouble(), pose.yM.toDouble(), pose.yawDeg.toDouble(), goalX.toDouble(), goalY.toDouble(), toleranceM.toDouble(),
@@ -169,7 +169,7 @@ internal object NativeBrain {
 
     private fun answer(result: DoubleArray?): DoubleArray? = result.also { if (it == null) refusals.incrementAndGet() }
 
-    private external fun plan0(partly: Boolean, states: ByteArray, points: FloatArray, numbers: DoubleArray): DoubleArray?
+    private external fun plan0(partly: Boolean, states: ByteArray, points: FloatArray, guesses: FloatArray, numbers: DoubleArray): DoubleArray?
     private external fun choose0(states: ByteArray, solid: FloatArray, path: FloatArray, closed: FloatArray, numbers: DoubleArray): DoubleArray?
     private external fun map0(
         nowMs: Long, states: ByteArray, confidence: FloatArray, touched: ByteArray, floorLines: IntArray, floorLinesMs: LongArray,

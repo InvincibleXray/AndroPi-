@@ -18,11 +18,11 @@
 | Hissa | Haalat |
 |---|---|
 | Khula raasta, ek dabba (sirf camera) | ✅ simulator + Redmi |
-| 11 kamre (sirf camera) | ✅ 20/20 simulator; jagah kabhi sirf 4 cm |
+| 11 kamre (sirf camera) | ✅ 20/20 simulator; normal motor 11/11, sabse kam 12 cm |
 | Cheez ke bagal mein mudna | ✅ simulator |
-| BO motor | ✅ simulator: 4 tang kamre 14/14, 0 takkar; ⚠️ cheez se kabhi 1–4 cm hi bachta hai |
+| BO motor | ✅ simulator: 6 tang kamre 12/12, 0 takkar; cheez se sabse kam 8 cm |
 | Band jagah (`pocket`) | ✅ simulator (BO 5/5, 36–73 s), Redmi 27 s |
-| Patle paaye (4 cm) | ⚠️ `chairs` 0/6 takkar; `twoboxes`, `pocket` mein kabhi 1–3 mm chhuna |
+| Patle paaye (4 cm) | ✅ simulator: naye raaste ke baad 0 takkar; ⚠️ drives kam |
 | Bada ghar (10 × 8 m, naksha 20 × 20 m) | ✅ simulator: 48 m, 20/20 stop |
 | Jaani jagah + loop closure (Rust) | ✅ simulator |
 | Seekhna: jhukav, doori, motor start, mudna, gyro | ✅ simulator; asli gyro par nahi |
@@ -39,10 +39,10 @@
 1. ~~Mudne se pehle jagah banana~~ ✅ Ho gaya: [`test-results/`](test-results/2026-12-23-back-off-before-turning.md).
 2. ~~360° jaayza~~ ✅, ~~"Goal blocked"~~ ✅ [`test-results/`](test-results/2026-12-23-goal-blocked.md). Tang jagah mein atakna ✅ [`test-results/`](test-results/2026-12-24-stuck-in-tight-places.md).
 3. **ARCore tulna haath mein phone lekar** (user ke saath, 5 minute). ARCore behtar nikle tabhi Auto.
-4. **Cheezon se doori badhana:** BO motor ke saath kabhi 1–4 cm hi bachta hai. Dabbe/deewar ka door wala kinara camera ko nahi dikhta; kinare ki pehchan ek baar aazmayi, kaam ki nahi thi. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
+4. ~~Cheezon se doori badhana~~ ✅ [`keep-off-things`](test-results/2026-12-25-keep-off-things.md); naya APK phone par nahi chala. Agla: **ZipDepth** [Redmi par 57–93 ms](test-results/2026-12-25-zipdepth-speed.md), doori ki galti naapni hai; sirf rok sakega, "khaali" kabhi nahi bolega. ORB-SLAM3 GPLv3 hai, app mein mat daalo. Bade Rust crates ka `CARGO_TARGET_DIR` `%LOCALAPPDATA%\RoboBrainBuild` mein mat rakho (os error 32).
 5. ~~Baaki dimaag Rust mein~~ ✅ [`rust-brain-and-curves`](test-results/2026-12-25-rust-brain-and-curves.md). Lambi drive Redmi par (garmi, battery, Rust ke der wale jawab) nahi naapi. Drives dobara chalane ke liye `tools/bench/`.
 6. Screen Kotlin mein hi. Rover wala phone screen band karke chalta hai: [`screen-off`](test-results/2026-12-25-screen-off.md). Remote app banne tak zameen par screen **chalu** rakho (E-STOP).
-7. **Remote app** (doosra phone): [plan](reports/REMOTE_APP_PLAN_2026-12-25.md), code nahi likha. User tay kare: autonomous mein remote ka link toote to ruke ya chalta rahe.
+7. **Remote app** (doosra phone): [plan](reports/REMOTE_APP_PLAN_2026-12-25.md). Helium bana raha hai, abhi repo se bahar (`%LOCALAPPDATA%\RoboBrainBuild\remote-wip`): link aur rover-hissa test pass, app compile baaki. Link toote to: default E-STOP, ya (setting) 3 s baad khud chale; E-STOP kabhi khud nahi khulega. Shakl user ki website pdfpage.tools jaisi (3D).
 8. ARCore simulator mein seedha nahi chalta; recording + playback se tulna ho sakti hai (section 2 ka 3).
 
 Aage ka sapna: zyada sensor, 4 pahiye, steering, self-driving jaisa system.
@@ -90,6 +90,12 @@ Logs: F7 ke baad app se export karke agent ko do.
 ---
 
 ## 6. Pichhla session
+
+### 2026-12-25 (shaam) — Claude Code + Helium
+- **Raasta cheezon se door**, `main` mein. App test 904, Rust 75, 0 fail.
+- ZipDepth ki raftaar Redmi par naapi. Remote ka rover-hissa jaancha (repo mein nahi).
+- Drives ke waqt phone simulator se na jude: `SIM_HOST=127.0.0.1`.
+- Physical: kuch nahi. **Next:** remote app compile/test, ZipDepth ki doori, naya APK.
 
 ### 2026-12-25 — Claude Code + Helium
 - **Baaki dimaag Rust mein, jaancha aur `main` mein mila.** App tests 902, Rust 75, 0 fail.

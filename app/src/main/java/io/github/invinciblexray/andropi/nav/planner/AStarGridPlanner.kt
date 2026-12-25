@@ -144,7 +144,8 @@ class AStarGridPlanner(
             planningTimeMs = System.currentTimeMillis() - startTime,
         )
 
-        val (goalNode, iterations) = aStarSearch(map, inflatedBlocked, startGx, startGy, endGx, endGy, maxIterations)
+        val near = map.nearCosts(inflationCells(worldModel), withEarlier)
+        val (goalNode, iterations) = aStarSearch(map, inflatedBlocked, near, startGx, startGy, endGx, endGy, maxIterations)
 
         val elapsed = System.currentTimeMillis() - startTime
         if (goalNode == null) {
@@ -156,18 +157,10 @@ class AStarGridPlanner(
         }
 
         // Reconstruct raw grid waypoints
-        val rawWaypoints = mutableListOf<Waypoint>()
-        var curr: Node? = goalNode
-        while (curr != null) {
-            val xm = (curr.gx - map.gridWidth / 2f) * map.resolutionM
-            val ym = (curr.gy - map.gridHeight / 2f) * map.resolutionM
-            rawWaypoints.add(Waypoint(xm, ym, curr.gx, curr.gy))
-            curr = curr.parent
-        }
-        rawWaypoints.reverse()
+        val rawWaypoints = wayTo(goalNode, map)
 
         // Apply lightweight path smoothing
-        val smoothed = smoothPath(rawWaypoints, inflatedBlocked, map)
+        val smoothed = smoothPath(rawWaypoints, inflatedBlocked, near, map)
         val totalLength = calculatePathLength(smoothed)
 
         return PlanningResult.Success(
@@ -306,16 +299,19 @@ class AStarGridPlanner(
             )
         }
 
-        val raw = mutableListOf<Waypoint>()
-        var c = bestIdx
+        // The end is chosen; the way there keeps off things where it can.
+        val near = map.nearCosts(inflationCells(worldModel), withEarlier)
+        val (endNode, _) = aStarSearch(map, strict, near, startGx, startGy, bestIdx % w, bestIdx / w, maxIterations)
+        val raw = if (endNode != null) wayTo(endNode, map) else mutableListOf<Waypoint>()
+        var c = if (endNode != null) -1 else bestIdx
         while (c != -1) {
             val gx = c % w
             val gy = c / w
             raw.add(Waypoint((gx - w / 2f) * map.resolutionM, (gy - h / 2f) * map.resolutionM, gx, gy))
             c = parent[c]
         }
-        raw.reverse()
-        val smoothed = smoothPath(raw, strict, map)
+        if (endNode == null) raw.reverse()
+        val smoothed = smoothPath(raw, strict, near, map)
         return PlanningResult.Success(
             path = PlannedPath(smoothed, calculatePathLength(smoothed), System.currentTimeMillis(), isPartial = true),
             expandedNodes = expanded,
@@ -423,6 +419,7 @@ class AStarGridPlanner(
     private fun aStarSearch(
         map: LocalSpatialMap,
         blocked: Array<BooleanArray>,
+        near: FloatArray,
         startGx: Int,
         startGy: Int,
         goalGx: Int,
@@ -478,7 +475,7 @@ class AStarGridPlanner(
                     }
                 }
 
-                val tentativeG = current.gCost + MOVE_COSTS[i]
+                val tentativeG = current.gCost + MOVE_COSTS[i] * (1f + near[nIdx])
                 if (tentativeG < gCosts[nIdx]) {
                     gCosts[nIdx] = tentativeG
                     val fCost = tentativeG + heuristic(nx, ny, goalGx, goalGy)
@@ -539,12 +536,25 @@ class AStarGridPlanner(
         return dist
     }
 
+    private fun wayTo(end: Node, map: LocalSpatialMap): MutableList<Waypoint> {
+        val way = mutableListOf<Waypoint>()
+        var at: Node? = end
+        while (at != null) {
+            way.add(Waypoint((at.gx - map.gridWidth / 2f) * map.resolutionM, (at.gy - map.gridHeight / 2f) * map.resolutionM, at.gx, at.gy))
+            at = at.parent
+        }
+        way.reverse()
+        return way
+    }
+
     /**
-     * Line-of-sight path smoothing shortcutting redundant intermediate grid nodes.
+     * Line-of-sight path smoothing shortcutting redundant intermediate grid nodes. A short cut never comes nearer to a
+     * thing than the way it replaces.
      */
     private fun smoothPath(
         waypoints: List<Waypoint>,
         inflatedBlocked: Array<BooleanArray>,
+        near: FloatArray,
         map: LocalSpatialMap,
     ): List<Waypoint> {
         if (waypoints.size <= 2) return waypoints
@@ -556,7 +566,8 @@ class AStarGridPlanner(
         while (currentIdx < waypoints.size - 1) {
             var furthestVisible = currentIdx + 1
             for (candidate in (waypoints.size - 1) downTo (currentIdx + 2)) {
-                if (hasLineOfSight(waypoints[currentIdx], waypoints[candidate], inflatedBlocked, map)) {
+                val nearest = (currentIdx..candidate).maxOf { near[waypoints[it].gridY * map.gridWidth + waypoints[it].gridX] }
+                if (hasLineOfSight(waypoints[currentIdx], waypoints[candidate], inflatedBlocked, map, near, nearest)) {
                     furthestVisible = candidate
                     break
                 }
@@ -576,6 +587,8 @@ class AStarGridPlanner(
         w2: Waypoint,
         inflatedBlocked: Array<BooleanArray>,
         map: LocalSpatialMap,
+        near: FloatArray? = null,
+        nearest: Float = 0f,
     ): Boolean {
         val dist = hypot(w2.xM - w1.xM, w2.yM - w1.yM)
         val steps = (dist / (map.resolutionM * 0.5f)).toInt().coerceAtLeast(2)
@@ -590,6 +603,7 @@ class AStarGridPlanner(
 
             if (gx !in 0 until map.gridWidth || gy !in 0 until map.gridHeight) return false
             if (inflatedBlocked[gx][gy]) return false
+            if (near != null && near[gy * map.gridWidth + gx] > nearest) return false
         }
         return true
     }

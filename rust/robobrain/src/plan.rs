@@ -15,6 +15,9 @@ const SAME_END_M: f32 = 0.35;
 const CHANGE_COST_M: f32 = 0.4;
 const MIN_PROGRESS_M: f64 = 0.25;
 const WAY_OUT_M: f32 = 0.30;
+/// See `LocalSpatialMap.SPARE_M` and `NEAR_COST`.
+const SPARE_M: f32 = 0.15;
+const NEAR_COST: f32 = 2.0;
 
 /// How the search ended; the same numbers stand in `NativeBrain`.
 pub const FOUND: i32 = 0;
@@ -64,6 +67,8 @@ pub struct Task<'a> {
     pub grid: Grid<'a>,
     /// x, y, x, y ...; the first `measured` of them were measured in this run.
     pub points: &'a [f32],
+    /// `LocalSpatialMap.guessedPoints`: they refuse no way, ways only keep off them.
+    pub guesses: &'a [f32],
     pub measured: usize,
     pub rover: (f32, f32),
     pub yaw_deg: f32,
@@ -144,6 +149,52 @@ impl Task<'_> {
         mask
     }
 
+    /// `LocalSpatialMap.nearCosts`.
+    fn near_costs(&self) -> Vec<f32> {
+        let g = &self.grid;
+        let mut costs = vec![0f32; g.states.len()];
+        let mut measured = vec![false; g.states.len()];
+        let near = |costs: &mut Vec<f32>, at: usize, spare: f32| {
+            let cost = NEAR_COST * (1.0 - spare.max(0.0) / SPARE_M);
+            if cost > costs[at] {
+                costs[at] = cost;
+            }
+        };
+        let reach = ((self.clearance_m + SPARE_M) / g.res).ceil() as i32 + 1;
+        for (i, p) in self.points.chunks_exact(2).chain(self.guesses.chunks_exact(2)).enumerate() {
+            let (x, y) = (p[0], p[1]);
+            let px = round(x / g.res).wrapping_add(g.w / 2);
+            let py = round(y / g.res).wrapping_add(g.h / 2);
+            for gx in (px - reach).max(0)..=(px + reach).min(g.w - 1) {
+                for gy in (py - reach).max(0)..=(py + reach).min(g.h - 1) {
+                    let at = g.idx(gx, gy);
+                    if gx == px && gy == py && i < self.measured {
+                        measured[at] = true;
+                    }
+                    near(&mut costs, at, hypot(g.x_m(gx) - x, g.y_m(gy) - y) - self.clearance_m);
+                }
+            }
+        }
+        let n = self.inflation_cells + (SPARE_M / g.res).ceil() as i32;
+        for gy in 0..g.h {
+            for gx in 0..g.w {
+                let at = g.idx(gx, gy);
+                if g.states[at] != OCCUPIED || measured[at] {
+                    continue;
+                }
+                for ix in -n..=n {
+                    for iy in -n..=n {
+                        if g.inside(gx + ix, gy + iy) {
+                            let spare = (hypot(ix as f32, iy as f32) - self.inflation_cells as f32) * g.res;
+                            near(&mut costs, g.idx(gx + ix, gy + iy), spare);
+                        }
+                    }
+                }
+            }
+        }
+        costs
+    }
+
     fn start(&self) -> (i32, i32) {
         let (x, y) = self.grid.cell_of(self.rover.0, self.rover.1);
         (x.clamp(0, self.grid.w - 1), y.clamp(0, self.grid.h - 1))
@@ -186,14 +237,15 @@ impl Task<'_> {
         let Some(end) = self.cell_at_goal(&blocked) else {
             return Answer::failed(GOAL_NEAR_OBSTACLE, 0);
         };
-        let (way, iterations) = self.a_star(&blocked, self.start(), end);
+        let near = self.near_costs();
+        let (way, iterations) = self.a_star(&blocked, &near, self.start(), end);
         match way {
-            Some(way) => Answer { code: FOUND, expanded: iterations, way: self.smooth(&way, &blocked) },
+            Some(way) => Answer { code: FOUND, expanded: iterations, way: self.smooth(&way, &blocked, &near) },
             None => Answer::failed(if iterations >= self.max_iterations { TOO_LONG } else { NO_WAY }, iterations),
         }
     }
 
-    fn a_star(&self, blocked: &[bool], start: (i32, i32), goal: (i32, i32)) -> (Option<Vec<(i32, i32)>>, i32) {
+    fn a_star(&self, blocked: &[bool], near: &[f32], start: (i32, i32), goal: (i32, i32)) -> (Option<Vec<(i32, i32)>>, i32) {
         #[derive(Clone, Copy)]
         struct Node {
             x: i32,
@@ -243,7 +295,7 @@ impl Task<'_> {
                 if i >= 4 && (blocked[g.idx(nx, current.y)] || blocked[g.idx(current.x, ny)]) {
                     continue;
                 }
-                let cost = current.g + MOVE_COSTS[i];
+                let cost = current.g + MOVE_COSTS[i] * (1.0 + near[next]);
                 if cost < costs[next] {
                     costs[next] = cost;
                     let f = cost + guess(nx, ny);
@@ -347,32 +399,43 @@ impl Task<'_> {
         if best == first {
             return Answer::failed(if end.is_none() { GOAL_NEAR_OBSTACLE } else { WAITING }, expanded);
         }
-        let mut way = Vec::new();
-        let mut at = best;
-        while at != usize::MAX {
-            way.push((at as i32 % g.w, at as i32 / g.w));
-            at = parent[at];
-        }
-        way.reverse();
-        Answer { code: FOUND, expanded, way: self.smooth(&way, &strict) }
+        // The end is chosen; the way there keeps off things where it can.
+        let near = self.near_costs();
+        let way = self.a_star(&strict, &near, start, (best as i32 % g.w, best as i32 / g.w)).0.unwrap_or_else(|| {
+            let mut way = Vec::new();
+            let mut at = best;
+            while at != usize::MAX {
+                way.push((at as i32 % g.w, at as i32 / g.w));
+                at = parent[at];
+            }
+            way.reverse();
+            way
+        });
+        Answer { code: FOUND, expanded, way: self.smooth(&way, &strict, &near) }
     }
 
     /// Leaves out the points between which the line is clear.
-    fn smooth(&self, way: &[(i32, i32)], blocked: &[bool]) -> Vec<(i32, i32)> {
+    fn smooth(&self, way: &[(i32, i32)], blocked: &[bool], near: &[f32]) -> Vec<(i32, i32)> {
         if way.len() <= 2 {
             return way.to_vec();
         }
         let mut out = vec![way[0]];
         let mut at = 0;
         while at < way.len() - 1 {
-            let next = (at + 2..way.len()).rev().find(|&c| self.sees(way[at], way[c], blocked)).unwrap_or(at + 1);
+            let next = (at + 2..way.len())
+                .rev()
+                .find(|&c| {
+                    let nearest = way[at..=c].iter().map(|&(x, y)| near[self.grid.idx(x, y)]).fold(0.0, f32::max);
+                    self.sees(way[at], way[c], blocked, near, nearest)
+                })
+                .unwrap_or(at + 1);
             out.push(way[next]);
             at = next;
         }
         out
     }
 
-    fn sees(&self, a: (i32, i32), b: (i32, i32), blocked: &[bool]) -> bool {
+    fn sees(&self, a: (i32, i32), b: (i32, i32), blocked: &[bool], near: &[f32], nearest: f32) -> bool {
         let g = &self.grid;
         let place = |c: (i32, i32)| ((c.0 as f32 - g.w as f32 / 2.0) * g.res, (c.1 as f32 - g.h as f32 / 2.0) * g.res);
         let ((x1, y1), (x2, y2)) = (place(a), place(b));
@@ -380,7 +443,7 @@ impl Task<'_> {
         (1..steps).all(|s| {
             let t = s as f32 / steps as f32;
             let (gx, gy) = g.cell_of(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
-            g.inside(gx, gy) && !blocked[g.idx(gx, gy)]
+            g.inside(gx, gy) && !blocked[g.idx(gx, gy)] && near[g.idx(gx, gy)] <= nearest
         })
     }
 }

@@ -68,6 +68,37 @@ class FineMapTest {
         }
     }
 
+    /** It used to pass a pillar as near as allowed with two metres of free floor beside it. */
+    @Test
+    fun whereThereIsRoom_theWayKeepsFurtherOffAThing() {
+        val map = freeMap().apply { stands(listOf(1f to 0f)) }
+        val way = (planner.planPath(world(map), LocalGoal(2f, 0f)) as PlanningResult.Success).path.waypoints
+        var nearest = Float.MAX_VALUE
+        for ((a, b) in way.zipWithNext()) for (s in 0..40) {
+            nearest = minOf(nearest, hypot(a.xM + (b.xM - a.xM) * s / 40 - 1f, a.yM + (b.yM - a.yM) * s / 40))
+        }
+        assertTrue("$nearest m from it, $way", nearest > size.clearanceM + 0.07f)
+    }
+
+    /** A box is deeper than the front of it that was measured: the way turned in behind the front and brushed its corner. */
+    @Test
+    fun theWayKeepsOffTheHiddenPartOfAThing_butIsNotRefusedForIt() {
+        val front = listOf(1f to 0.2f)
+        val hidden = listOf(1.1f to 0.2f, 1.2f to 0.2f, 1.3f to 0.2f)
+        val goal = LocalGoal(1.7f, 0.5f)
+        fun nearest(m: LocalSpatialMap): Float {
+            val way = (planner.planPath(world(m), goal) as PlanningResult.Success).path.waypoints
+            return way.zipWithNext().minOf { (a, b) ->
+                (0..40).minOf { s -> hidden.minOf { (x, y) -> hypot(a.xM + (b.xM - a.xM) * s / 40 - x, a.yM + (b.yM - a.yM) * s / 40 - y) } }
+            }
+        }
+        val map = freeMap().apply { stands(front); hiddenPoints = hidden }
+        val off = nearest(map)
+        assertTrue("$off m from the hidden part", off > size.clearanceM + 0.05f)
+        val between = freeMap().apply { stands(gap(0.65f, 0f)); hiddenPoints = listOf(1.1f to 0f) }
+        assertTrue(planner.planPath(world(between), LocalGoal(2f, 0f)) is PlanningResult.Success)
+    }
+
     @Test
     fun standingCloseToSomething_theRoverMayLeaveIt_butNotGetNearer() {
         val map = freeMap().apply { stands(listOf(0.18f to 0f)) }

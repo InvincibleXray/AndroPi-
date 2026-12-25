@@ -86,7 +86,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `VisualMotionEstimator.kt` (404): One frame-to-frame ground-plane odometry measurement.
 **mapping**
 - `LocalMapModels.kt` (59): State of a single spatial grid cell in the local map.
-- `LocalSpatialMap.kt` (378): Bounded 2D spatial grid map with temporal decay and bounded keyframe storage.
+- `LocalSpatialMap.kt` (420): Bounded 2D spatial grid map with temporal decay and bounded keyframe storage.
 - `LocalSpatialMapper.kt` (251): Concrete local spatial mapper implementing [MappingEngine].
 - `MapCoordinateTransformer.kt` (98): 2D rigid-body coordinate transformer that converts egocentric polar sector observations and body-frame positions into persistent local map coordinates.
 - `MappingEngine.kt` (18): 2D Local Costmap & Occupancy Grid mapping boundary interface.
@@ -117,7 +117,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `ObjectWorldProjection.kt` (167): Pure, stateless projection utility converting perception [TrackedObject]s into semantic [WorldObject] representations for the [NavigationWorldModel].
 - `WorldObject.kt` (78): Metric certainty classification for monocular distance estimates.
 **nav/planner**
-- `AStarGridPlanner.kt` (634): 2D spatial waypoint along a planned route.
+- `AStarGridPlanner.kt` (648): 2D spatial waypoint along a planned route.
 - `FarWay.kt` (147): Leads to a far goal over the places driven before.
 - `PathValidator.kt` (88): Result of validating an active planned path against real-time spatial map evidence.
 - `WayBack.kt` (215): Steering target along a route, with progress index and distance off route in metres.
@@ -179,7 +179,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `RootDiagnostics.kt` (44): Non-invasive capability boundary for optional advanced root diagnostics.
 **rust**
 - `NativeBrain.kt` (185): The computing for the way, the map and the place of the rover in Rust (`rust/robobrain`).
-- `NativeBrainCheck.kt` (233): Does the same made-up tasks with the Rust versions and the Kotlin ones, through the same functions the app uses, and compares every number, see [NativeBrain].
+- `NativeBrainCheck.kt` (235): Does the same made-up tasks with the Rust versions and the Kotlin ones, through the same functions the app uses, and compares every number, see [NativeBrain].
 - `NativeDecide.kt` (507): When the rover turns, stops or goes back, in Rust (`decide.rs`):
 - `NativeGate.kt` (365): The numbers of one call, in the order in which Rust takes them.
 - `NativeMemory.kt` (270): The whole [ObstacleMemory] in Rust (`memory.rs`), with the same numbers.
@@ -278,7 +278,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 ## Rust: `rust/robobrain/src/`
 
 **.**
-- `brain.rs` (278): The functions Kotlin calls for the way, the map and the place of the rover (`NativeBrain`).
+- `brain.rs` (280): The functions Kotlin calls for the way, the map and the place of the rover (`NativeBrain`).
 - `decide.rs` (1003): When the rover turns, stops or goes back:
 - `floor_match.rs` (2603): Floor texture matching for drift correction on a small robot with a forward-looking phone camera.
 - `gate.rs` (908): The last word before the motors:
@@ -290,7 +290,7 @@ Made by `node tools/code-map.mjs`; do not edit by hand. Find the file here first
 - `memory.rs` (969): Where something was seen standing on the floor, see `ObstacleMemory`; names and reasons are the same there.
 - `picture.rs` (246): Corners, grain and small pictures.
 - `places.rs` (95): What Kotlin calls to know a place again by its floor (`NativePlaces`), and to spread what was wrong over the way driven.
-- `plan.rs` (387): Finds the way through the map, see `AStarGridPlanner`.
+- `plan.rs` (450): Finds the way through the map, see `AStarGridPlanner`.
 - `pose_graph.rs` (1458): 2D pose graph optimisation on SE(2) with node 0 fixed, robust loop rejection, and a block-sparse Cholesky solver ordered by greedy minimum degree.
 - `split.rs` (383): Tells the floor from what stands on it, for all followed points of a picture at once:
 - `track.rs` (226): Follows points from one picture to the next (Lucas-Kanade), see `LucasKanadeOpticalFlow` and `SmallImage.coarse`.
